@@ -28,15 +28,26 @@ if [ ! -f "$CONDA_BASE/etc/profile.d/conda.sh" ]; then
   exit 1
 fi
 
-# Arguments: [--browser] [processing_dir]
+# Arguments: [--browser] [--plugin DIR] [processing_dir]
 BROWSER_MODE=""
 PROCESSING_DIR=""
-for arg in "$@"; do
-  case "$arg" in
+PLUGIN_DIR=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --browser) BROWSER_MODE=1 ;;
-    *) PROCESSING_DIR="$arg" ;;
+    --plugin) PLUGIN_DIR="$2"; shift ;;
+    --plugin=*) PLUGIN_DIR="${1#--plugin=}" ;;
+    *) PROCESSING_DIR="$1" ;;
   esac
+  shift
 done
+if [ -n "$PLUGIN_DIR" ]; then
+  PLUGIN_DIR="$(realpath "$PLUGIN_DIR")"
+  if [ ! -d "$PLUGIN_DIR" ]; then
+    echo "Error: plugin directory not found: $PLUGIN_DIR" >&2
+    exit 1
+  fi
+fi
 if [ -n "$PROCESSING_DIR" ]; then
   PROCESSING_DIR="$(realpath "$PROCESSING_DIR")"
   if [ ! -d "$PROCESSING_DIR" ]; then
@@ -87,6 +98,7 @@ fi
 
 PYTHON_ARGS=("$SERVER_ADDR" "$SERVER_PORT")
 [ -n "$PROCESSING_DIR" ] && PYTHON_ARGS+=(--processing-dir "$PROCESSING_DIR")
+[ -n "$PLUGIN_DIR" ] && PYTHON_ARGS+=(--plugin "$PLUGIN_DIR")
 
 echo "Starting server..."
 diffraview-server "${PYTHON_ARGS[@]}" &

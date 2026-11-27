@@ -26,13 +26,37 @@ class ReflectionModel:
 
         # from_file reads both the HDF5 and legacy msgpack formats
         if refl_file is not None:
-            return flex.reflection_table.from_file(refl_file)
+            return self._match_imageset_ids(flex.reflection_table.from_file(refl_file))
 
-        reflection_table_raw = flex.reflection_table.from_file(self.current_refl_file)
+        reflection_table_raw = self._match_imageset_ids(
+            flex.reflection_table.from_file(self.current_refl_file)
+        )
 
         if update_cache:
             self.reflection_table_raw = reflection_table_raw
         return self.reflection_table_raw
+
+    def _match_imageset_ids(self, table):
+        """
+        Sets imageset_id to the imageset of each reflection's experiment in the
+        current expt. dials.index drops imagesets it cannot index but keeps
+        imageset_id from imported.expt (README "Imageset ids").
+        """
+        if "imageset_id" not in table or "id" not in table or not self.current_expt_file:
+            return table
+        expt_imagesets = [e["imageset"] for e in self.get_expt_json()["experiment"]]
+        ids = table["id"]
+        old = table["imageset_id"]
+        old_to_new = {}
+        for i in range(len(table)):
+            if 0 <= ids[i] < len(expt_imagesets):
+                old_to_new[old[i]] = expt_imagesets[ids[i]]
+        if all(k == v for k, v in old_to_new.items()):
+            return table
+        # Unindexed reflections of a dropped imageset have nowhere to be shown
+        table = table.select(flex.bool(i in old_to_new for i in old))
+        table["imageset_id"] = flex.int(old_to_new[i] for i in table["imageset_id"])
+        return table
 
     def reflection_table_missing_idx(self) -> bool:
         if self.current_refl_file is None:
