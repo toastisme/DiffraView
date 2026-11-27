@@ -36,6 +36,7 @@ class PluginManager:
         self.viewer_entry = None
         self.actions_entry = None
         self.logo = None
+        self.logo_light = None
         self.server = None
         self._server_proc = None
         self._httpd = None
@@ -59,6 +60,7 @@ class PluginManager:
         viewer_entry = manifest.get("viewerEntry")
         actions_entry = manifest.get("actionsEntry")
         logo = manifest.get("logo")
+        logo_light = manifest.get("logoLight")
 
         if not name or not isinstance(name, str):
             raise PluginLoadError(f"{self.MANIFEST_FILENAME} is missing a valid 'name'")
@@ -81,6 +83,17 @@ class PluginManager:
             if not os.path.isfile(os.path.join(folder, logo)):
                 raise PluginLoadError(f"logo '{logo}' not found in {folder}")
 
+        # Light-theme logo, padded like DiffraView's logo_light.png (dark
+        # rounded rectangle, 30/297 of the logo width each side, 22/297
+        # top and bottom) so the client can size it the same way.
+        if logo_light is not None:
+            if not isinstance(logo_light, str):
+                raise PluginLoadError(
+                    f"{self.MANIFEST_FILENAME}'s 'logoLight' must be a string or null"
+                )
+            if not os.path.isfile(os.path.join(folder, logo_light)):
+                raise PluginLoadError(f"logoLight '{logo_light}' not found in {folder}")
+
         server = self._parse_server(manifest.get("server"), folder)
 
         self.unload()
@@ -90,6 +103,7 @@ class PluginManager:
         self.viewer_entry = viewer_entry
         self.actions_entry = actions_entry
         self.logo = logo
+        self.logo_light = logo_light
         self.server = server
 
         self._start_static_server()
@@ -106,6 +120,7 @@ class PluginManager:
             # active (see App.tsx) -- optional so a plugin without a `logo`
             # entry just keeps DiffraView's default.
             "logoUrl": (base_url + self.logo) if self.logo else None,
+            "logoLightUrl": (base_url + self.logo_light) if self.logo_light else None,
         }
 
     def _start_static_server(self):
@@ -206,4 +221,5 @@ class PluginManager:
         self.viewer_entry = None
         self.actions_entry = None
         self.logo = None
+        self.logo_light = None
         self.server = None
