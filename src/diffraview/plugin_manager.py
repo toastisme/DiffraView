@@ -39,6 +39,8 @@ class PluginManager:
         self.logo_light = None
         self.server = None
         self._server_proc = None
+        # Clients connecting together each call start_server
+        self._server_lock = threading.Lock()
         self._httpd = None
         self._thread = None
 
@@ -170,24 +172,27 @@ class PluginManager:
         Starts the plugin's backend unless something already listens on its
         port (e.g. one started by hand), then waits until it listens.
         """
+        with self._server_lock:
+            self._start_server()
+
+    def _start_server(self):
         if self.server is None or self._server_proc is not None:
             return
         port = self.server["port"]
         if self._port_open(port):
             print(f"Plugin server port {port} already in use; using that server")
             return
-        self._server_proc = subprocess.Popen(
+        proc = self._server_proc = subprocess.Popen(
             [sys.executable, self.server["script"], *self.server["args"]],
             cwd=self.root_dir,
         )
         atexit.register(self.stop_server)
         deadline = time.monotonic() + self.SERVER_STARTUP_TIMEOUT
         while not self._port_open(port):
-            if self._server_proc.poll() is not None:
-                code = self._server_proc.returncode
+            if proc.poll() is not None:
                 self._server_proc = None
                 raise PluginLoadError(
-                    f"{self.name}'s server exited during startup (code {code}); "
+                    f"{self.name}'s server exited during startup (code {proc.returncode}); "
                     "see the DiffraView server output"
                 )
             if time.monotonic() > deadline:
