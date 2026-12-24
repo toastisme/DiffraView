@@ -9,6 +9,11 @@ from pathlib import Path
 
 import pytest
 
+from diffraview.utils import add_environment_to_path
+
+# CI runs the tests without activating the environment
+add_environment_to_path()
+
 
 def _free_port():
     with socket.socket() as s:

@@ -6,7 +6,7 @@ DiffraView is currently in development and is not yet feature complete.
 
 ## Installation
 
-DiffraView needs DIALS 3.31 or later. Until DIALS 3.31 is released, the
+DiffraView needs DIALS 3.32 or later. Until DIALS 3.32 is released, the
 installer and conda packages use a development build of DIALS main instead.
 
 | | Windows | Linux | macOS |
@@ -31,7 +31,7 @@ Downloads are on the [Releases](https://github.com/toastisme/diffraview/releases
     -c toastisme/label/dials-main -c conda-forge -c toastisme \
     diffraview diffraview-desktop
   ```
-  On Windows, put the command on one line. Once DIALS 3.31 is on conda-forge,
+  On Windows, put the command on one line. Once DIALS 3.32 is on conda-forge,
   the `-c toastisme/label/dials-main` channel is no longer needed.
 
   This adds a DiffraView shortcut to the Start menu (Windows) or the

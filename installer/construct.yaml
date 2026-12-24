@@ -8,7 +8,7 @@ version: "{{ version }}"
 company: DiffraView
 
 # The DiffraView channel only holds diffraview and diffraview-desktop.
-# DIALS main comes first, until DIALS 3.31 is on conda-forge.
+# DIALS main comes first, until DIALS 3.32 is on conda-forge.
 channels:
   - "{{ dials_channel }}"
   - https://conda.anaconda.org/conda-forge

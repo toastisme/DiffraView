@@ -1,7 +1,7 @@
 name: DIALS main
 
 # Builds DIALS main as a conda package and uploads it to the dials-main label
-# of the anaconda.org channel, until DIALS 3.31 is on conda-forge. See
+# of the anaconda.org channel, until DIALS 3.32 is on conda-forge. See
 # recipe/README.md.
 
 on:
@@ -48,7 +48,7 @@ jobs:
           DIALS_REF: ${{ inputs.ref }}
           CONDA_BLD_PATH: ${{ runner.os == 'Windows' && 'C:\bld' || format('{0}/bld', runner.temp) }}
         run: |
-          DIALS_DEV_VERSION=3.31.0.dev$(date -u +%Y%m%d)
+          DIALS_DEV_VERSION=3.32.0.dev$(date -u +%Y%m%d)
           export DIALS_DEV_VERSION
           conda build recipe-dials-main -c conda-forge --override-channels \
             -m "$CONDA_PREFIX/conda_build_config.yaml" -m recipe-dials-main/variants.yaml \
