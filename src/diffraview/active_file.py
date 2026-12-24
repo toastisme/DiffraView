@@ -11,12 +11,16 @@ from .algorithm_status import AlgorithmStatus
 from .app_types import SoftwareBackend, Status
 from .backends import available_backends, get_backend
 from .backends.dials.backend import recover_legacy_state
+from .backends.dials.mask import generate_mask, remove_mask
+from .backends.dials.report import generate_report
 from .model import ExperimentModel, ImageModel, ReflectionModel
 from .modes import create_mode
 from .processing import manifest
 from .processing.backend import Backend
 from .processing.steps import (
+    KEEP_CURRENT_FILES,
     STEP_INPUT_FROM,
+    STEP_INPUT_OPTIONS,
     STEP_WORKFLOW_STATE,
     SUCCEEDING_STEPS,
     StepId,
@@ -42,6 +46,12 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self.workflow_state = None
         self.processing_dir = processing_dir  # Where processing files are stored
         self.steps = create_workflow()
+        self.descriptions = {}  # User-edited, by experiment index
+        self.source = None  # The run the folder was made from (e.g. xia2)
+        # Mask used to find spots ({"file", "polygons"}) and polygons drawn since
+        self.mask = None
+        self.mask_polygons = []
+        self.mask_drawing = False  # A polygon is being drawn
         # No new images given so ActiveFile must be processing folder
         if filenames is None:
             self._load_recorded_steps()
@@ -107,10 +117,23 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self.current_refl_file = self.step_output(step_id, "refl")
         self._save_manifest()
 
+    def reset_after_index(self) -> None:
+        """Forget the steps after index, so reindexing reads index's files."""
+        self._reset_steps(SUCCEEDING_STEPS[StepId.REINDEX])
+        self._set_current_files()
+        self._update_workflow_state(StepId.INDEX)
+        self._save_manifest()
+
     def _load_recorded_steps(self):
         recorded = manifest.load(self.processing_dir)
         if recorded is not None:
             self.steps.update(recorded)
+            self.descriptions = manifest.load_descriptions(self.processing_dir)
+            self.source = manifest.load_source(self.processing_dir)
+            self.mask = manifest.load_mask(self.processing_dir)
+            if self.mask is not None:
+                self.mask_polygons = list(self.mask["polygons"])
+            self._forget_steps_without_inputs()
             return
         legacy = recover_legacy_state(self.processing_dir)
         assert legacy is not None, "No filenames given and no output files found"
@@ -118,20 +141,93 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
             self.steps[step_id].backend = SoftwareBackend.DIALS
             self.steps[step_id].outputs = step_outputs
 
+    def _forget_steps_without_inputs(self):
+        """
+        Forget results of steps whose input step has none (e.g. export kept in
+        manifests written before re-running a step also reset it).
+        """
+        for step_id, step in self.steps.items():
+            source = STEP_INPUT_FROM.get(step_id)
+            if step.outputs and source is not None and not self.steps[source].outputs:
+                step.clear_result()
+
     def _save_manifest(self):
-        manifest.save(self.processing_dir, self.steps)
+        manifest.save(
+            self.processing_dir, self.steps, self.descriptions, self.source, self.mask
+        )
+
+    async def store_mask(self) -> None:
+        """Mask the drawn polygons when finding spots."""
+        mask_file = await generate_mask(
+            self.require_step_output(StepId.IMPORT, "expt"),
+            self.mask_polygons,
+            self.processing_dir,
+        )
+        self.mask = {"file": mask_file, "polygons": list(self.mask_polygons)}
+        self._save_manifest()
+
+    async def generate_report(self) -> str:
+        """dials.report of the current files; returns the HTML file's path."""
+        if self.current_expt_file is None:
+            raise RuntimeError("Nothing to report on yet")
+        return await generate_report(
+            self.current_expt_file, self.current_refl_file, self.processing_dir
+        )
+
+    def clear_mask(self) -> None:
+        self.mask_polygons = []
+        self.mask_drawing = False
+        if self.mask is not None:
+            remove_mask(self.processing_dir)
+            self.mask = None
+            self._save_manifest()
+
+    def mask_state(self) -> dict:
+        """Experiment viewer params for the mask buttons."""
+        return {
+            "maskDrawing": self.mask_drawing,
+            "maskStored": self.mask is not None,
+            "maskStorable": bool(self.mask_polygons)
+            and (self.mask is None or self.mask_polygons != self.mask["polygons"]),
+        }
+
+    def set_description(self, idx, instrument=None, experiment=None):
+        super().set_description(idx, instrument=instrument, experiment=experiment)
+        self._save_manifest()
 
     def _set_current_files(self):
         """Current files are the latest outputs along the workflow."""
         self.current_expt_file = None
         self.current_refl_file = None
         for step_id in self.steps:
+            if step_id in KEEP_CURRENT_FILES:
+                continue
             self.current_expt_file = (
                 self.step_output(step_id, "expt") or self.current_expt_file
             )
             self.current_refl_file = (
                 self.step_output(step_id, "refl") or self.current_refl_file
             )
+
+    def integrated_step(self) -> StepId:
+        """Step with the integrated reflections: integrate, or its reindexing."""
+        if self.steps[StepId.APPLY_SYMMETRY].outputs:
+            return StepId.APPLY_SYMMETRY
+        return StepId.INTEGRATE
+
+    def symmetry_params(self) -> dict:
+        """Integrate tab params from dials.symmetry and applying its results."""
+        return {
+            # {step: space group} of each step export can read that has run
+            "exportSpaceGroups": {
+                step_id.value: self.get_space_group(self.step_output(step_id, "expt"))
+                for step_id in STEP_INPUT_OPTIONS[StepId.EXPORT]
+                if self.step_output(step_id, "expt") is not None
+            },
+            "symmetryCandidates": (
+                self.get_symmetry_table() if self.steps[StepId.SYMMETRY].outputs else []
+            ),
+        }
 
     def setup_state(self):
         """Restore state from the recorded steps of a processing folder."""
@@ -150,9 +246,7 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         if step_id in STEP_WORKFLOW_STATE:
             self.workflow_state = STEP_WORKFLOW_STATE[step_id]
 
-    def _post_process_algorithm(
-        self, step_id: StepId, algorithm_args: Dict[str, str]
-    ):
+    def _post_process_algorithm(self, step_id: StepId, algorithm_args: Dict[str, str]):
 
         self._reset_steps(SUCCEEDING_STEPS.get(step_id, []))
 
@@ -180,9 +274,10 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
             step = self.steps[step_id]
             if step.outputs is not None:
                 files += step.outputs.files()
-            files += self.backend_for(step.backend).log_files(
-                step_id, self.experiment_type
-            )
+            backend = self.backend_for(step.backend)
+            files += backend.log_files(step_id, self.experiment_type)
+            report = backend.report_file(step_id, self.experiment_type)
+            files += [report] if report else []
             step.clear_result()
         self._delete_unused_files(files)
 
@@ -208,13 +303,15 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         done = [step_id for step_id, step in self.steps.items() if step.outputs]
         return done[-1] if done else None
 
-    def step_inputs(self, step_id: StepId) -> StepInputs | None:
-        """Files step_id reads, or None if they are not available."""
+    def step_inputs(
+        self, step_id: StepId, source: StepId | None = None
+    ) -> StepInputs | None:
+        """Files step_id reads (from source if given), or None if not available."""
         if step_id == StepId.IMPORT:
             if not all(isfile(p) for p in self.file_paths):
                 return None
             return StepInputs(images=list(self.file_paths))
-        source = STEP_INPUT_FROM[step_id]
+        source = source or STEP_INPUT_FROM[step_id]
         expt = self.step_output(source, "expt")
         refl = self.step_output(source, "refl")
         if expt is None or not isfile(expt) or (refl is not None and not isfile(refl)):
@@ -230,7 +327,10 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self.steps[step_id].log = log
 
     async def run(
-        self, step_id: StepId, backend_name: SoftwareBackend | None = None
+        self,
+        step_id: StepId,
+        backend_name: SoftwareBackend | None = None,
+        input_from: StepId | None = None,
     ) -> None:
         """Run a step; the result is in last_algorithm_status."""
         step = self.steps[step_id]
@@ -242,7 +342,12 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         if not backend.supports(step_id, self.experiment_type):
             self._fail(step_id, f"{backend.name.value} cannot run {step_id.value}")
             return
-        inputs = self.step_inputs(step_id)
+        if input_from is not None and input_from not in STEP_INPUT_OPTIONS.get(
+            step_id, ()
+        ):
+            self._fail(step_id, f"{step_id.value} cannot read {input_from.value}")
+            return
+        inputs = self.step_inputs(step_id, input_from)
         if inputs is None:
             self._fail(step_id, "Unable to run algorithm")
             return
@@ -276,7 +381,7 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self._update_workflow_state(step_id)
         self.last_algorithm_status = AlgorithmStatus.finished
         step.status = Status.Default
-        if result.outputs is not None:
+        if result.outputs is not None and step_id not in KEEP_CURRENT_FILES:
             self.current_expt_file = (
                 self.step_output(step_id, "expt") or self.current_expt_file
             )
@@ -286,9 +391,7 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self._post_process_algorithm(step_id, step.args)
         self._save_manifest()
 
-    def update_arg(
-        self, step_id: StepId, param_name: str, param_value: str
-    ) -> None:
+    def update_arg(self, step_id: StepId, param_name: str, param_value: str) -> None:
         self.steps[step_id].args[param_name] = param_value
 
     def set_args(self, step_id: StepId, args: Dict[str, str]) -> None:
@@ -321,6 +424,22 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
                 with open(log_file_path, "r") as g:
                     log += utils.get_formatted_text(g.read())
         return log + step.log
+
+    def step_report(self, step_id: StepId) -> str | None:
+        """Path of the HTML report of step_id's results, if it has one."""
+        step = self.steps[step_id]
+        if step.outputs is None:
+            return None
+        name = self.backend_for(step.backend).report_file(step_id, self.experiment_type)
+        path = join(self.processing_dir, name) if name else None
+        return path if path is not None and isfile(path) else None
+
+    def get_step_log(self, step_id: StepId) -> str:
+        """
+        The log a tab shows for a step: its output if run in this session,
+        else its log files (e.g. in a reopened folder).
+        """
+        return self.steps[step_id].log or self.get_algorithm_log(step_id)
 
     def _load_command_history(self):
         # Written before diffraview_state.json replaced it

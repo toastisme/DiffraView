@@ -66,6 +66,7 @@ export interface Reflection {
   peakIntensity: string,
   summedIntensity: string,
   profileIntensity: string,
+  partiality: string,
   exptID: string,
   exported?: boolean | string,
 }
@@ -86,6 +87,44 @@ export interface BravaisLattice {
   recommended: React.ReactNode
 }
 
+// A dials.symmetry subgroup (integrate tab)
+export interface SymmetryCandidate {
+  id: string,
+  recommended: string,
+  pattersonGroup: string,
+  spaceGroup: string,
+  likelihood: number,
+  confidence: number,
+  netZcc: number,
+  ccFor: number,
+  ccAgainst: number,
+  delta: number,
+  cbOp: string,
+  a: number,
+  b: number,
+  c: number,
+  alpha: number,
+  beta: number,
+  gamma: number,
+}
+
 export interface ExptNamesDict  {
     [key: string]: string;
+}
+
+// A program parameter the advanced option search offers (from workflow.param_definitions)
+export interface ParamDefinition {
+  path: string;
+  type: string;
+  help: string;
+  default: string;
+  choices: string[];
+  // Can be given more than once
+  multiple: boolean;
+  expertLevel: number;
+}
+
+export interface AdvancedOption {
+  path: string;
+  value: string;
 }

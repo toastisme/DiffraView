@@ -80,7 +80,8 @@
         "<binary>",
         "experiment.clear",
         "experiment.update",
-        "images.set_range"
+        "images.set_range",
+        "settings.update"
       ],
       "rlv": [
         "experiment.clear",
@@ -329,8 +330,10 @@
       ],
       "integrate": [
         "exportEnabled",
+        "exportSpaceGroups",
         "log",
-        "status"
+        "status",
+        "symmetryCandidates"
       ],
       "root": [
         "reflectionTable",
@@ -584,6 +587,58 @@
     "viewers": {},
     "values": {}
   },
+  "symmetry": {
+    "gui": {
+      "integrate": [
+        "exportSpaceGroups",
+        "log",
+        "status",
+        "symmetryCandidates",
+        "symmetryResultsOpen"
+      ]
+    },
+    "statuses": {
+      "integrate": "Default"
+    },
+    "viewers": {}
+  },
+  "apply_symmetry": {
+    "gui": {
+      "experiment_viewer": [
+        "hasIntegratedReflections"
+      ],
+      "import": [
+        "crystalSummary",
+        "reflectionsSummary"
+      ],
+      "index": [
+        "crystalIDs"
+      ],
+      "integrate": [
+        "exportEnabled",
+        "exportSpaceGroups",
+        "log",
+        "status",
+        "symmetryCandidates"
+      ],
+      "root": [
+        "reflectionTable",
+        "reflectionTableMsgpack"
+      ]
+    },
+    "statuses": {
+      "integrate": "Default"
+    },
+    "viewers": {
+      "experiment_viewer": [
+        "reflections.update"
+      ],
+      "rlv": [
+        "experiment.update",
+        "reflections.update"
+      ]
+    }
+  },
   "export": {
     "gui": {
       "import": [
@@ -658,6 +713,9 @@
       "experiment_viewer": [
         "hasIntegratedReflections",
         "hasObservedReflections",
+        "maskDrawing",
+        "maskStorable",
+        "maskStored",
         "progress",
         "status"
       ],
@@ -677,7 +735,8 @@
         "experimentDescription",
         "instrumentName",
         "log",
-        "reflectionsSummary"
+        "reflectionsSummary",
+        "status"
       ],
       "index": [
         "crystalIDs",
@@ -688,18 +747,13 @@
       "integrate": [
         "currentMaxWavelength",
         "currentMinWavelength",
-        "enabled",
-        "exportEnabled",
-        "log",
         "maxTOF",
         "maxWavelength",
         "minTOF",
         "minWavelength",
         "stepTOF"
       ],
-      "integration_profiler": [
-        "enabled"
-      ],
+      "integration_profiler": [],
       "refine": [
         "enabled",
         "log"
@@ -719,7 +773,8 @@
       "session.clear_experiment": []
     },
     "statuses": {
-      "experiment_viewer": "Default"
+      "experiment_viewer": "Default",
+      "import": "Default"
     },
     "viewers": {
       "experiment_planner": [
@@ -731,7 +786,8 @@
         "experiment.update",
         "images.loading",
         "images.set_range",
-        "reflections.update"
+        "reflections.update",
+        "settings.update"
       ],
       "rlv": [
         "experiment.clear",

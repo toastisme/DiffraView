@@ -6,7 +6,7 @@ DiffraView is currently in development and is not yet feature complete.
 
 ## Installation
 
-DiffraView needs DIALS 3.31 or later. Until DIALS 3.31 is released, the
+DiffraView needs DIALS 3.32 or later. Until DIALS 3.32 is released, the
 installer and conda packages use a development build of DIALS main instead.
 
 | | Windows | Linux | macOS |
@@ -31,7 +31,7 @@ Downloads are on the [Releases](https://github.com/toastisme/diffraview/releases
     -c toastisme/label/dials-main -c conda-forge -c toastisme \
     diffraview diffraview-desktop
   ```
-  On Windows, put the command on one line. Once DIALS 3.31 is on conda-forge,
+  On Windows, put the command on one line. Once DIALS 3.32 is on conda-forge,
   the `-c toastisme/label/dials-main` channel is no longer needed.
 
   This adds a DiffraView shortcut to the Start menu (Windows) or the
@@ -79,7 +79,8 @@ conda create -n dials -c toastisme/label/dials-main -c conda-forge dials
 
 ### From source on top of existing DIALS install
 Installs into an existing DIALS environment, which needs DIALS 3.31 or later
-(see above). Needs Node.js and npm.
+(see above). Needs npm and Node.js 20.19+ or 22.12+ (for Vite; `diffraview`
+checks this before starting).
 
 ```bash
 git clone https://github.com/toastisme/diffraview.git
@@ -107,8 +108,83 @@ produced them, so each processing step can be run by a different program.
   experiment (TOF, Laue, rotation, ...): the parameters sent to each tab after a
   step, and tools such as the TOF experiment planner. A mode is chosen after
   import from the experiment type.
+- Each mode has its own client pipeline, independent of the others.
+  ToF Laue data use `client/src/components/tof_laue/` and
+  `client/src/contexts/tof_laue/` (`ToFLaue*`), rotation data
+  `client/src/components/rotation/` and `client/src/contexts/rotation/`
+  (`Rotation*`). Only generic UI (`components/ui/`,
+  the Import tab, the viewers) is shared. Before import, the
+  `components/pre_import/` tabs show only Import.
+  `session.capabilities` (which gives the experiment type) is sent before the
+  import step's tab updates, and `RootContext` passes each `state.update` for
+  `find_spots`, `index`, `refine`, `integrate` or (rotation only) `scale` to
+  the current mode's contexts.
+- HTML reports (Scale's `dials.scale.html`, named by the backend's
+  `report_file()`) are sent to the step's tab as `report` when requested with
+  `workflow.get_report {step}`; `reportAvailable` says whether there is one.
+  They load their scripts from CDNs, so plots need a network connection.
+- Utils menu (`handlers/utils.py`, state target `utils`, client
+  `UtilsContext`):
+  - Generate Report runs dials.report on the current `.expt`/`.refl`
+    (`utils.generate_report`), writing `dials.report.html` in the processing
+    folder, and sends it as `generalReport` (or `generalReportError`).
+  - A mode can add its own entries (`UtilsMenuItems`/`UtilsDialogs` in
+    `components/modes.tsx`). Rotation adds Search Beam Position, which runs dials.search_beam_position on
+    the current `.expt`, and Refine Cell (`two_theta_refine.run {args,
+    input_from, formats}`, state target `two_theta_refine`), which runs
+    dials.two_theta_refine on scaled or integrated data
+    It is enabled once one of these exists: every step's output (and
+    reopening a folder) sends `inputs`, the steps it can read. It runs in a
+    `two_theta_refine` folder, writing `refined_cell.expt` and, if chosen,
+    `refined_cell.cif` / `.mmcif` / `.p4p` (`output.*` are set by DiffraView
+    from `formats`), and sends the input and refined cells with their
+    standard uncertainties. The refined experiments are not used by later steps.
+- The Scale tab's Export saves the scaled reflections unmerged
+  (`export_scaled`, dials.export, with the Integrate tab's export options, as
+  MTZ or SHELX `.hkl`) or merged (dials.merge, MTZ only). Both are steps that
+  read Scale's files and keep the Scale log in the tab.
 - Each processing folder records which program ran each step, and the files it
-  produced, in `diffraview_state.json`.
+  produced, in `diffraview_state.json`. It also keeps any instrument and
+  experiment descriptions the user edited in the summary bar (by experiment
+  index). Without an edit, these come from the format class's
+  `get_instrument_name` / `get_experiment_description`, or are "Unknown" if
+  the format class doesn't provide them.
+- A xia2 run (DIALS pipeline) can be opened like a processing folder
+  (`backends/dials/xia2.py`). DiffraView changes the files it opens (it adds
+  columns to reflection tables), so each sweep is copied into its own
+  `dv_xia2_<sweep>_<date>` folder in the processing folder (or the xia2 run
+  if none is set). Opening the run again makes new folders, so different
+  workflows can be tried from the same run; each records the run as `source`
+  in its manifest.
+  - Files come from `xia2.json`: Find Spots from the indexer's spot list,
+    Index from its chosen Bravais setting (as after DiffraView's reindexing),
+    then the refiner's and integrater's final files. Scale gets the last
+    `dials.scale` job in `<crystal>/scale` (its files and report are not in
+    `xia2.json`), with the `dials.estimate_resolution` logs, if the crystal has one sweep (its
+    sweeps are scaled together).
+  - Each step's arguments come from its job's command in `xia2-debug.txt`, and
+    its log joins xia2's numbered job logs (e.g. `9_` and `10_dials.refine`,
+    and `dials.search_beam_position` before indexing). The Import log names
+    the run and shows `xia2-summary.dat`.
+- Masks: the Mask button under the experiment viewer lets the user draw
+  polygons on the panels. Each click adds a point, and clicking the first point
+  again closes the polygon; a polygon stays on the panel it was started on.
+  The viewer sends the closed polygons (`mask.update`, in fast/slow pixels, and
+  whether one is being drawn, so Clear is only shown when there is something
+  to clear) to the server, and Store (`mask.store`) writes them as `untrusted` polygons in
+  `mask.phil` and runs `dials.generate_mask` on the imported experiment to make
+  `pixels.mask`. Find Spots then passes
+  `spotfinder.lookup.mask=pixels.mask`, and Integrate
+  `integration.lookup.mask=pixels.mask` (DIALS only), unless the tab's Use Mask
+  switch, shown while a mask is stored, is off (`use_mask` in the
+  `workflow.run` payload; default on). Reflections with masked pixels in their
+  foreground are not integrated. `dials.tof_integrate` ignores
+  `integration.lookup.mask`, so for TOF/Laue the backend first attaches the
+  mask to the input experiments with `dials.apply_mask` (a temporary
+  `masked.expt`). The polygons are recorded
+  in `diffraview_state.json` and shown again when the folder is reopened.
+  Clear removes the polygons and any stored mask.
+- Reciprocal space mesh draws image data as an isosurface
 
 ### Message protocol
 The client and server exchange JSON over a WebSocket
@@ -130,14 +206,60 @@ The client and server exchange JSON over a WebSocket
   messages, and the server sends them `{"channel": "<viewer>", "type", "payload"}`
   (`send_viewer`), or msgpack `{"type", "payload"}` for image and mesh data
   (`send_binary`).
+- Each connection sends `session.connect {id}` (`gui` or the viewer's name).
+  If another window connects with the same id, for example a second browser
+  tab, the server sends to the new one and closes the old one with code 4001.
+  The old window then shows a message saying it was opened elsewhere.
+
+### Parameter checks
+DIALS evaluates numeric parameter values as Python expressions (e.g.
+`gain=__import__('os').getpid()` runs), and its `output.*` parameters write
+files anywhere. So nothing from the client reaches a DIALS program unchecked:
+
+- WebSocket connections are only accepted from pages served from this machine
+  (`localhost`, `127.0.0.1`, `[::1]` on any port) or the packaged Electron app
+  (`file://`), and from clients sending no `Origin` (not browsers, e.g. the
+  tests); `static_files.origin_allowed`.
+- The `args` of `workflow.run`, `beam_position.search` and `two_theta_refine.run` are checked before
+  the step's `_prepare_*` hook adds DiffraView's own (masks, export files):
+  `Backend.check_args`, for DIALS `backends/dials/params.py`. Each name must
+  be one of the program's parameters (from its `phil_scope`), given in full or
+  as a unique dotted suffix as DIALS allows. `output.*`, path-typed and mask
+  lookup parameters are refused, except input files listed in `_INPUT_PATHS`
+  (which must exist). Values are matched against the parameter's type with
+  regular expressions (numbers, whole numbers, lists of them, True/False,
+  choices, plain text, space groups), never evaluated, and characters that
+  would change the Phil (newlines, braces, quotes, `=`, `$`, ...) are refused.
+  A rejected parameter fails the step with the reason in its log. A
+  parameter that DIALS lets repeat (e.g. `spotfinder.filter.untrusted.circle`)
+  can be given a list of values, each checked and passed as its own
+  `name=value`; any other parameter can only be given once. Parameters naming
+  files DIALS writes or loads (`_FILE_SUFFIXES`) are refused.
+
+### Advanced options
+Parameters a tab has no control for are added through a search box.
+Typing part of a name suggests matching parameters, Tab or Enter picks one, or type `name=value`. Its value is then checked as the server would (`paramValueError`), with True/False and choices
+suggested, and the option is kept editable.
+Options are a list of `{path, value}`, so repeatable parameters can be added
+more than once; Run sends a repeated path as a list, Save writes each as a
+`path = value` line, and Load returns them as the same list (unknown keys are
+kept and shown as invalid).
 
 ### Adding a viewer, mode or backend
 - **Viewer tab**: add a `Trigger` and `Panel` in
   `client/src/components/viewers/` and register them in `registry.ts`, then
   list the viewer in the `viewers` of the modes that show it.
 - **Mode**: subclass `ExperimentMode`, provide `_<step>_output_params` for
-  each step, set `viewers` and `features`, and return it from `create_mode`.
-  Handlers for mode-only tools declare `@command(..., requires="<feature>")`.
+  each step and the methods the base leaves to each mode,
+  set `viewers` and `features`, and return it from `create_mode`.
+  Handlers for mode-only tools declare `@command(..., requires="<feature>")`;
+  add `optional=True` to ignore the message, rather than report an error,
+  for modes without the feature.
+  On the client, copy a mode's `components/<mode>/` and `contexts/<mode>/`
+  folders (its `<Mode>AlgorithmTabs`, tabs, `<Mode>ReflectionTable` and the
+  `<Mode>Mode.tsx` providers and state hook), then add the mode to
+  `client/src/lib/modes.ts`, `components/modes.tsx`, `AppProviders.tsx` and
+  the `modeStates` in `RootContext.tsx`.
 - **Backend**: implement `Backend` (`supports`, `log_file`, `log_files`,
   `run_step`) and add it to `get_backend` and `available_backends`.
 

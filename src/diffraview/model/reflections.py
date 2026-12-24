@@ -26,13 +26,37 @@ class ReflectionModel:
 
         # from_file reads both the HDF5 and legacy msgpack formats
         if refl_file is not None:
-            return flex.reflection_table.from_file(refl_file)
+            return self._match_imageset_ids(flex.reflection_table.from_file(refl_file))
 
-        reflection_table_raw = flex.reflection_table.from_file(self.current_refl_file)
+        reflection_table_raw = self._match_imageset_ids(
+            flex.reflection_table.from_file(self.current_refl_file)
+        )
 
         if update_cache:
             self.reflection_table_raw = reflection_table_raw
         return self.reflection_table_raw
+
+    def _match_imageset_ids(self, table):
+        """
+        Sets imageset_id to the imageset of each reflection's experiment in the
+        current expt. dials.index drops imagesets it cannot index but keeps
+        imageset_id from imported.expt (README "Imageset ids").
+        """
+        if "imageset_id" not in table or "id" not in table or not self.current_expt_file:
+            return table
+        expt_imagesets = [e["imageset"] for e in self.get_expt_json()["experiment"]]
+        ids = table["id"]
+        old = table["imageset_id"]
+        old_to_new = {}
+        for i in range(len(table)):
+            if 0 <= ids[i] < len(expt_imagesets):
+                old_to_new[old[i]] = expt_imagesets[ids[i]]
+        if all(k == v for k, v in old_to_new.items()):
+            return table
+        # Unindexed reflections of a dropped imageset have nowhere to be shown
+        table = table.select(flex.bool(i in old_to_new for i in old))
+        table["imageset_id"] = flex.int(old_to_new[i] for i in table["imageset_id"])
+        return table
 
     def reflection_table_missing_idx(self) -> bool:
         if self.current_refl_file is None:
@@ -132,7 +156,7 @@ class ReflectionModel:
             return
 
         if reflection_type == "calculated_integrated":
-            integration_refl_table = self.step_output(StepId.INTEGRATE, "refl")
+            integration_refl_table = self.step_output(self.integrated_step(), "refl")
             assert integration_refl_table and isfile(integration_refl_table)
             reflection_table = self._get_reflection_table_raw(
                 refl_file=integration_refl_table
@@ -236,7 +260,7 @@ class ReflectionModel:
             refl_file=refined_reflections_file_path
         )
         integrated_reflections_file_path = self.require_step_output(
-            StepId.INTEGRATE, "refl"
+            self.integrated_step(), "refl"
         )
         reflection_table_raw = self._get_reflection_table_raw(
             refl_file=integrated_reflections_file_path
@@ -309,7 +333,7 @@ class ReflectionModel:
             refl_file=refined_reflections_file_path
         )
         integrated_reflections_file_path = self.require_step_output(
-            StepId.INTEGRATE, "refl"
+            self.integrated_step(), "refl"
         )
         reflection_table_raw = self._get_reflection_table_raw(
             refl_file=integrated_reflections_file_path
@@ -333,13 +357,14 @@ class ReflectionModel:
         crystal_ids = self.get_crystal_ids_map()
 
         contains_xyz_obs = "xyzobs.px.value" in refined_reflection_table
-        contains_xyz_obs_mm = "xyzobs.mm.value" in refined_reflection_table
+        mode_fields = self.mode.reflection_fields(
+            refined_reflection_table, calculated=True
+        )
         contains_xyz_cal = "xyzcal.px" in refined_reflection_table
         contains_miller_idxs = "miller_index" in refined_reflection_table
         contains_wavelength = "wavelength" in refined_reflection_table
         contains_peak_intensities = "peak_intensity" in refined_reflection_table
         contains_wavelength_cal = "wavelength_cal" in refined_reflection_table
-        contains_tof_cal = "xyzcal.mm" in refined_reflection_table
         contains_profile_intensities = "intensity.prf.value" in reflection_table_raw
         contains_partiality = "partiality" in reflection_table_raw
         contains_exported = "exported" in reflection_table_raw
@@ -377,9 +402,6 @@ class ReflectionModel:
             if contains_xyz_obs:
                 refl["xyzObs"] = refined_reflection_table["xyzobs.px.value"][i]
 
-            if contains_xyz_obs_mm:
-                refl["tof"] = refined_reflection_table["xyzobs.mm.value"][i][2]
-
             if contains_xyz_cal:
                 refl["xyzCal"] = refined_reflection_table["xyzcal.px"][i]
 
@@ -389,8 +411,8 @@ class ReflectionModel:
             if contains_wavelength_cal:
                 refl["wavelengthCal"] = refined_reflection_table["wavelength_cal"][i]
 
-            if contains_tof_cal:
-                refl["tofCal"] = refined_reflection_table["xyzcal.mm"][i][2]
+            for field, value in mode_fields.items():
+                refl[field] = value(i)
 
             if contains_peak_intensities:
                 refl["peakIntensity"] = refined_reflection_table["peak_intensity"][i]
@@ -484,12 +506,13 @@ class ReflectionModel:
         self.refl_indexed_map = {}
 
         contains_xyz_obs = "xyzobs.px.value" in reflection_table_raw
-        contains_xyz_obs_mm = "xyzobs.mm.value" in reflection_table_raw
+        mode_fields = self.mode.reflection_fields(
+            reflection_table_raw, calculated=False
+        )
         contains_xyz_cal = "xyzcal.px" in reflection_table_raw
         contains_miller_idxs = "miller_index" in reflection_table_raw
         contains_wavelength = "wavelength" in reflection_table_raw
         contains_wavelength_cal = "wavelength_cal" in reflection_table_raw
-        contains_tof_cal = "tof_cal" in reflection_table_raw
         contains_peak_intensities = "peak_intensity" in reflection_table_raw
         contains_bbox = "bbox" in reflection_table_raw
         contains_idx = "idx" in reflection_table_raw
@@ -532,9 +555,6 @@ class ReflectionModel:
             if contains_xyz_obs:
                 refl["xyzObs"] = reflection_table_raw["xyzobs.px.value"][i]
 
-            if contains_xyz_obs_mm:
-                refl["tof"] = reflection_table_raw["xyzobs.mm.value"][i][2]
-
             if contains_xyz_cal:
                 refl["xyzCal"] = reflection_table_raw["xyzcal.px"][i]
 
@@ -544,8 +564,8 @@ class ReflectionModel:
             if contains_wavelength_cal:
                 refl["wavelengthCal"] = reflection_table_raw["wavelength_cal"][i]
 
-            if contains_tof_cal:
-                refl["tofCal"] = reflection_table_raw["tof_cal"][i] * 10**6
+            for field, value in mode_fields.items():
+                refl[field] = value(i)
 
             if contains_peak_intensities:
                 refl["peakIntensity"] = reflection_table_raw["peak_intensity"][i]
@@ -636,7 +656,7 @@ class ReflectionModel:
             return self.get_reflections_summary()
 
         refined_file_path = self.require_step_output(StepId.REFINE, "refl")
-        integrated_file_path = self.require_step_output(StepId.INTEGRATE, "refl")
+        integrated_file_path = self.require_step_output(self.integrated_step(), "refl")
 
         assert isfile(refined_file_path)
         assert isfile(integrated_file_path)
@@ -670,7 +690,7 @@ class ReflectionModel:
             return self.get_reflections_summary()
 
         refined_file_path = self.require_step_output(StepId.REFINE, "refl")
-        integrated_file_path = self.require_step_output(StepId.INTEGRATE, "refl")
+        integrated_file_path = self.require_step_output(self.integrated_step(), "refl")
 
         assert isfile(refined_file_path)
         assert isfile(integrated_file_path)
@@ -720,7 +740,7 @@ class ReflectionModel:
             percentage_indexed = round((num_indexed / num_reflections) * 100, 2)
             if self.workflow_state == WorkflowState.integrated:
                 i_refl_table = self._get_reflection_table_raw(
-                    refl_file=self.require_step_output(StepId.INTEGRATE, "refl")
+                    refl_file=self.require_step_output(self.integrated_step(), "refl")
                 )
                 num_integrated = i_refl_table.get_flags(
                     i_refl_table.flags.integrated, all=False
@@ -753,7 +773,7 @@ class ReflectionModel:
 
     def save_hkl_file(self, filename, min_partiality, min_i_sigma):
         reflections = self._get_reflection_table_raw(
-            refl_file=self.require_step_output(StepId.INTEGRATE, "refl")
+            refl_file=self.require_step_output(self.integrated_step(), "refl")
         )
         output_reflections_as_hkl(reflections, filename, min_partiality, min_i_sigma)
 
@@ -800,7 +820,7 @@ class ReflectionModel:
         (e.g. calculated predictions) are given idx values above the range
         used by refined.refl so that they remain unique
         """
-        integrated_reflections_file_path = self.step_output(StepId.INTEGRATE, "refl")
+        integrated_reflections_file_path = self.step_output(self.integrated_step(), "refl")
         refined_reflections_file_path = self.step_output(StepId.REFINE, "refl")
         if not integrated_reflections_file_path or not isfile(
             integrated_reflections_file_path

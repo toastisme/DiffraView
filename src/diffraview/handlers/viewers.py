@@ -1,25 +1,35 @@
 """Experiment viewer, reciprocal lattice viewer and theme."""
 
 import asyncio
+import threading
 from ..app_types import Status
+from ..protocol import ERROR
 from ..router import Run, command
 
 VIEWER_CHANNELS = ("experiment_viewer", "rlv", "experiment_planner", "shoebox_viewer")
 
 
 class ViewerHandlers:
-    async def send_images(
-        self, image_range=None, report_progress=False, announce=True
-    ):
+    async def send_experiment_viewer_settings(self):
+        """The mode's experiment viewer settings (e.g. marking clicked pixels)."""
+        await self.send_viewer(
+            "experiment_viewer",
+            "settings.update",
+            self.file_manager.get_experiment_viewer_settings(),
+        )
+
+    async def send_images(self, image_range=None, report_progress=False, announce=True):
         """
         Send the experiment viewer imageset indices image_range summed (default
-        all); announce updates its image controls. A newer call stops this one.
+        the mode's, e.g. all); announce updates its image controls. A newer call
+        stops this one.
         """
         self.image_request += 1
         request = self.image_request
-        num_images = self.file_manager.get_num_images()
         if image_range is None:
-            image_range = (0, num_images)
+            image_range = self.file_manager.get_default_image_range(
+                self.file_manager.get_num_images()
+            )
         image_dimensions = self.file_manager.get_panel_sizes()
         num_experiments = self.file_manager.get_num_experiments()
         for expt_id in range(num_experiments):
@@ -43,15 +53,26 @@ class ViewerHandlers:
                 progress = min(int((expt_id + 1) / num_experiments * 100), 99)
                 await self.update_state("experiment_viewer", {"progress": progress})
         if announce:
-            await self.send_viewer(
-                "experiment_viewer",
-                "images.set_range",
-                {
-                    "num_images": num_images,
-                    "image": image_range[0] + 1,
-                    "stack": image_range[1] - image_range[0],
-                },
-            )
+            await self.announce_image_range(image_range)
+
+    async def announce_image_range(self, image_range=None):
+        """
+        Tell the experiment viewer which images are shown (default the mode's),
+        for its image controls. Sent before reflections where possible, as it
+        only draws those in the range.
+        """
+        num_images = self.file_manager.get_num_images()
+        if image_range is None:
+            image_range = self.file_manager.get_default_image_range(num_images)
+        await self.send_viewer(
+            "experiment_viewer",
+            "images.set_range",
+            {
+                "num_images": num_images,
+                "image": image_range[0] + 1,
+                "stack": image_range[1] - image_range[0],
+            },
+        )
 
     @command("viewer.show_image")
     async def show_experiment_image(self, msg):
@@ -127,9 +148,31 @@ class ViewerHandlers:
             grid_size = int(msg["grid_size"])
         else:
             grid_size = 192
-        data, shape, rlp_min, rlp_max, rlp_step = self.file_manager.get_rs_viewer_data(
-            max_resolution=max_resolution, grid_size=grid_size
-        )
+        stop = threading.Event()
+        loop = asyncio.get_running_loop()
+        last_percent = 5
+
+        def send_progress(percent):
+            if not stop.is_set():
+                self.run_in_background(self.update_state("rlv", {"progress": percent}))
+
+        def progress(fraction):
+            nonlocal last_percent
+            percent = 5 + int(45 * fraction)
+            if percent > last_percent:
+                last_percent = percent
+                loop.call_soon_threadsafe(send_progress, percent)
+
+        try:
+            data, shape, rlp_min, rlp_max, rlp_step, capped = await asyncio.to_thread(
+                self.file_manager.get_rs_viewer_data,
+                max_resolution=max_resolution,
+                grid_size=grid_size,
+                stop=stop,
+                progress=progress,
+            )
+        finally:
+            stop.set()
         await self.send_binary(
             "rlv",
             "mesh.update",
@@ -142,6 +185,18 @@ class ViewerHandlers:
             },
         )
         await self.update_state("rlv", {"progress": 50})
+        if capped:
+            await self.update_state(
+                "root",
+                {
+                    "userMessage": (
+                        f"The mesh is limited to {shape[0]} voxels across, so its "
+                        "voxels are larger than they would be for a lower "
+                        "resolution mesh. For the same voxels, use a smaller "
+                        "grid size or a larger resolution limit (in Å)."
+                    )
+                },
+            )
 
     @command("rlv.mesh.cancel", run=Run.INLINE)
     async def cancel_rlv_mesh(self, msg=None):
@@ -208,3 +263,9 @@ class ViewerHandlers:
             "rlv", {"status": Status.Default.value, "progress": 100}
         )
         await self.update_state("rlv", {"progress": 0})
+
+    @command("rlv.mesh.error", run=Run.INLINE)
+    async def rlv_mesh_error(self, msg):
+        # The viewer could not draw the mesh (e.g. too large)
+        await self.update_state("rlv", {"status": Status.Default.value, "progress": 0})
+        await self.notify(ERROR, error=msg["message"])

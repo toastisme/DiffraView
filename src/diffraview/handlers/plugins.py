@@ -13,8 +13,10 @@ class PluginHandlers:
             return
         try:
             plugin_info = self.plugin_manager.load(folders[0])
+            await self.plugin_manager.start_server_async()
             await self.update_state("plugin", plugin_info)
         except PluginLoadError as e:
+            self.plugin_manager.unload()
             await self.update_state("root", {"userMessage": str(e)})
 
     @command("plugin.unload", run=Run.INLINE)
@@ -27,5 +29,6 @@ class PluginHandlers:
                 "viewerUrl": None,
                 "actionsUrl": None,
                 "logoUrl": None,
+                "logoLightUrl": None,
             },
         )
