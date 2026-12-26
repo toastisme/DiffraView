@@ -117,9 +117,8 @@ class OpenFileManager:
         )
         self.selected_file = self.active_files[file_key]
 
-    def add_active_processing_folder(self, folder_path, software_backend):
-        file_key = basename(folder_path)
-        file_key = self.make_file_key_unique(file_key)
+    def add_active_processing_folder(self, folder_path, software_backend, file_key=None):
+        file_key = self.make_file_key_unique(file_key or basename(folder_path))
         self.active_files[file_key] = ActiveFile(
             file_dir=None,
             filenames=None,
@@ -182,8 +181,8 @@ class OpenFileManager:
             g.write(decoded)
         return file_dir, filename
 
-    async def run(self, step_id: StepId, backend_name=None) -> None:
-        return await self.selected_file.run(step_id, backend_name)
+    async def run(self, step_id: StepId, backend_name=None, input_from=None) -> None:
+        return await self.selected_file.run(step_id, backend_name, input_from)
 
     @ensure_selected_file
     async def get_pixel_spectra(
@@ -309,6 +308,9 @@ class OpenFileManager:
     def set_step_outputs(self, step_id: StepId, outputs) -> None:
         self.selected_file.set_step_outputs(step_id, outputs)
 
+    def reset_after_index(self) -> None:
+        self.selected_file.reset_after_index()
+
     def get_change_of_basis(self, solution_number: str) -> str:
         if self.selected_file is not None:
             return self.selected_file.get_change_of_basis(solution_number)
@@ -328,6 +330,12 @@ class OpenFileManager:
         if self.selected_file is not None:
             return self.selected_file.get_experiment_description(idx=idx)
         return ""
+
+    @ensure_selected_file
+    def set_description(self, idx, instrument=None, experiment=None):
+        self.selected_file.set_description(
+            idx, instrument=instrument, experiment=experiment
+        )
 
     def get_reflections_summary(self):
         if self.selected_file is not None:
@@ -647,6 +655,19 @@ class OpenFileManager:
         return self.selected_file.mode.last_integration_using_calculated()
 
     @ensure_selected_file
+    @ensure_selected_file
+    def get_experiment_type(self):
+        return self.selected_file.experiment_type
+
+    def get_default_image_range(self, num_images: int) -> tuple[int, int]:
+        return self.selected_file.mode.default_image_range(num_images)
+
+    def get_experiment_viewer_settings(self) -> dict:
+        return self.selected_file.mode.experiment_viewer_settings()
+
+    def get_restored_mode_params(self) -> dict:
+        return self.selected_file.mode.restored_params()
+
     def get_output_params(self, step_id: StepId, **kwargs) -> dict:
         return self.selected_file.mode.output_params(step_id, **kwargs)
 
@@ -674,8 +695,11 @@ class OpenFileManager:
 
     @ensure_selected_file
     def get_rs_viewer_data(
-        self, grid_size: int, max_resolution: float, nproc: int = 8
+        self, grid_size: int, max_resolution: float, stop=None, progress=None
     ) -> Tuple[str, Tuple[int, int, int]]:
         return self.selected_file.mode.get_rs_viewer_data(
-            grid_size=grid_size, max_resolution=max_resolution, nproc=nproc
+            grid_size=grid_size,
+            max_resolution=max_resolution,
+            stop=stop,
+            progress=progress,
         )

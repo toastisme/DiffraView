@@ -1,5 +1,8 @@
 """Converts between DIALS Phil files and client tab params."""
 
+from ...app_types import ExperimentType
+from .params import full_path
+
 # Flat/nested Phil keys to client context param names, per tab
 PHIL_KEY_MAPS: dict[str, dict[str, str]] = {
     "find_spots": {
@@ -78,6 +81,63 @@ PHIL_KEY_MAPS: dict[str, dict[str, str]] = {
     },
 }
 
+ROTATION_PHIL_KEY_MAPS: dict[str, dict[str, str]] = {
+    "index": {
+        **PHIL_KEY_MAPS["index"],
+        "indexing.joint_indexing": "jointIndexing",
+        "joint_indexing": "jointIndexing",
+    },
+    "integrate": {
+        "integration.profile.fitting": "profileFitting",
+        "profile.fitting": "profileFitting",
+        "integration.background.algorithm": "backgroundAlgorithm",
+        "background.algorithm": "backgroundAlgorithm",
+        "prediction.d_min": "dmin",
+        "d_min": "dmin",
+    },
+    "scale": {
+        "model": "model",
+        "anomalous": "anomalous",
+        "overwrite_existing_models": "overwriteExistingModels",
+        "reflection_selection.method": "reflectionSelectionMethod",
+        "reflection_selection.random.multi_dataset.Isigma_cutoff": "isigmaCutoff",
+        "reflection_selection.best_unit_cell": "bestUnitCell",
+        "weighting.error_model.basic.stills.min_Isigma": "stillsMinIsigma",
+        "weighting.error_model.basic.stills.min_multiplicity": "stillsMinMultiplicity",
+        "weighting.error_model.reset_error_model": "resetErrorModel",
+        "weighting.error_model.error_model_group": "errorModelGroup",
+        "scaling_options.check_consistent_indexing": "checkConsistentIndexing",
+        "filtering.method": "filteringMethod",
+        "filtering.deltacchalf.max_cycles": "maxCycles",
+        "filtering.deltacchalf.max_percent_removed": "maxPercentRemoved",
+        "filtering.deltacchalf.min_completeness": "minCompleteness",
+        "filtering.deltacchalf.mode": "deltaCCHalfMode",
+        "filtering.deltacchalf.group_size": "groupSize",
+        "filtering.deltacchalf.stdcutoff": "stdCutoff",
+    },
+}
+
+# Program each rotation tab runs, to resolve advanced option names
+_ROTATION_PROGRAMS = {
+    "find_spots": "dials.find_spots",
+    "index": "dials.index",
+    "refine": "dials.refine",
+    "integrate": "dials.integrate",
+    "scale": "dials.scale",
+}
+
+# Rotation params set by a switch
+_ROTATION_BOOL_PARAMS = (
+    "jointIndexing",
+    "profileFitting",
+    "anomalous",
+    "overwriteExistingModels",
+    "resetErrorModel",
+    "checkConsistentIndexing",
+)
+# Rotation params whose None is a choice, not an empty field
+_ROTATION_NONE_VALUES = {"model": "Auto", "filteringMethod": "None"}
+
 _ABSORPTION_PARAMS = (
     "vanadiumRadius",
     "vanadiumDensity",
@@ -90,9 +150,21 @@ _ABSORPTION_PARAMS = (
 )
 
 
+def tab_phil_keys(tab: str, experiment_type=None) -> list[str]:
+    """Phil keys set by the tab's own controls."""
+    if experiment_type == ExperimentType.ROTATION:
+        return list(ROTATION_PHIL_KEY_MAPS.get(tab) or PHIL_KEY_MAPS.get(tab, {}))
+    return list(PHIL_KEY_MAPS.get(tab, {}))
+
+
 def parse_phil(content: str) -> dict[str, str]:
     """Flatten nested Phil content to {dotted.key: value}."""
-    result = {}
+    return dict(parse_phil_items(content))
+
+
+def parse_phil_items(content: str) -> list[tuple[str, str]]:
+    """Flatten nested Phil content to (dotted.key, value) pairs, keeping repeats."""
+    result = []
     scope_stack = []
     for line in content.splitlines():
         line = line.strip()
@@ -107,11 +179,12 @@ def parse_phil(content: str) -> dict[str, str]:
             key, _, value = line.partition("=")
             key = key.strip()
             value = value.strip()
-            # Strip leading * used by Phil to mark the selected enum value
-            if value.startswith("*"):
-                value = value[1:]
+            # The choice Phil marks with * (e.g. "a *b c")
+            starred = [v for v in value.split() if v.startswith("*")]
+            if starred:
+                value = starred[0][1:]
             full_key = ".".join(scope_stack + [key]) if scope_stack else key
-            result[full_key] = value
+            result.append((full_key, value))
     return result
 
 
@@ -157,8 +230,12 @@ _SPECIAL_KEYS = {
 }
 
 
-def params_from_phil(tab: str, content: str, file_manager) -> dict:
+def params_from_phil(
+    tab: str, content: str, file_manager, experiment_type=None
+) -> dict:
     """Client params for tab from Phil content; unknown keys go to advancedOptions."""
+    if experiment_type == ExperimentType.ROTATION:
+        return _rotation_params_from_phil(tab, content)
     key_map = PHIL_KEY_MAPS[tab]
     special = _SPECIAL_KEYS.get(tab)
     params = {}
@@ -190,14 +267,41 @@ def params_from_phil(tab: str, content: str, file_manager) -> dict:
     return params
 
 
+def _rotation_params_from_phil(tab: str, content: str) -> dict:
+    key_map = ROTATION_PHIL_KEY_MAPS.get(tab) or PHIL_KEY_MAPS[tab]
+    params = {}
+    advanced = []
+    for phil_key, value in parse_phil_items(content):
+        if phil_key not in key_map:
+            advanced.append((phil_key, value))
+            continue
+        context_key = key_map[phil_key]
+        if context_key in _ROTATION_BOOL_PARAMS:
+            params[context_key] = value.lower() == "true"
+        elif value == "None":
+            params[context_key] = _ROTATION_NONE_VALUES.get(context_key, "")
+        else:
+            params[context_key] = value
+    # Keys DIALS does not know are kept, so the tab can show them as invalid
+    command = _ROTATION_PROGRAMS[tab]
+    params["advancedOptions"] = [
+        {"path": full_path(command, k) or k, "value": v} for k, v in advanced
+    ]
+    return params
+
+
 def find_spots_phil_with_scan_range(content: str, tof_range, file_manager) -> str:
     """Append the scan_range matching tof_range to find_spots Phil content."""
     try:
         min_tof, max_tof, step_tof = file_manager.get_tof_range()
         num_images = (max_tof - min_tof) / step_tof
         tof_min_val, tof_max_val = tof_range
-        fr1 = int(((tof_min_val - min_tof) / (max_tof - min_tof)) * (num_images - 1) + 1)
-        fr2 = int(((tof_max_val - min_tof) / (max_tof - min_tof)) * (num_images - 1) + 1)
+        fr1 = int(
+            ((tof_min_val - min_tof) / (max_tof - min_tof)) * (num_images - 1) + 1
+        )
+        fr2 = int(
+            ((tof_max_val - min_tof) / (max_tof - min_tof)) * (num_images - 1) + 1
+        )
     except (KeyError, ZeroDivisionError):
         return content
     return content + f"\nspotfinder {{\n  scan_range = {fr1},{fr2}\n}}"

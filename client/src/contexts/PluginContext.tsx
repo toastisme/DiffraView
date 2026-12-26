@@ -8,6 +8,9 @@ export interface PluginContextType {
   pluginViewerUrl: string | null;
   pluginActionsUrl: string | null;
   pluginLogoUrl: string | null;
+  // Optional light-theme logo (manifest `logoLight`), padded like
+  // logo_light.png; pluginLogoUrl is used in both themes without it.
+  pluginLogoLightUrl: string | null;
   // The plugin currently shown in place of DiffraView's own panels, or null
   // to show DiffraView's own panels. Distinct from pluginName so a loaded
   // plugin can be deselected (see App.tsx/MainPanels.tsx) without unloading
@@ -26,6 +29,7 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
   const [pluginViewerUrl, setPluginViewerUrl] = useState<string | null>(null);
   const [pluginActionsUrl, setPluginActionsUrl] = useState<string | null>(null);
   const [pluginLogoUrl, setPluginLogoUrl] = useState<string | null>(null);
+  const [pluginLogoLightUrl, setPluginLogoLightUrl] = useState<string | null>(null);
   // Which loaded plugin (if any) is currently shown in place of the normal
   // DiffraView view. Distinct from pluginName: switching to "None" here
   // just returns to the normal view without unloading the plugin, so the
@@ -43,6 +47,7 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
     "viewerUrl": setPluginViewerUrl,
     "actionsUrl": setPluginActionsUrl,
     "logoUrl": setPluginLogoUrl,
+    "logoLightUrl": setPluginLogoLightUrl,
   };
 
   const selectPlugin = (name: string | null) => {
@@ -54,6 +59,7 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
     setPluginViewerUrl(null);
     setPluginActionsUrl(null);
     setPluginLogoUrl(null);
+    setPluginLogoLightUrl(null);
     setActivePlugin(null);
   };
 
@@ -74,6 +80,7 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
         pluginViewerUrl,
         pluginActionsUrl,
         pluginLogoUrl,
+        pluginLogoLightUrl,
         activePlugin,
         selectPlugin,
         updateParams,

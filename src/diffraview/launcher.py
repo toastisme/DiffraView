@@ -3,7 +3,7 @@
 environment and opens the client, either in the packaged Electron desktop app
 or in the default web browser.
 
-    diffraview [processing_dir] [--browser]
+    diffraview [processing_dir] [--browser] [--plugin DIR]
 """
 
 import argparse
@@ -166,7 +166,16 @@ def run(log):
         action="store_true",
         help="open in the default web browser instead of the desktop app",
     )
+    parser.add_argument(
+        "--plugin", metavar="DIR", help="plugin folder to load on startup"
+    )
     args = parser.parse_args()
+
+    plugin_dir = None
+    if args.plugin:
+        plugin_dir = os.path.realpath(args.plugin)
+        if not os.path.isdir(plugin_dir):
+            parser.error(f"plugin directory not found: {plugin_dir}")
 
     processing_dir = None
     if args.processing_dir:
@@ -205,6 +214,7 @@ def run(log):
         server_addr=SERVER_ADDR,
         server_port=port,
         initial_processing_dir=processing_dir,
+        initial_plugin_dir=plugin_dir,
     )
     try:
         asyncio.run(run_server(server, port, desktop_app, log))

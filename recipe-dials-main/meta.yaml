@@ -1,7 +1,7 @@
-# DIALS main, until DIALS 3.31 is on conda-forge. See recipe/README.md.
+# DIALS main, until DIALS 3.32 is on conda-forge. See recipe/README.md.
 # Adapted from https://github.com/conda-forge/dials-feedstock (build.sh and
 # bld.bat unchanged).
-{% set version = environ.get("DIALS_DEV_VERSION", "3.31.0.dev0") %}
+{% set version = environ.get("DIALS_DEV_VERSION", "3.32.0.dev0") %}
 
 package:
   name: dials

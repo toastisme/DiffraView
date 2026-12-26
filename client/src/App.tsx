@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react"
 import { MainPanels } from "./components/MainPanels"
 import { FileTree } from "./components/FileTree"
-import { ReflectionTableSheet } from "./components/ReflectionTable"
+import { ReflectionTableSheet } from "./components/modes"
 import { LoadingScreen } from "./components/LoadingScreen"
 import { ExperimentSummary } from "./components/ExperimentSummary"
 import { ErrorHandler } from "./components/errorHandler"
@@ -19,11 +19,14 @@ function AppContent({ appLoading }: { appLoading: boolean }) {
   // These three elements describe the currently-open DiffraView experiment,
   // which do nothing while a plugin's own viewer/actions are shown in
   // its place.
-  const { activePlugin, pluginLogoUrl } = usePluginContext();
+  const { activePlugin, pluginLogoUrl, pluginLogoLightUrl } = usePluginContext();
   const pluginActive = activePlugin !== null;
   const { isDark } = useTheme();
-  const logo = isDark ? "src/assets/logo_transparent.png" : "src/assets/logo_light.png";
-  const isLightLogo = !(pluginActive && pluginLogoUrl) && !isDark;
+  const ownLogo = isDark ? "src/assets/logo_transparent.png" : "src/assets/logo_light.png";
+  const pluginLogo = !isDark && pluginLogoLightUrl ? pluginLogoLightUrl : pluginLogoUrl;
+  const logo = pluginActive && pluginLogo ? pluginLogo : ownLogo;
+  // A plugin's light logo is padded like logo_light.png, so it's sized the same way.
+  const isLightLogo = !isDark && (!(pluginActive && pluginLogoUrl) || !!pluginLogoLightUrl);
   const padRight = `${(2 / 3) * (30 / 297) * 100}%`;
   const logoStyle = isLightLogo
     ? {
@@ -68,7 +71,7 @@ function AppContent({ appLoading }: { appLoading: boolean }) {
                   </div>
                 )}
                 <img
-                    src={pluginActive && pluginLogoUrl ? pluginLogoUrl : logo}
+                    src={logo}
                     alt="Logo"
                     className="col-start-8 w-2/3 justify-self-end mt-5"
                     style={logoStyle}

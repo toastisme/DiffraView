@@ -92,11 +92,12 @@ being tested, tests them, and builds and tests the Windows installer.
    creates a draft GitHub release with the Windows installer, the AppImage and
    both `.dmg`s attached. Check it and publish it.
 
-## DIALS main (until DIALS 3.31)
+## DIALS main (until DIALS 3.32)
 
-DiffraView needs DIALS 3.31, which isn't on conda-forge yet. Currently,
+DiffraView needs features from DIALS main that aren't in a release yet
+(3.31.0 lacks them). Currently,
 `recipe-dials-main/` (conda-forge's dials recipe, adapted) builds DIALS main
-as `dials 3.31.0.dev<date>`, for Python 3.11 on Linux and Windows. Run the
+as `dials 3.32.0.dev<date>` (above 3.31.0, so conda prefers it), for Python 3.11 on Linux and Windows. Run the
 "DIALS main" workflow (`dials-main.yml`) by hand to build it and upload it
 under the `dials-main` label; re-run it only to pick up a newer DIALS main.
 CI and the installer take DIALS from that label. Installing with conda:

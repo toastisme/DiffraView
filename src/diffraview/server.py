@@ -2,29 +2,35 @@ import asyncio
 import json
 import logging
 import os
+import signal
+import sys
 import traceback
 
 import aiofiles
 import msgpack
 import websockets
-from websockets.protocol import State
 
 from .processing.steps import STEP_TARGETS, StepId
 from .app_types import Status
 from .handlers import (
+    BeamPositionHandlers,
     FileHandlers,
+    MaskHandlers,
     PlannerHandlers,
     PluginHandlers,
     ReflectionHandlers,
     TOFHandlers,
+    TwoThetaRefineHandlers,
+    UtilsHandlers,
     ViewerHandlers,
     WorkflowHandlers,
 )
 from .open_file_manager import OpenFileManager
-from .plugin_manager import PluginManager
+from .plugin_manager import PluginLoadError, PluginManager
 from .protocol import (
     ERROR,
     LOST_CONNECTION,
+    REPLACED_CLOSE_CODE,
     STATE_UPDATE,
     ProtocolError,
     parse_server_message,
@@ -42,13 +48,23 @@ class DiffraViewServer(
     PlannerHandlers,
     ReflectionHandlers,
     ViewerHandlers,
+    MaskHandlers,
+    UtilsHandlers,
+    BeamPositionHandlers,
+    TwoThetaRefineHandlers,
 ):
     """
     Owns the client connections and the active task. Commands are handled by
     the @command methods in handlers/.
     """
 
-    def __init__(self, server_addr: str, server_port: str, initial_processing_dir=None):
+    def __init__(
+        self,
+        server_addr: str,
+        server_port: str,
+        initial_processing_dir=None,
+        initial_plugin_dir=None,
+    ):
         # The dials.* commands this server runs must be found on PATH.
         add_environment_to_path()
         self.server_addr = server_addr
@@ -66,6 +82,7 @@ class DiffraViewServer(
         self.loaded = False
         self.processing_dir = None
         self.initial_processing_dir = initial_processing_dir
+        self.initial_plugin_dir = initial_plugin_dir
         self.background_tasks = set()
         self.image_request = 0  # newest experiment viewer image request
         self.commands = build_registry(self)
@@ -180,6 +197,8 @@ class DiffraViewServer(
             return False
         if spec.requires in mode.features:
             return True
+        if spec.optional:
+            return False
         error = f"{spec.name} is not available for {mode.experiment_type.value} data"
         await self.notify(ERROR, error=error)
         return False
@@ -207,16 +226,17 @@ class DiffraViewServer(
     async def record_connection(self, msg, websocket):
         conn_id = msg["id"]
         old_ws = self.connections.get(conn_id)
-        if (
-            old_ws is not None
-            and old_ws is not websocket
-            and old_ws.state is not State.CLOSED
-        ):
-            self.run_in_background(self.lost_connection_error())
         self.connections[conn_id] = websocket
+        if old_ws is not None and old_ws is not websocket:
+            # Opened in another window; only the newest one is used
+            self.run_in_background(
+                old_ws.close(REPLACED_CLOSE_CODE, "Opened in another window")
+            )
         print(f"Connection established with {conn_id}")
         if self.all_connections_established():
             self.loaded = True
+            if self.initial_plugin_dir:
+                await self.load_initial_plugin()
             if self.initial_processing_dir:
                 self.start_active_task(
                     self.run_dials_import_processing_folder(
@@ -224,6 +244,22 @@ class DiffraViewServer(
                     ),
                     "import",
                 )
+
+    async def load_initial_plugin(self):
+        # Loaded once; resent on every (re)connect, as a refreshed client has
+        # lost its plugin state.
+        try:
+            if not self.plugin_manager.is_loaded():
+                self.plugin_manager.load(self.initial_plugin_dir)
+            await self.plugin_manager.start_server_async()
+            await self.update_state("plugin", self.plugin_manager.info())
+        except PluginLoadError as e:
+            self.plugin_manager.unload()
+            await self.update_state("root", {"userMessage": str(e)})
+        except OSError as e:
+            # e.g. another DiffraView already serving a plugin on its port
+            message = f"Could not serve plugin on port {self.plugin_manager.port}: {e}"
+            await self.update_state("root", {"userMessage": message})
 
     def remove_client(self, websocket):
         for client_id, ws in list(self.connections.items()):
@@ -395,11 +431,16 @@ def main():
     parser.add_argument("server_addr", nargs="?", default="127.0.0.1")
     parser.add_argument("server_port", nargs="?", default="50010")
     parser.add_argument("--processing-dir", default=None)
+    parser.add_argument("--plugin", default=None, help="plugin folder to load on startup")
     args = parser.parse_args()
+    # So atexit stops a plugin's server when this is killed (as the
+    # `diffraview` script does).
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     server = DiffraViewServer(
         server_addr=args.server_addr,
         server_port=args.server_port,
         initial_processing_dir=args.processing_dir,
+        initial_plugin_dir=args.plugin,
     )
     asyncio.run(server.run())
 

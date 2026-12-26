@@ -50,7 +50,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # DIALS main builds (dials-main.yml), until DIALS 3.31 is on conda-forge
+  # DIALS main builds (dials-main.yml), until DIALS 3.32 is on conda-forge
   DIALS_CHANNEL: https://conda.anaconda.org/${{ vars.ANACONDA_CHANNEL }}/label/dials-main
 
 defaults:
@@ -203,7 +203,7 @@ jobs:
           python -m conda_index local-channel
           channel=$(python -c "import pathlib; print(pathlib.Path('local-channel').resolve().as_uri())")
           conda create -y -n diffraview -c "$channel" -c "$DIALS_CHANNEL" -c conda-forge --override-channels \
-            diffraview diffraview-desktop pytest pytest-asyncio
+            diffraview diffraview-desktop pytest pytest-asyncio dials-data
 
       - name: Test, without activating the environment
         run: |

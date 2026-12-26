@@ -14,6 +14,8 @@ from pathlib import Path
 import websockets
 
 from conftest import SERVER_URI
+from diffraview.processing import manifest
+from diffraview.processing.steps import StepId
 
 VIEWER_IDS = ["experiment_viewer", "rlv", "experiment_planner", "shoebox_viewer"]
 GOLDEN = Path(__file__).parent / "golden" / "pipeline.json"
@@ -218,6 +220,16 @@ def summarise(gui_msgs, viewer_msgs):
     }
 
 
+def last_viewer_payload(c, viewer, msg_type):
+    """Payload of the last msg_type sent to viewer."""
+    payloads = [
+        m["payload"] for v, m in c.viewer_raw
+        if v == viewer and m.get("type") == msg_type
+    ]
+    assert payloads, f"no {msg_type} sent to {viewer}"
+    return payloads[-1]
+
+
 def last_image_range(c):
     """Payload of the last images.set_range sent to the experiment viewer."""
     ranges = [
@@ -353,9 +365,13 @@ def first_observed_reflection(gui_msgs):
 async def click_reflection_before_integrating(c, refine_msgs):
     """Selecting a reflection with the profiler open works before integration."""
     reflection = first_observed_reflection(refine_msgs)
+    root_seen = state_seen("root")
+    profiler_done = state_seen("integration_profiler", has="shoebox2D")
     gui_msgs, _ = await c.run_until_quiet(
         "lineplot.update",
-        until=state_seen("root"),
+        # The profiler finishes after the lineplot; wait so its messages are not
+        # counted in the next step's
+        until=lambda gui, viewers: root_seen(gui, viewers) and profiler_done(gui, viewers),
         **dict(
             PROFILER_PARAMS,
             panel_idx=reflection["panel"],
@@ -365,6 +381,8 @@ async def click_reflection_before_integrating(c, refine_msgs):
             reflection_id=reflection["id"],
             expt_id=reflection["exptID"],
             update_integration_profiler=True,
+            # As the client's reflection table sends it
+            optimize_profile=False,
         ),
     )
     errors = [m for m in gui_msgs if m.get("type") == "session.error"]
@@ -513,6 +531,9 @@ async def run_pipeline(nxs_path, work_dir):
             backend="DIALS",
         )
         results["import"] = summarise(*msgs)
+        # A click shows the pixel's spectrum, so the viewer marks it
+        settings = last_viewer_payload(c, "experiment_viewer", "settings.update")
+        assert settings == {"show_click_marker": True}
         tof = last_params(msgs[0], "find_spots")
         results["forwarded"] = await forwarded_messages(c)
 
@@ -621,6 +642,28 @@ async def run_pipeline(nxs_path, work_dir):
             await tof_features(c, tof, reflection)
         )
 
+        msgs = await c.run_until_quiet(
+            "workflow.run",
+            until=state_seen("integrate", has="log"),
+            step="symmetry",
+            args={"normalisation": "ml_iso"},
+        )
+        results["symmetry"] = summarise(*msgs)
+        assert "Best solution" in last_params(msgs[0], "integrate")["log"]
+        candidates = last_params(msgs[0], "integrate")["symmetryCandidates"]
+
+        msgs = await c.run_step(
+            "workflow.run",
+            "integrate",
+            300,
+            step="apply_symmetry",
+            after=viewer_got("rlv", "experiment.update"),
+            id=candidates[0]["id"],
+        )
+        results["apply_symmetry"] = summarise(*msgs)
+        space_groups = last_params(msgs[0], "integrate")["exportSpaceGroups"]
+        assert space_groups["apply_symmetry"] == candidates[0]["spaceGroup"]
+
         # Export reports success with root/import params only
         msgs = await c.run_until_quiet(
             "workflow.run",
@@ -632,6 +675,7 @@ async def run_pipeline(nxs_path, work_dir):
                 "mtz.min_isigi": "0",
                 "intensity": "sum",
             },
+            input_from="apply_symmetry",
             paths=[str(work_dir / "exported.hkl")],
         )
         results["export"] = summarise(*msgs)
@@ -660,8 +704,13 @@ async def run_pipeline(nxs_path, work_dir):
         results["reindex"] = summarise(*msgs)
 
         (processing_dir,) = [
-            d for d in processing_root.glob("dv_*") if (d / "integrated.expt").exists()
+            d for d in processing_root.glob("dv_*") if (d / "reindexed.expt").exists()
         ]
+        # Refined and integrated results were in the old basis
+        assert not (processing_dir / "refined.expt").exists()
+        assert not (processing_dir / "integrated.refl").exists()
+        recorded = manifest.load(str(processing_dir))
+        assert StepId.REFINE not in recorded and StepId.INTEGRATE not in recorded
         msgs = await c.run_until_quiet(
             "file.open_processing_folder",
             until=state_seen("experiment_viewer", status="Default"),

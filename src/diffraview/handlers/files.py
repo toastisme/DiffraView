@@ -1,8 +1,12 @@
 """Opening image files and processing folders."""
 
+import asyncio
+from os.path import basename
+
 from ..processing.steps import StepId
 from ..protocol import CAPABILITIES, CLEAR_EXPERIMENT
 from ..app_types import Status
+from ..backends.dials.xia2 import is_xia2_run, load_xia2_run
 from ..dialogs import select_paths
 from ..router import Run, command
 
@@ -62,8 +66,15 @@ class FileHandlers:
             "No expt_id found when trying to update experiment description"
         )
         expt_id = int(msg["expt_id"])
-        description = self.file_manager.get_experiment_description(idx=expt_id)
-        await self.update_state("import", {"experimentDescription": description})
+        await self.update_state(
+            "import",
+            {
+                "instrumentName": self.file_manager.get_instrument_name(idx=expt_id),
+                "experimentDescription": (
+                    self.file_manager.get_experiment_description(idx=expt_id)
+                ),
+            },
+        )
 
         current_expt_id = self.file_manager.get_current_experiment_viewer_expt_id()
         if current_expt_id != expt_id:
@@ -72,6 +83,25 @@ class FileHandlers:
                 await self.update_experiment_viewer_debug_image(
                     {"idx": None, "threshold_algorithm": None, "algorithm_params": None}
                 )
+
+    @command("file.edit_description")
+    async def edit_experiment_description(self, msg):
+        """Edit the descriptions of the experiment selected in the viewer."""
+        expt_id = self.file_manager.get_current_experiment_viewer_expt_id()
+        self.file_manager.set_description(
+            expt_id,
+            instrument=msg.get("instrument"),
+            experiment=msg.get("experiment"),
+        )
+        await self.update_state(
+            "import",
+            {
+                "instrumentName": self.file_manager.get_instrument_name(idx=expt_id),
+                "experimentDescription": (
+                    self.file_manager.get_experiment_description(idx=expt_id)
+                ),
+            },
+        )
 
     async def clear_experiment(self):
         await self.notify(CLEAR_EXPERIMENT)
@@ -84,9 +114,36 @@ class FileHandlers:
         await self.clear_experiment()
         software_backend = msg.get("backend", "DIALS")
 
-        self.file_manager.add_active_processing_folder(msg["folder"], software_backend)
-        self.file_manager.add_additional_data_to_processing_reflections()
-        await self.load_active_state()
+        folder = msg["folder"]
+        # Shown at once, as reading (and for xia2, copying) the files takes a while
+        await self.update_state(
+            "import", {"status": Status.Loading.value, "log": f"Opening {folder}"}
+        )
+        await self.update_state("experiment_viewer", {"status": Status.Loading.value})
+        await self.send_viewer("experiment_viewer", "images.loading")
+        try:
+            if is_xia2_run(folder):
+                # Copied into new DiffraView folders, so xia2's files are not changed
+                root = self.processing_dir or folder
+                folders = await asyncio.to_thread(load_xia2_run, folder, root)
+                for sweep_name, processing_folder in folders:
+                    self.file_manager.add_active_processing_folder(
+                        processing_folder,
+                        software_backend,
+                        file_key=f"{basename(folder)}_{sweep_name}",
+                    )
+                    self.file_manager.add_additional_data_to_processing_reflections()
+            else:
+                self.file_manager.add_active_processing_folder(folder, software_backend)
+                self.file_manager.add_additional_data_to_processing_reflections()
+            await self.load_active_state()
+        except BaseException:
+            # Failed or cancelled: the viewer stops loading (the failure goes to import)
+            await self.send_viewer("experiment_viewer", "experiment.clear")
+            await self.update_state(
+                "experiment_viewer", {"status": Status.Default.value, "progress": 0}
+            )
+            raise
 
     async def load_active_state(self):
 
@@ -105,7 +162,7 @@ class FileHandlers:
         index_params = {}
         refine_params = {}
         integrate_params = {}
-        rlv_params = {}
+        rlv_params = {"enabled": True}
         experiment_planner_params = {}
         integration_profiler_params = {}
         experiment_viewer_params = {
@@ -123,34 +180,16 @@ class FileHandlers:
         import_params["log"] = self.file_manager.get_algorithm_log(
             StepId.IMPORT
         )
+        import_params["status"] = Status.Default.value
 
         root_params["openFileKeys"] = self.file_manager.get_open_file_keys()
         root_params["currentFileKey"] = self.file_manager.get_current_file_key()
         root_params["numExperiments"] = self.file_manager.get_num_experiments()
         root_params["experimentNames"] = self.file_manager.get_experiment_names()
 
-        try:
-            min_tof, max_tof, step_tof = self.file_manager.get_tof_range()
-            find_spots_params["minTOF"] = min_tof
-            find_spots_params["maxTOF"] = max_tof
-            find_spots_params["stepTOF"] = step_tof
-            min_wavelength, max_wavelength = self.file_manager.tof_range_to_wavelength(
-                (min_tof, max_tof)
-            )
-            find_spots_params["minWavelength"] = round(min_wavelength, 4)
-            find_spots_params["maxWavelength"] = round(max_wavelength, 4)
-            find_spots_params["currentMinWavelength"] = round(min_wavelength, 4)
-            find_spots_params["currentMaxWavelength"] = round(max_wavelength, 4)
-
-            integrate_params["minTOF"] = min_tof
-            integrate_params["maxTOF"] = max_tof
-            integrate_params["stepTOF"] = step_tof
-            integrate_params["minWavelength"] = round(min_wavelength, 4)
-            integrate_params["maxWavelength"] = round(max_wavelength, 4)
-            integrate_params["currentMinWavelength"] = round(min_wavelength, 4)
-            integrate_params["currentMaxWavelength"] = round(max_wavelength, 4)
-        except KeyError:
-            pass
+        mode_params = self.file_manager.get_restored_mode_params()
+        find_spots_params.update(mode_params.get("find_spots", {}))
+        integrate_params.update(mode_params.get("integrate", {}))
         find_spots_params["enabled"] = True
 
         if last_step != StepId.IMPORT:
@@ -159,8 +198,19 @@ class FileHandlers:
             )
             rlv_params["enabled"] = True
             index_params["enabled"] = True
-            if last_step in (StepId.INTEGRATE, StepId.EXPORT):
+            if last_step in (
+                StepId.INTEGRATE,
+                StepId.SYMMETRY,
+                StepId.APPLY_SYMMETRY,
+                StepId.SCALE,
+                StepId.EXPORT_SCALED,
+                StepId.MERGE,
+                StepId.EXPORT,
+            ):
                 integrate_params["exportEnabled"] = True
+                integrate_params.update(
+                    self.file_manager.selected_file.symmetry_params()
+                )
                 if self.file_manager.last_integration_using_calculated():
                     integration_type = "calculated"
                 else:
@@ -235,6 +285,11 @@ class FileHandlers:
             StepId.REFINE_BRAVAIS_SETTINGS,
             StepId.REFINE,
             StepId.INTEGRATE,
+            StepId.SYMMETRY,
+            StepId.APPLY_SYMMETRY,
+            StepId.SCALE,
+            StepId.EXPORT_SCALED,
+            StepId.MERGE,
             StepId.EXPORT,
         ):
             index_params["log"] = self.file_manager.get_algorithm_log(
@@ -260,10 +315,17 @@ class FileHandlers:
         await self.update_state("index", index_params)
         await self.update_state("refine", refine_params)
         await self.update_state("integrate", integrate_params)
+        # Tabs only some modes have (e.g. rotation's scale)
+        for target, params in mode_params.items():
+            if target not in ("find_spots", "integrate"):
+                await self.update_state(target, params)
         await self.update_state("rlv", rlv_params)
         await self.update_state("experiment_planner", experiment_planner_params)
         await self.update_state("integration_profiler", integration_profiler_params)
 
+        # The viewer drops an unfinished polygon when the experiment is sent
+        self.file_manager.selected_file.mask_drawing = False
+        experiment_viewer_params.update(self.file_manager.selected_file.mask_state())
         experiment_viewer_params["status"] = Status.Loading.value
         await self.update_state("experiment_viewer", experiment_viewer_params)
 
@@ -273,12 +335,22 @@ class FileHandlers:
         expt = self.file_manager.get_expt_json()
 
         # Send experiment details
+        await self.send_experiment_viewer_settings()
         experiment_viewer_msg = {"expt": expt}
         await self.send_viewer(
             "experiment_viewer",
             "experiment.update",
             experiment_viewer_msg,
         )
+
+        # The image range first, so the viewer only draws reflections in it
+        await self.announce_image_range()
+
+        mask_polygons = self.file_manager.selected_file.mask_polygons
+        if mask_polygons:
+            await self.send_viewer(
+                "experiment_viewer", "mask.set_polygons", {"polygons": mask_polygons}
+            )
 
         # Send refl data before images as images take the longest
         await self.send_viewer("rlv", "experiment.new", expt)
@@ -310,7 +382,7 @@ class FileHandlers:
             )
 
         # Send images one panel at a time
-        await self.send_images(report_progress=True)
+        await self.send_images(report_progress=True, announce=False)
 
         await self.update_state(
             "experiment_viewer", {"status": Status.Default.value, "progress": 0}

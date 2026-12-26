@@ -5,17 +5,26 @@ import re
 from dataclasses import dataclass
 
 from ..algorithm_status import AlgorithmStatus
-from ..app_types import Status
+from ..app_types import SoftwareBackend, Status
+from ..backends import get_backend
+from ..backends.dials.backend import INTEGRATE_MASK_ARG
 from ..backends.dials.phil import find_spots_phil_with_scan_range, params_from_phil
 from ..dialogs import PHIL_WILDCARD, select_paths, select_save_path
 from ..protocol import CAPABILITIES
 from ..processing.steps import STEP_TARGETS, StepId, StepOutputs
 from ..router import Run, command
 
-PHIL_TABS = ("find_spots", "index", "refine", "integrate")
+PHIL_TABS = ("find_spots", "index", "refine", "integrate", "scale")
 
 # Steps run by a backend (reindexing is done by DiffraView itself)
 RUNNABLE_STEPS = frozenset(StepId) - {StepId.REINDEX}
+
+_MTZ_WILDCARD = "All files (*.*)|*.*|MTZ files (*.mtz)|*.mtz"
+# dials.export formats: (save dialog wildcard, file extension)
+_EXPORT_FORMATS = {
+    "mtz": (_MTZ_WILDCARD, "mtz"),
+    "shelx": ("All files (*.*)|*.*|HKL files (*.hkl)|*.hkl", "hkl"),
+}
 
 # Steps whose failure log includes their log files
 _FULL_LOG_ON_FAILURE = (StepId.IMPORT, StepId.INDEX)
@@ -34,6 +43,12 @@ def _step(payload: dict) -> StepId:
     return step_id
 
 
+def _input_from(payload: dict) -> StepId | None:
+    """Step whose outputs the step reads in place of its usual input."""
+    input_from = payload.get("input_from")
+    return StepId(input_from) if input_from else None
+
+
 class WorkflowHandlers:
     """
     execute_step runs any step. Per-step behaviour lives in optional hooks, looked
@@ -41,6 +56,7 @@ class WorkflowHandlers:
       _prepare_<step>(msg, args) -> bool: edit args before running; False aborts
       _progress_parser_<step>() -> callable(log contents) -> percent | None
       _adjust_<step>_output(output_params, finished): edit params before sending
+      _before_<step>_output(output_params, finished): send messages before them
       _after_<step>(output_params, args): update viewers after success
     """
 
@@ -52,8 +68,29 @@ class WorkflowHandlers:
     async def run_step(self, msg):
         await self.execute_step(_step(msg), msg)
 
+    def _check_args(self, step_id: StepId, msg: dict, args: dict) -> None:
+        """Raises ValueError if the client's args are not safe for step_id (README)."""
+        selected = self.file_manager.selected_file
+        if step_id == StepId.IMPORT or selected is None:
+            name = msg.get("backend") or SoftwareBackend.DIALS.value
+            backend, experiment_type = get_backend(SoftwareBackend(name)), None
+        else:
+            backend = selected.backend_for(msg.get("backend"))
+            experiment_type = selected.experiment_type
+        backend.check_args(step_id, args, experiment_type)
+
     async def execute_step(self, step_id: StepId, msg: dict):
-        args = dict(msg.get("args", {}))
+        args = msg.get("args", {})
+        try:
+            if not isinstance(args, dict):
+                raise ValueError("args must be an object")
+            args = dict(args)
+            self._check_args(step_id, msg, args)
+        except (ValueError, NotImplementedError) as e:
+            await self.update_state(
+                STEP_TARGETS[step_id], {"status": Status.Failed.value, "log": str(e)}
+            )
+            return
 
         prepare = getattr(self, f"_prepare_{step_id.value}", None)
         if prepare is not None and not await prepare(msg, args):
@@ -70,7 +107,9 @@ class WorkflowHandlers:
         )
         self.active_task_algorithm = DIALSTask(
             STEP_TARGETS[step_id],
-            asyncio.create_task(self.file_manager.run(step_id, backend_name)),
+            asyncio.create_task(
+                self.file_manager.run(step_id, backend_name, _input_from(msg))
+            ),
         )
         await self.active_task_algorithm.task
 
@@ -82,7 +121,7 @@ class WorkflowHandlers:
 
         kwargs = {}
         if step_id == StepId.INTEGRATE:
-            kwargs["integration_type"] = args.get("integration_type", "observed")
+            kwargs["integration_type"] = self._integration_type(args)
         if not finished and step_id in _FULL_LOG_ON_FAILURE:
             output_params = {
                 STEP_TARGETS[step_id]: {
@@ -96,6 +135,9 @@ class WorkflowHandlers:
         adjust = getattr(self, f"_adjust_{step_id.value}_output", None)
         if adjust is not None:
             adjust(output_params, finished)
+        before = getattr(self, f"_before_{step_id.value}_output", None)
+        if before is not None:
+            await before(output_params, finished)
 
         for update_params_command, params in output_params.items():
             await self.update_state(update_params_command, params)
@@ -148,12 +190,17 @@ class WorkflowHandlers:
             root_params["openFileKeys"] = self.file_manager.get_open_file_keys()
             root_params["currentFileKey"] = self.file_manager.get_current_file_key()
 
+    async def _before_import_output(self, output_params, finished):
+        # The client routes tab updates by experiment type
+        if finished:
+            await self.notify(CAPABILITIES, **self.file_manager.get_capabilities())
+
     async def _after_import(self, output_params, args):
-        await self.notify(CAPABILITIES, **self.file_manager.get_capabilities())
         await self.update_state("experiment_viewer", {"status": "Loading"})
 
         # First send experiment details
         expt = self.file_manager.get_expt_json()
+        await self.send_experiment_viewer_settings()
         await self.send_viewer("experiment_viewer", "experiment.update", {"expt": expt})
 
         # Send images one panel at a time
@@ -176,7 +223,16 @@ class WorkflowHandlers:
                 args["scan_range"] = f"{fr1},{fr2}"
             except (KeyError, ZeroDivisionError):
                 pass
+        self._add_mask_arg(msg, args, "spotfinder.lookup.mask")
         return True
+
+    def _add_mask_arg(self, msg, args, arg_name):
+        """The mask drawn in the experiment viewer, unless use_mask is false (DIALS only)."""
+        active_file = self.file_manager.selected_file
+        backend = SoftwareBackend(msg.get("backend") or active_file.software_backend)
+        use_mask = msg.get("use_mask", True) and active_file.mask is not None
+        if use_mask and backend == SoftwareBackend.DIALS:
+            args[arg_name] = active_file.mask["file"]
 
     def _progress_parser_find_spots(self):
         num_imagesets = len(self.file_manager.get_imageset_ids())
@@ -243,6 +299,8 @@ class WorkflowHandlers:
         lattice_id: str = msg["id"]
         crystal_id: str = msg["crystal_id"]
         basis = self.file_manager.get_change_of_basis(lattice_id)
+        # Refined and integrated results are in the old basis
+        self.file_manager.reset_after_index()
         self.file_manager.reindex_reflections_with_crystal_id(crystal_id, basis)
         crystal_json = self.file_manager.get_bravais_settings_crystal(int(lattice_id))
         self.file_manager.update_expt_crystal(crystal_id, crystal_json)
@@ -294,31 +352,73 @@ class WorkflowHandlers:
                 )
                 await self.update_state("integrate", {"log": log, "status": "Failed"})
                 return False
+        self._add_mask_arg(msg, args, INTEGRATE_MASK_ARG)
         return True
 
+    def _integration_type(self, args) -> str:
+        return self.file_manager.selected_file.mode.integration_type(args)
+
     async def _after_integrate(self, output_params, args):
-        if args.get("integration_type", "observed") == "calculated":
+        if self._integration_type(args) == "calculated":
             await self._send_reflection_table(output_params, calculated=True)
         else:
             await self._send_reflection_table(output_params)
 
-    async def _prepare_export(self, msg, args):
-        file_format = args.get("format", "mtz")
-        match file_format:
-            case "shelx":
-                wildcard = "All files (*.*)|*.*|HKL files (*.hkl)|*.hkl"
-                default_name = "exported.hkl"
-            case "mtz":
-                wildcard = "All files (*.*)|*.*|MTZ files (*.mtz)|*.mtz"
-                default_name = "exported.mtz"
-            case _:
-                raise NotImplementedError
+    async def _prepare_apply_symmetry(self, msg, args):
+        try:
+            args.update(
+                self.file_manager.selected_file.symmetry_reindex_args(msg["id"])
+            )
+        except (ValueError, IndexError, OSError) as e:
+            await self.update_state("integrate", {"log": str(e), "status": "Failed"})
+            return False
+        return True
 
+    async def _after_apply_symmetry(self, output_params, args):
+        calculated = self.file_manager.last_integration_using_calculated()
+        await self._send_reflection_table(output_params, calculated=calculated)
+        expt = self.file_manager.get_expt_json()
+        await self.send_viewer("rlv", "experiment.update", expt)
+
+    async def _prepare_export(self, msg, args):
+        return self._export_path(msg, args, "exported")
+
+    def _export_path(self, msg, args, default_stem) -> bool:
+        """Set the <format>.hklout of a dials.export; False if none was chosen."""
+        file_format = args.setdefault("format", "mtz")
+        if file_format not in _EXPORT_FORMATS:
+            raise NotImplementedError(f"Export to {file_format}")
+        wildcard, extension = _EXPORT_FORMATS[file_format]
+        default_name = f"{default_stem}.{extension}"
         filename = select_save_path(msg, "Save file as", default_name, wildcard)
         if not filename:
             return False
         args[f"{file_format}.hklout"] = filename
         return True
+
+    # Scaled reflections: unmerged (dials.export) or merged (dials.merge)
+
+    async def _prepare_export_scaled(self, msg, args):
+        return self._export_path(msg, args, "scaled")
+
+    # dials.merge only writes MTZ
+    async def _prepare_merge(self, msg, args):
+        filename = select_save_path(msg, "Save file as", "merged.mtz", _MTZ_WILDCARD)
+        if not filename:
+            return False
+        args["output.mtz"] = filename
+        return True
+
+    @command("workflow.get_report")
+    async def send_report(self, msg):
+        """A step's HTML report, sent to its tab as report."""
+        step_id = StepId(msg["step"])
+        path = self.file_manager.selected_file.step_report(step_id)
+        if path is None:
+            raise FileNotFoundError(f"{step_id.value} has no report")
+        with open(path, encoding="utf-8") as f:
+            report = f.read()
+        await self.update_state(STEP_TARGETS[step_id], {"report": report})
 
     # Phil files
 
@@ -342,6 +442,19 @@ class WorkflowHandlers:
             "root", {"userMessage": f"Saved Phil file to {filepath}"}
         )
 
+    @command("workflow.param_definitions", run=Run.INLINE, requires="param_search")
+    async def send_param_definitions(self, msg):
+        """Parameters the step's option search offers (README "Advanced options")."""
+        step_id = _step(msg)
+        active_file = self.file_manager.selected_file
+        backend = active_file.backend_for(msg.get("backend"))
+        definitions = backend.param_definitions(
+            step_id, active_file.experiment_type, active_file.mode.hidden_params(step_id)
+        )
+        await self.update_state(
+            STEP_TARGETS[step_id], {"advancedDefinitions": definitions}
+        )
+
     @command("workflow.load_params")
     async def load_phil(self, msg):
         tab = msg["step"]
@@ -351,5 +464,7 @@ class WorkflowHandlers:
             return
         with open(filepaths[0], "r") as f:
             content = f.read()
-        params = params_from_phil(tab, content, self.file_manager)
+        params = params_from_phil(
+            tab, content, self.file_manager, self.file_manager.get_experiment_type()
+        )
         await self.update_state(tab, params)

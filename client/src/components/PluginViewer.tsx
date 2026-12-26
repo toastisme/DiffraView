@@ -1,11 +1,13 @@
 import { Card, CardContent } from "@/components/ui/card"
 import { usePluginContext } from "@/contexts/PluginContext"
 import { usePluginIframeTheme } from "@/hooks/usePluginIframeTheme"
+import { usePluginHostRequests } from "@/hooks/usePluginHostRequests"
 
 export function PluginViewer() {
 
   const { pluginViewerUrl } = usePluginContext();
   const { iframeRef, onIframeLoad } = usePluginIframeTheme();
+  usePluginHostRequests();
 
   return (
     <Card className="h-full overflow-hidden">

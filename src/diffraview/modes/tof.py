@@ -12,7 +12,6 @@ from dials.algorithms.spot_finding.factory import FilterRunner
 from dials.algorithms.spot_finding.finder import shoeboxes_to_reflection_table
 from dials.array_family import flex
 from dials.model.data import PixelList, PixelListLabeller
-from dxtbx import flumpy
 from dxtbx.model import ExperimentList, tof_helpers
 from dxtbx.serialize import load
 from os.path import isfile, join
@@ -36,6 +35,8 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         }
     )
     viewers = ("experiment_viewer", "rlv", "experiment_planner", "integration_profiler")
+    # DIALS fills a grid per thread
+    max_rs_grid_size = 256
     # Laue experiments have no time-of-flight scan to interpolate over
     has_tof_scan = True
 
@@ -178,7 +179,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
 
         x, y = self.af.get_pixel_spectra(panel_idx, panel_pos, imageset_id)
 
-        integration_refl_table = self.af.step_output(StepId.INTEGRATE, "refl")
+        integration_refl_table = self.af.step_output(self.af.integrated_step(), "refl")
 
         if reflection_type == "calculated_integrated":
             assert integration_refl_table and isfile(integration_refl_table)
@@ -426,6 +427,36 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
             reflection_table.as_msgpack_file(self.af.current_refl_file)
             return
 
+    def integration_type(self, args: dict) -> str:
+        return args.get("integration_type", "observed")
+
+    def reflection_fields(self, table, calculated: bool) -> dict:
+        # The z of xyz*.mm is the time of flight
+        fields = {}
+        if "xyzobs.mm.value" in table:
+            fields["tof"] = lambda i: table["xyzobs.mm.value"][i][2]
+        if calculated and "xyzcal.mm" in table:
+            fields["tofCal"] = lambda i: table["xyzcal.mm"][i][2]
+        elif not calculated and "tof_cal" in table:
+            fields["tofCal"] = lambda i: table["tof_cal"][i] * 10**6
+        return fields
+
+    def experiment_viewer_settings(self) -> dict:
+        # A click shows the pixel's spectrum in the lineplot, so mark it
+        return {"show_click_marker": True}
+
+    def default_image_range(self, num_images: int) -> tuple[int, int]:
+        # All time-of-flight images summed
+        return (0, num_images)
+
+    def display_scales(self, panels: list[np.ndarray]) -> list[float]:
+        # Each panel's maximum is white
+        scales = []
+        for data in panels:
+            data_max = float(np.max(data))
+            scales.append(1 / data_max if data_max > 0 else 1.0)
+        return scales
+
     def last_integration_using_calculated(self) -> bool:
         integrate = self.af.steps[StepId.INTEGRATE]
         if integrate.command is not None:
@@ -446,58 +477,41 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
 
         return False
 
-    def add_export_bool_to_integrated_reflections(
-        self, min_partiality: float, min_isigi: float, use_profile_intensities: bool
-    ) -> None:
-        integrated_reflections_file_path = self.af.require_step_output(
-            StepId.INTEGRATE, "refl"
+    def restored_params(self) -> dict:
+        find_spots_params = {}
+        integrate_params = {}
+        try:
+            min_tof, max_tof, step_tof = self.get_tof_range()
+        except KeyError:
+            return {}
+        min_wavelength, max_wavelength = self.tof_range_to_wavelength(
+            (min_tof, max_tof)
         )
-        reflection_table_raw = self.af._get_reflection_table_raw(
-            refl_file=integrated_reflections_file_path
-        )
-        partiality_sel = reflection_table_raw["partiality"] > min_partiality
-        if use_profile_intensities:
-            i_type = "prf"
-        else:
-            i_type = "sum"
-        intensities = reflection_table_raw[f"intensity.{i_type}.value"]
-        sigmas = flex.sqrt(reflection_table_raw[f"intensity.{i_type}.variance"])
-        isigi = intensities / sigmas
-        isigi_sel = isigi > min_isigi
-        reflection_table_raw["exported"] = partiality_sel & isigi_sel
-        reflection_table_raw.as_msgpack_file(integrated_reflections_file_path)
+        for params in (find_spots_params, integrate_params):
+            params["minTOF"] = min_tof
+            params["maxTOF"] = max_tof
+            params["stepTOF"] = step_tof
+            params["minWavelength"] = round(min_wavelength, 4)
+            params["maxWavelength"] = round(max_wavelength, 4)
+            params["currentMinWavelength"] = round(min_wavelength, 4)
+            params["currentMaxWavelength"] = round(max_wavelength, 4)
+        return {"find_spots": find_spots_params, "integrate": integrate_params}
 
-    def get_rs_viewer_data(
-        self, grid_size: int, max_resolution: float, nproc: int = 8
-    ) -> Tuple[str, Tuple[int, int, int]]:
-
-        experiments = self.af._get_experiments()
-        rec_range = 1 / (max_resolution + 1e-3)
-
-        # Auto-scale grid_size so adjacent reciprocal lattice points have at
-        # least 4 voxels between them.
-        # Cap at 512 to limit memory
-        crystals = [e.crystal for e in experiments if e.crystal is not None]
-        if crystals:
-            max_cell = max(max(c.get_unit_cell().parameters()[:3]) for c in crystals)
-            required_grid_size = int(np.ceil(8 * rec_range * max_cell))
-            # Round up to nearest power of 2 — marching-cubes-fast requires this
-            required_grid_size = 1 << (required_grid_size - 1).bit_length()
-            grid_size = min(max(grid_size, required_grid_size), 512)
-
-        grid = flex.double(flex.grid(grid_size, grid_size, grid_size), 0)
-        counts = flex.int(flex.grid(grid_size, grid_size, grid_size), 0)
-        step = 2.0 * rec_range / grid_size
+    def fill_rs_grid(
+        self,
+        experiments,
+        max_resolution,
+        rec_range,
+        grid,
+        counts,
+        stop=None,
+        progress=None,
+    ):
+        # Spans 1 / (max_res + 1e-3), so max_res is chosen to give rec_range
+        nproc = 8
         recviewer.process_tof_experiment_list(
-            experiments, max_resolution, grid, counts, nproc, True
+            experiments, 1 / rec_range - 1e-3, grid, counts, nproc, True
         )
-
-        recviewer.normalize_voxels(grid, counts)
-        rlp_min = (-rec_range, -rec_range, -rec_range)
-        rlp_max = (rec_range, rec_range, rec_range)
-        arr = flumpy.to_numpy(grid)
-        compressed_arr = self.af.compress_image_data(arr.astype(np.float16))
-        return compressed_arr, arr.shape, rlp_min, rlp_max, step
 
     def _import_output_params(self, **kwargs) -> dict:
 
@@ -549,7 +563,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
                 "currentMaxWavelength": round(max_wavelength, 4),
             }
 
-            rlv_params["enabled"] = False
+            rlv_params["enabled"] = True
 
             return {
                 "root": root_params,
@@ -615,7 +629,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         )
 
         index_params = {
-            "log": self.af.steps[StepId.INDEX].log,
+            "log": self.af.get_step_log(StepId.INDEX),
             "status": status.value,
         }
 
@@ -708,7 +722,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         )
 
         index_params = {
-            "log": self.af.steps[StepId.INDEX].log,
+            "log": self.af.get_step_log(StepId.INDEX),
             "status": status.value,
         }
 
@@ -781,6 +795,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         elif status == Status.Default:
             integrate_params["status"] = Status.Default.value
             integrate_params["exportEnabled"] = True
+            integrate_params.update(self.af.symmetry_params())
 
             import_params = {}
             index_params = {}
@@ -812,7 +827,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
             )
 
             integrated_reflections_file_path = self.af.require_step_output(
-                StepId.INTEGRATE, "refl"
+                self.af.integrated_step(), "refl"
             )
             integrated_reflection_table_raw = self.af._get_reflection_table_raw(
                 refl_file=integrated_reflections_file_path
@@ -830,6 +845,30 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
                 "experiment_viewer": experiment_viewer_params,
             }
 
+    def _symmetry_output_params(self, **kwargs) -> dict:
+        status = self.af.steps[StepId.SYMMETRY].status
+        return {
+            "integrate": {
+                "log": self.af.steps[StepId.SYMMETRY].log,
+                "status": status.value,
+                "symmetryResultsOpen": status == Status.Default,
+                **self.af.symmetry_params(),
+            }
+        }
+
+    def _apply_symmetry_output_params(self, **kwargs) -> dict:
+        step = self.af.steps[StepId.APPLY_SYMMETRY]
+        apply_params = {"log": step.log, "status": step.status.value}
+        if step.status == Status.Failed:
+            return {"integrate": apply_params}
+        if self.last_integration_using_calculated():
+            integration_type = "calculated"
+        else:
+            integration_type = "observed"
+        output_params = self._integrate_output_params(integration_type=integration_type)
+        output_params["integrate"].update(apply_params)
+        return output_params
+
     def _export_output_params(self, **kwargs) -> dict:
         status = self.af.steps[StepId.EXPORT].status
         assert status is not Status.Loading, (
@@ -837,7 +876,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         )
 
         export_params = {
-            "log": self.af.steps[StepId.INTEGRATE].log,
+            "log": self.af.get_step_log(StepId.INTEGRATE),
             "status": status.value,
         }
 
