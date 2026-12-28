@@ -117,9 +117,15 @@ class ReflectionModel:
             for i in range(len(reflection_table)):
                 idxs[i] = i
 
-        peak_intensities = cctbx.array_family.flex.double(len(reflection_table))
-        for i in range(len(reflection_table)):
-            peak_intensities[i] = max(reflection_table[i]["shoebox"].data)
+        if "shoebox" in reflection_table:
+            peak_intensities = cctbx.array_family.flex.double(len(reflection_table))
+            for i in range(len(reflection_table)):
+                peak_intensities[i] = max(reflection_table[i]["shoebox"].data)
+        elif "intensity.sum.value" in reflection_table:
+            # Spots from other programs (e.g. XDS) have no shoeboxes
+            peak_intensities = reflection_table["intensity.sum.value"]
+        else:
+            peak_intensities = cctbx.array_family.flex.double(len(reflection_table))
         reflection_table["idx"] = idxs
         reflection_table["peak_intensity"] = peak_intensities
         return reflection_table
@@ -904,7 +910,12 @@ class ReflectionModel:
         folder is loaded, as files not made by the GUI do not have
         these columns
         """
-        for step_id in (StepId.FIND_SPOTS, StepId.INDEX, StepId.REFINE):
+        for step_id in (
+            StepId.FIND_SPOTS,
+            StepId.INDEX,
+            StepId.REINDEX,
+            StepId.REFINE,
+        ):
             expt_file = self.step_output(step_id, "expt")
             refl_file = self.step_output(step_id, "refl")
             if expt_file and refl_file:

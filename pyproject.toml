@@ -15,6 +15,8 @@ requires-python = ">=3.10"
 # diffraview must be installed into an existing DIALS environment (e.g. via
 # a DIALS conda installation) that already provides those packages.
 dependencies = [
+    # Not on PyPI yet: install.sh installs it from source first
+    "diffralib>=0.1,<0.2",
     "websockets>=14",  # process_request(connection, request) API
     "lz4",
     "aiofiles",

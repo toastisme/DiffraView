@@ -88,6 +88,11 @@ cd diffraview
 ./install.sh /path/to/dials/conda_base
 ```
 
+`install.sh` first installs [DiffraLib](https://github.com/toastisme/diffralib)
+from `$DIFFRALIB` (a folder or pip requirement) if set, else from a
+`diffralib` checkout next to `diffraview`, else from GitHub. For
+development, `pip install -e ../diffralib` instead keeps it editable.
+
 This adds `diffraview` (desktop app) and `diffraview-browser` to
 `~/.local/bin`.
 
@@ -100,10 +105,24 @@ and [installer/README.md](installer/README.md).
 Data are always held as DIALS `.expt`/`.refl` files, whichever program
 produced them, so each processing step can be run by a different program.
 
-- **Backends** (`src/diffraview/backends/`) run steps (import, find spots,
-  index, ...) with a processing program. A backend other than DIALS converts
-  its inputs from, and its outputs back to, DIALS files. The program for a step
-  is the one chosen in the Software menu when the step is run.
+- **Backends** run steps (import, find spots, index, ...) with a processing
+  program. Each is a [DiffraLib](../diffralib) backend (for DIALS
+  `diffralib.dials.backend`), which builds the step's commands and reads back
+  what they wrote; DiffraView runs the commands (`processing/backend.py`,
+  `processing/runner.py`) and `backends/` picks the backend. A backend other
+  than DIALS converts its inputs from, and its outputs back to, DIALS files.
+  Each step has its own program (`session.capabilities.stepBackends`): DIALS,
+  or the one a reopened pipeline recorded for it. The Software menu shows the
+  program of the open tab and sets it; a tab is shown if any available
+  program can run its step. A step run by a program other than DIALS shows
+  that program's parameters (`capabilities.backendParams`,
+  `components/BackendParams.tsx`) instead of the DIALS controls; they are
+  sent as the step's `args` and restored on reopening as `backendArgs`.
+- **XDS** (if `xds_par` or `xds` is on the `PATH`) runs find spots, index and
+  integrate for rotation data (DiffraLib README, "XDS"), so e.g. XDS spot
+  finding and indexing, DIALS refinement, XDS integration and DIALS scaling
+  can be one pipeline. Its parameters are XDS.INP keywords; its files are in
+  `xds_<step>/` and its outputs `xds_*.expt/.refl`.
 - **Modes** (`src/diffraview/modes/`) hold what depends on the type of
   experiment (TOF, Laue, rotation, ...): the parameters sent to each tab after a
   step, and tools such as the TOF experiment planner. A mode is chosen after
@@ -143,8 +162,29 @@ produced them, so each processing step can be run by a different program.
   (`export_scaled`, dials.export, with the Integrate tab's export options, as
   MTZ or SHELX `.hkl`) or merged (dials.merge, MTZ only). Both are steps that
   read Scale's files and keep the Scale log in the tab.
-- Each processing folder records which program ran each step, and the files it
-  produced, in `diffraview_state.json`. It also keeps any instrument and
+- Each processing folder records which program ran each step, with what
+  arguments, and the files it produced, in `diffraview_state.json`: the run
+  record of [DiffraLib](../diffralib) (version 2; version 1 files are still
+  read), shared with DiffraProc. It also holds the pipeline the folder follows
+  (DiffraView's workflow for its experiment type, or the pipeline of the
+  DiffraProc run that made it). Another app's origin and runs are kept as
+  recorded (metrics, failed runs, cohort) until DiffraView runs or resets that
+  step; a step DiffraView runs is added to the pipeline in its workflow
+  position (`add_default_node`) with the params it ran with.
+- Reopening a folder fills each tab (Find Spots to Scale) with the params its
+  step last ran with, whichever app ran it (`params_from_args` in
+  `backends/dials/phil.py`; those the parameter checks refuse are dropped, and
+  the mask path is the Use Mask switch). A folder made by another app shows its
+  pipeline in the Import tab (`processedBy`, `manifest.load_processed_by`).
+  A DiffraProc cohort's joint steps (several datasets scaled together, files in
+  the cohort's folder) are recorded with the cohort: the Scale tab says so and
+  shows the cohort's log and report, a re-run scales this dataset alone, and
+  DiffraView never deletes files outside the processing folder. DiffraView's
+  step order (which step reads which, and which results a re-run clears) comes
+  from that workflow (`diffralib.dials.pipelines`). Reindexing is recorded as
+  its own step (`reindexed.expt`/`.refl`), which Refine then reads in place of
+  Index's files; reindexing again (another crystal) builds on the last. The
+  record also keeps any instrument and
   experiment descriptions the user edited in the summary bar (by experiment
   index). Without an edit, these come from the format class's
   `get_instrument_name` / `get_experiment_description`, or are "Unknown" if
@@ -222,7 +262,7 @@ files anywhere. So nothing from the client reaches a DIALS program unchecked:
   tests); `static_files.origin_allowed`.
 - The `args` of `workflow.run`, `beam_position.search` and `two_theta_refine.run` are checked before
   the step's `_prepare_*` hook adds DiffraView's own (masks, export files):
-  `Backend.check_args`, for DIALS `backends/dials/params.py`. Each name must
+  `Backend.check_args`, for DIALS `diffralib.dials.params`. Each name must
   be one of the program's parameters (from its `phil_scope`), given in full or
   as a unique dotted suffix as DIALS allows. `output.*`, path-typed and mask
   lookup parameters are refused, except input files listed in `_INPUT_PATHS`
@@ -234,7 +274,9 @@ files anywhere. So nothing from the client reaches a DIALS program unchecked:
   parameter that DIALS lets repeat (e.g. `spotfinder.filter.untrusted.circle`)
   can be given a list of values, each checked and passed as its own
   `name=value`; any other parameter can only be given once. Parameters naming
-  files DIALS writes or loads (`_FILE_SUFFIXES`) are refused.
+  files DIALS writes or loads (`_FILE_SUFFIXES`) are refused. XDS
+  parameters are checked by `diffralib.xds.inp` (a keyword list per step;
+  `LIB=`, file and `JOB=` keywords are refused).
 
 ### Advanced options
 Parameters a tab has no control for are added through a search box.
@@ -260,8 +302,10 @@ kept and shown as invalid).
   `<Mode>Mode.tsx` providers and state hook), then add the mode to
   `client/src/lib/modes.ts`, `components/modes.tsx`, `AppProviders.tsx` and
   the `modeStates` in `RootContext.tsx`.
-- **Backend**: implement `Backend` (`supports`, `log_file`, `log_files`,
-  `run_step`) and add it to `get_backend` and `available_backends`.
+- **Backend**: implement `diffralib.backend.Backend` (`supports`, `build`,
+  `collect`, `log_file(s)`, `check_params`) in DiffraLib, wrap it in
+  DiffraView's `Backend` in `get_backend`, and add it to
+  `available_backends`.
 
 ## Roadmap
 - [x] Complete reduction workflow for neutron time-of-flight Laue data using DIALS

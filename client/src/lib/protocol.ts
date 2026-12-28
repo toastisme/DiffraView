@@ -4,6 +4,8 @@
 // From the server: {channel: "gui", type: "state.update", target, params}
 //                  or one of the other ServerEvent types below.
 
+import { ParamDefinition } from "@/types";
+
 export type ServerRequestType =
   | "session.connect" | "session.cancel"
   | "file.browse" | "file.import_images" | "file.open_processing_folder"
@@ -55,6 +57,21 @@ export type StepName =
 export type ViewerName =
   | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler";
 
+// The app and pipeline that made an opened folder, if not DiffraView
+// (manifest.load_processed_by)
+export interface ProcessedBy {
+  app: string;
+  dataset: string | null;
+  steps: { step: string; implementation: string; status: "succeeded" | "failed" | "not_run"; cohort: string | null }[];
+}
+
+// The datasets a step (e.g. DiffraProc's scaling) processed together
+export interface Cohort {
+  name: string;
+  datasets: string[];
+  folder: string | null;
+}
+
 // What the loaded dataset supports, sent after import or opening a folder
 export interface Capabilities {
   backend: string;
@@ -62,7 +79,17 @@ export interface Capabilities {
   features: string[];
   viewers: ViewerName[];
   backends: Record<string, StepName[]>;
+  // Backend each step last ran with, or its pipeline node names (e.g. DiffraProc's)
+  stepBackends: Partial<Record<StepName, string>>;
+  // Parameter forms of backends other than DIALS: backend -> step -> parameters
+  backendParams: Record<string, Partial<Record<StepName, ParamDefinition[]>>>;
 }
+
+// Algorithm tab (value) -> the step its Run button runs, set in the Software menu
+export const TAB_STEPS: Record<string, StepName> = {
+  "import": "import", "find-spots": "find_spots", "index": "index",
+  "refine": "refine", "integrate": "integrate", "scale": "scale",
+};
 
 // Before anything is loaded: only Import (later steps depend on the data) and
 // the viewers every mode has
@@ -72,6 +99,8 @@ export const DEFAULT_CAPABILITIES: Capabilities = {
   features: [],
   viewers: ["experiment_viewer", "rlv"],
   backends: { DIALS: ["import"] },
+  stepBackends: {},
+  backendParams: {},
 };
 
 // Close code for a window replaced by DiffraView opened in another one

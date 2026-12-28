@@ -4,13 +4,12 @@ import asyncio
 import json
 
 from os import remove
-from os.path import basename, dirname, isfile, join
+from os.path import basename, commonpath, dirname, isfile, join, realpath
 from typing import Dict
 from . import utils
 from .algorithm_status import AlgorithmStatus
 from .app_types import SoftwareBackend, Status
 from .backends import available_backends, get_backend
-from .backends.dials.backend import recover_legacy_state
 from .backends.dials.mask import generate_mask, remove_mask
 from .backends.dials.report import generate_report
 from .model import ExperimentModel, ImageModel, ReflectionModel
@@ -28,6 +27,13 @@ from .processing.steps import (
     StepOutputs,
     create_workflow,
 )
+
+
+def _inside(path: str, folder: str) -> bool:
+    try:
+        return commonpath([path, folder]) == folder
+    except ValueError:  # Another drive (Windows)
+        return False
 
 
 class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
@@ -52,6 +58,8 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self.mask = None
         self.mask_polygons = []
         self.mask_drawing = False  # A polygon is being drawn
+        self.processed_by = None  # The app and pipeline that made the folder, if not DiffraView
+        self.pipeline_backends = {}  # Backend of each node of the folder's pipeline
         # No new images given so ActiveFile must be processing folder
         if filenames is None:
             self._load_recorded_steps()
@@ -111,14 +119,16 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         return path
 
     def set_step_outputs(self, step_id: StepId, outputs: StepOutputs) -> None:
-        """Replace a step's outputs (e.g. after reindexing) and make them current."""
+        """Set outputs of a step DiffraView ran itself (reindex) and make them current."""
         self.steps[step_id].outputs = outputs
+        self.steps[step_id].run = None
+        self.steps[step_id].backend = self.steps[step_id].backend or SoftwareBackend.DIALS
         self.current_expt_file = self.step_output(step_id, "expt")
         self.current_refl_file = self.step_output(step_id, "refl")
         self._save_manifest()
 
     def reset_after_index(self) -> None:
-        """Forget the steps after index, so reindexing reads index's files."""
+        """Forget the steps after reindex, so reindexing reads the latest indexed files."""
         self._reset_steps(SUCCEEDING_STEPS[StepId.REINDEX])
         self._set_current_files()
         self._update_workflow_state(StepId.INDEX)
@@ -131,11 +141,13 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
             self.descriptions = manifest.load_descriptions(self.processing_dir)
             self.source = manifest.load_source(self.processing_dir)
             self.mask = manifest.load_mask(self.processing_dir)
+            self.processed_by = manifest.load_processed_by(self.processing_dir)
+            self.pipeline_backends = manifest.load_pipeline_backends(self.processing_dir)
             if self.mask is not None:
                 self.mask_polygons = list(self.mask["polygons"])
             self._forget_steps_without_inputs()
             return
-        legacy = recover_legacy_state(self.processing_dir)
+        legacy = manifest.recover_legacy(self.processing_dir)
         assert legacy is not None, "No filenames given and no output files found"
         for step_id, step_outputs in legacy.items():
             self.steps[step_id].backend = SoftwareBackend.DIALS
@@ -143,17 +155,33 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
 
     def _forget_steps_without_inputs(self):
         """
-        Forget results of steps whose input step has none (e.g. export kept in
-        manifests written before re-running a step also reset it).
+        Forget results of steps none of whose input steps have any (e.g. export
+        kept in manifests written before re-running a step also reset it).
         """
         for step_id, step in self.steps.items():
-            source = STEP_INPUT_FROM.get(step_id)
-            if step.outputs and source is not None and not self.steps[source].outputs:
+            sources = self._input_sources(step_id)
+            if step.outputs and sources and not any(self.steps[s].outputs for s in sources):
                 step.clear_result()
+
+    @staticmethod
+    def _input_sources(step_id: StepId) -> tuple[StepId, ...]:
+        if step_id in STEP_INPUT_OPTIONS:
+            return STEP_INPUT_OPTIONS[step_id]
+        return (STEP_INPUT_FROM[step_id],) if step_id in STEP_INPUT_FROM else ()
+
+    def default_input_source(self, step_id: StepId) -> StepId:
+        """The last of step_id's input steps with results, else its usual one."""
+        with_outputs = [s for s in self._input_sources(step_id) if self.steps[s].outputs]
+        return with_outputs[-1] if with_outputs else STEP_INPUT_FROM[step_id]
 
     def _save_manifest(self):
         manifest.save(
-            self.processing_dir, self.steps, self.descriptions, self.source, self.mask
+            self.processing_dir,
+            self.steps,
+            self.descriptions,
+            self.source,
+            self.mask,
+            experiment_type=self.experiment_type,
         )
 
     async def store_mask(self) -> None:
@@ -255,7 +283,8 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self.mode.on_step_finished(step_id, algorithm_args)
 
     def _delete_unused_files(self, files: list[str]) -> None:
-        """Delete files no recorded step still uses."""
+        """Delete files no recorded step still uses, if in the processing folder."""
+        folder = realpath(self.processing_dir)
         in_use = {
             f
             for step in self.steps.values()
@@ -263,7 +292,10 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
             for f in step.outputs.files()
         }
         for filename in files:
-            path = join(self.processing_dir, filename)
+            path = realpath(join(self.processing_dir, filename))
+            # Not a cohort's joint files, which are in the folder above
+            if not _inside(path, folder):
+                continue
             if filename not in in_use and isfile(path):
                 remove(path)
 
@@ -296,6 +328,37 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
                 ]
                 for name in available_backends()
             },
+            "stepBackends": {
+                step.value: name.value for step, name in self.step_backends().items()
+            },
+            # Parameters of backends whose steps have a form of their own (not DIALS)
+            "backendParams": {
+                name.value: {
+                    step.value: self.backend_for(name).param_definitions(
+                        step, self.experiment_type, ()
+                    )
+                    for step in StepId
+                    if self.backend_for(name).supports(step, self.experiment_type)
+                }
+                for name in available_backends()
+                if name != SoftwareBackend.DIALS
+            },
+        }
+
+    def step_backends(self) -> dict[StepId, SoftwareBackend]:
+        """Backend each step last ran with, else the one its pipeline node names."""
+        backends = dict(self.pipeline_backends)
+        for step_id, step in self.steps.items():
+            if step.backend is not None:
+                backends[step_id] = step.backend
+        return backends
+
+    def backend_args(self) -> dict[str, dict]:
+        """Recorded args of steps last run by a backend other than DIALS."""
+        return {
+            step_id.value: self.safe_args(step_id)
+            for step_id, backend in self.step_backends().items()
+            if backend != SoftwareBackend.DIALS and self.steps[step_id].args
         }
 
     def get_last_successful_step(self) -> StepId | None:
@@ -311,7 +374,7 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
             if not all(isfile(p) for p in self.file_paths):
                 return None
             return StepInputs(images=list(self.file_paths))
-        source = source or STEP_INPUT_FROM[step_id]
+        source = source or self.default_input_source(step_id)
         expt = self.step_output(source, "expt")
         refl = self.step_output(source, "refl")
         if expt is None or not isfile(expt) or (refl is not None and not isfile(refl)):
@@ -376,6 +439,7 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         step.backend = backend.name
         step.outputs = result.outputs
         step.command = result.command
+        step.run = None
         self._delete_unused_files(old_files)
 
         self._update_workflow_state(step_id)
@@ -390,6 +454,24 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
             )
         self._post_process_algorithm(step_id, step.args)
         self._save_manifest()
+
+    def safe_args(self, step_id: StepId) -> dict:
+        """step_id's recorded args, without any its backend would refuse to run."""
+        step = self.steps[step_id]
+        try:
+            backend = self.backend_for(step.backend)
+        except (NotImplementedError, ValueError):
+            return {}
+        if not backend.supports(step_id, self.experiment_type):
+            return {}
+        args = {}
+        for key, value in step.args.items():
+            try:
+                backend.check_args(step_id, {key: value}, self.experiment_type)
+            except ValueError:
+                continue
+            args[key] = value
+        return args
 
     def update_arg(self, step_id: StepId, param_name: str, param_value: str) -> None:
         self.steps[step_id].args[param_name] = param_value
@@ -413,13 +495,20 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
 
         # send new data to viewers
 
+    def _step_folder(self, step) -> str:
+        """Where step's logs and report are: a cohort's own folder for its joint steps."""
+        cohort = step.cohort
+        if cohort is not None and cohort.folder:
+            return join(self.processing_dir, cohort.folder)
+        return self.processing_dir
+
     def get_algorithm_log(self, step_id: StepId):
         step = self.steps[step_id]
         log = ""
         for log_file in self.backend_for(step.backend).log_files(
             step_id, self.experiment_type
         ):
-            log_file_path = join(self.processing_dir, log_file)
+            log_file_path = join(self._step_folder(step), log_file)
             if isfile(log_file_path):
                 with open(log_file_path, "r") as g:
                     log += utils.get_formatted_text(g.read())
@@ -431,7 +520,7 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         if step.outputs is None:
             return None
         name = self.backend_for(step.backend).report_file(step_id, self.experiment_type)
-        path = join(self.processing_dir, name) if name else None
+        path = join(self._step_folder(step), name) if name else None
         return path if path is not None and isfile(path) else None
 
     def get_step_log(self, step_id: StepId) -> str:

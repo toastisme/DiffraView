@@ -720,14 +720,24 @@
         "status"
       ],
       "find_spots": [
+        "advancedOptions",
+        "algorithm",
+        "currentMaxTOF",
         "currentMaxWavelength",
+        "currentMinTOF",
         "currentMinWavelength",
         "enabled",
+        "gain",
+        "globalThreshold",
+        "kernelSize",
         "log",
         "maxTOF",
         "maxWavelength",
+        "minLocal",
         "minTOF",
         "minWavelength",
+        "sigmaBackground",
+        "sigmaStrong",
         "stepTOF"
       ],
       "import": [
@@ -735,14 +745,21 @@
         "experimentDescription",
         "instrumentName",
         "log",
+        "processedBy",
         "reflectionsSummary",
         "status"
       ],
       "index": [
+        "advancedOptions",
         "crystalIDs",
         "detectSymmetryEnabled",
         "enabled",
-        "log"
+        "hKLTolerance",
+        "indexingMethod",
+        "initialSpacegroup",
+        "initialUnitCell",
+        "log",
+        "outlierAlgorithm"
       ],
       "integrate": [
         "currentMaxWavelength",
@@ -762,6 +779,7 @@
         "enabled"
       ],
       "root": [
+        "backendArgs",
         "currentFileKey",
         "experimentNames",
         "numExperiments",

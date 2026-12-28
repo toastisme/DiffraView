@@ -10,6 +10,8 @@ from typing import Tuple, Dict, Union
 
 from . import experiment_params
 from .active_file import ActiveFile
+from .app_types import SoftwareBackend
+from .backends.dials.phil import PHIL_TABS, params_from_args
 from .processing.steps import StepId
 
 
@@ -667,6 +669,25 @@ class OpenFileManager:
 
     def get_restored_mode_params(self) -> dict:
         return self.selected_file.mode.restored_params()
+
+    def get_restored_tab_params(self) -> dict:
+        """{tab: params} from the args each tab's step last ran with (maybe in another app)."""
+        restored = {}
+        backends = self.selected_file.step_backends()
+        for tab in PHIL_TABS:
+            # Other backends' args are restored to their own forms (backend_args)
+            if backends.get(StepId(tab), SoftwareBackend.DIALS) != SoftwareBackend.DIALS:
+                continue
+            args = self.selected_file.safe_args(StepId(tab))
+            if not args:
+                continue
+            try:
+                restored[tab] = params_from_args(
+                    tab, args, self, self.selected_file.experiment_type
+                )
+            except KeyError:  # No such tab for this experiment type
+                continue
+        return restored
 
     def get_output_params(self, step_id: StepId, **kwargs) -> dict:
         return self.selected_file.mode.output_params(step_id, **kwargs)

@@ -1,5 +1,6 @@
 import React, { ReactNode, createContext, useState, useContext } from 'react';
 import { Status, DefaultAlgorithmContextType, AdvancedOption, ParamDefinition } from '@/types'
+import { Cohort } from '@/lib/protocol'
 
 // dials.scale basic parameters; an empty string is DIALS' default (None)
 export interface RotationScaleParams {
@@ -124,6 +125,8 @@ export interface RotationScaleContextType extends DefaultAlgorithmContextType {
   setInputFrom: React.Dispatch<React.SetStateAction<string>>;
   // Whether the last scaling wrote dials.scale.html, and its contents once requested
   reportAvailable: boolean;
+  // Datasets scaled with this one in another app (DiffraProc), if any
+  cohort: Cohort | null;
   report: string;
   setReport: React.Dispatch<React.SetStateAction<string>>;
   // Scaled reflections can be exported unmerged (dials.export) or merged (dials.merge)
@@ -152,6 +155,7 @@ export const RotationScaleProvider = ({ children }: { children: ReactNode }) => 
   const [advancedDefinitions, setAdvancedDefinitions] = useState<ParamDefinition[] | null>(null);
   const [inputFrom, setInputFrom] = useState<string>("integrate");
   const [reportAvailable, setReportAvailable] = useState<boolean>(false);
+  const [cohort, setCohort] = useState<Cohort | null>(null);
   const [report, setReport] = useState<string>("");
   const [exportEnabled, setExportEnabled] = useState<boolean>(false);
   const [exportType, setExportType] = useState<string>("merged");
@@ -183,6 +187,7 @@ export const RotationScaleProvider = ({ children }: { children: ReactNode }) => 
 	"advancedOptions": setAdvancedOptions,
 	"advancedDefinitions": setAdvancedDefinitions,
 	"reportAvailable": setReportAvailable,
+	"cohort": setCohort,
 	"report": setReport,
 	"exportEnabled": setExportEnabled,
   }
@@ -197,6 +202,7 @@ export const RotationScaleProvider = ({ children }: { children: ReactNode }) => 
 	setAdvancedDefinitions(null);
 	setInputFrom("integrate");
 	setReportAvailable(false);
+	setCohort(null);
 	setReport("");
 	setExportEnabled(false);
 	setExportType("merged");
@@ -241,6 +247,7 @@ export const RotationScaleProvider = ({ children }: { children: ReactNode }) => 
 		inputFrom,
 		setInputFrom,
 		reportAvailable,
+		cohort,
 		report,
 		setReport,
 		exportEnabled,

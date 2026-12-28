@@ -1,7 +1,15 @@
 """Converts between DIALS Phil files and client tab params."""
 
+from diffralib.dials.backend import INTEGRATE_MASK_ARG
+from diffralib.dials.params import full_path
+
 from ...app_types import ExperimentType
-from .params import full_path
+
+# Tabs whose params can be loaded from a Phil file or a step's recorded args
+PHIL_TABS = ("find_spots", "index", "refine", "integrate", "scale")
+
+# Args the server adds (the Use Mask switch), not shown in a tab
+_SERVER_ARGS = ("spotfinder.lookup.mask", INTEGRATE_MASK_ARG)
 
 # Flat/nested Phil keys to client context param names, per tab
 PHIL_KEY_MAPS: dict[str, dict[str, str]] = {
@@ -265,6 +273,19 @@ def params_from_phil(
 
     params["advancedOptions"] = " ".join(advanced_parts)
     return params
+
+
+def params_from_args(
+    tab: str, args: dict, file_manager, experiment_type=None
+) -> dict:
+    """Client params for tab from the args a step ran with (list values repeat)."""
+    lines = []
+    for key, value in args.items():
+        if key in _SERVER_ARGS:
+            continue
+        for item in value if isinstance(value, list) else [value]:
+            lines.append(f"{key} = {item}")
+    return params_from_phil(tab, "\n".join(lines), file_manager, experiment_type)
 
 
 def _rotation_params_from_phil(tab: str, content: str) -> dict:

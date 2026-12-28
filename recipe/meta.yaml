@@ -31,6 +31,7 @@ requirements:
   run:
     - python >={{ python_min }}
     - dials >=3.32.0.dev0  # or a DIALS main build
+    - diffralib >=0.1,<0.2
     - dxtbx
     - websockets >=14
     - lz4

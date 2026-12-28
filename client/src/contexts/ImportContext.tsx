@@ -1,5 +1,6 @@
 import React, { ReactNode, createContext, useState, useContext } from 'react';
 import { SoftwareBackend, Status, DefaultAlgorithmContextType } from '../types'
+import { ProcessedBy } from '@/lib/protocol'
 
 export interface ImportContextType extends DefaultAlgorithmContextType {
 	browseImagesEnabled : boolean;
@@ -12,6 +13,7 @@ export interface ImportContextType extends DefaultAlgorithmContextType {
 	setSoftwareBackend: React.Dispatch<React.SetStateAction<SoftwareBackend>>;
 	advancedOptions: string;
 	setAdvancedOptions: React.Dispatch<React.SetStateAction<string>>;
+	processedBy: ProcessedBy | null;
 }
 
 const ImportContext = createContext<ImportContextType | undefined>(undefined);
@@ -29,6 +31,7 @@ export const ImportProvider = ({ children }: { children: ReactNode }) => {
   const [experimentDescription, setExperimentDescription] = useState<string>("");
   const [reflectionsSummary, setReflectionsSummary] = useState<string>("");
   const [crystalSummary, setCrystalSummary] = useState<string[]>([]);
+  const [processedBy, setProcessedBy] = useState<ProcessedBy | null>(null);
 
   const updateStatus = (status: string) => {
 	const s = status as Status;
@@ -55,6 +58,7 @@ export const ImportProvider = ({ children }: { children: ReactNode }) => {
 	"crystalSummary" : setCrystalSummary,
 	"progress" : setProgress,
 	"advancedOptions" : setAdvancedOptions,
+	"processedBy" : setProcessedBy,
   }
 
   const reset = () => {
@@ -67,6 +71,7 @@ export const ImportProvider = ({ children }: { children: ReactNode }) => {
 	setCrystalSummary([]);
 	setProgress(0);
 	setAdvancedOptions("");
+	setProcessedBy(null);
   }
 
   const updateEnabled = (enabled: boolean) => {
@@ -109,6 +114,7 @@ export const ImportProvider = ({ children }: { children: ReactNode }) => {
 		setSoftwareBackend,
 		advancedOptions,
 		setAdvancedOptions,
+		processedBy,
       }}
     >
       {children}

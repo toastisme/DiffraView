@@ -412,7 +412,7 @@ async def run_rotation_pipeline(images, work_dir):
         )
         result = last_params(gui_msgs, "two_theta_refine")["result"]
         assert result["status"] == "Failed"
-        assert "set by DiffraView" in result["log"]
+        assert "set automatically" in result["log"]
 
         # Scaled reflections, unmerged (dials.export) and merged (dials.merge)
         exports = (

@@ -1,7 +1,7 @@
 name: Conda packages
 
 # Builds the diffraview (noarch) and diffraview-desktop (Linux, Windows) conda
-# packages from the commit being tested, installs them into a fresh
+# packages from the commit being tested (and diffralib from its repo), installs them into a fresh
 # environment with DIALS and runs the tests, then publishes them to
 # anaconda.org for version tags, or when run manually with "publish" ticked.
 #
@@ -98,8 +98,21 @@ jobs:
       - name: Install conda-build
         run: conda install -y -n base conda-build
 
+      # Until diffralib is on the anaconda channel: built from its repo here,
+      # and its package published with DiffraView's
+      - name: Checkout DiffraLib
+        uses: actions/checkout@v7
+        with:
+          repository: toastisme/diffralib
+          ref: ${{ vars.DIFFRALIB_REF || 'main' }}
+          path: diffralib
+
       - name: Build
-        run: conda build recipe -c "$DIALS_CHANNEL" -c conda-forge --override-channels --output-folder dist
+        run: |
+          conda build diffralib/recipe -c conda-forge --override-channels --output-folder dist
+          python -m conda_index dist
+          channel=$(python -c "import pathlib; print(pathlib.Path('dist').resolve().as_uri())")
+          conda build recipe -c "$channel" -c "$DIALS_CHANNEL" -c conda-forge --override-channels --output-folder dist
 
       - uses: actions/upload-artifact@v7
         with:

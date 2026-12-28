@@ -4,17 +4,21 @@ import asyncio
 import re
 from dataclasses import dataclass
 
+from diffralib.dials.backend import INTEGRATE_MASK_ARG
+
 from ..algorithm_status import AlgorithmStatus
 from ..app_types import SoftwareBackend, Status
 from ..backends import get_backend
-from ..backends.dials.backend import INTEGRATE_MASK_ARG
-from ..backends.dials.phil import find_spots_phil_with_scan_range, params_from_phil
+from ..backends.dials.phil import (
+    PHIL_TABS,
+    find_spots_phil_with_scan_range,
+    params_from_phil,
+)
 from ..dialogs import PHIL_WILDCARD, select_paths, select_save_path
 from ..protocol import CAPABILITIES
 from ..processing.steps import STEP_TARGETS, StepId, StepOutputs
 from ..router import Run, command
 
-PHIL_TABS = ("find_spots", "index", "refine", "integrate", "scale")
 
 # Steps run by a backend (reindexing is done by DiffraView itself)
 RUNNABLE_STEPS = frozenset(StepId) - {StepId.REINDEX}
@@ -307,7 +311,7 @@ class WorkflowHandlers:
 
         # Later steps read the reindexed files in place of the indexed ones
         self.file_manager.set_step_outputs(
-            StepId.INDEX, StepOutputs("reindexed.expt", "reindexed.refl")
+            StepId.REINDEX, StepOutputs("reindexed.expt", "reindexed.refl")
         )
 
         output_params = self.file_manager.get_output_params(StepId.REINDEX)

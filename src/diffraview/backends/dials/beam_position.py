@@ -11,10 +11,11 @@ from glob import glob
 from os import makedirs
 from os.path import basename, isfile, join
 
+from diffralib.dials.params import check_args
+from diffralib.params import command_line
 from dxtbx.serialize import load
 
 from ...processing.runner import run_command
-from .params import check_args, command_line
 
 SEARCH_DIR = "search_beam_position"
 LOG_FILE = "dials.search_beam_position.log"

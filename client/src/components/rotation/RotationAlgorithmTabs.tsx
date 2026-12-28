@@ -50,12 +50,11 @@ export function RotationAlgorithmTabs() {
   } = useRootContext()
 
   const {
-    softwareBackend,
     status: importStatus,
     progress: importProgress,
   } = useImportContext();
-  // Tabs for the steps the backend chosen in the Software menu can run
-  const steps: string[] = capabilities.backends[softwareBackend] ?? [];
+  // Tabs for the steps some backend can run (the Software menu picks which, per tab)
+  const steps: string[] = Object.values(capabilities.backends).flat();
   const shown = (step: string) => steps.includes(step);
 
   const cancelActiveTask = () => {
@@ -70,13 +69,13 @@ export function RotationAlgorithmTabs() {
     scale: useRotationScaleContext(),
   };
 
-  // Back to Import if the selected backend cannot run the open tab's step
+  // Back to Import if no backend can run the open tab's step
   useEffect(() => {
     const tab = STEP_TABS.find(({ value }) => value === activeTab);
     if (tab !== undefined && !shown(tab.step)) {
       setActiveTab("import");
     }
-  }, [capabilities, softwareBackend]);
+  }, [capabilities]);
 
 
   return (

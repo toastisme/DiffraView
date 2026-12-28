@@ -46,6 +46,12 @@ interface RootContextType {
   capabilities: Capabilities
   // Payload of a workflow.run message, run by the backend chosen in the menu
   stepPayload: (step: StepName, payload?: Record<string, unknown>) => Record<string, unknown>
+  // Backend chosen for each step in the Software menu (the import's by default)
+  backendFor: (step: StepName) => string
+  setStepBackend: (step: StepName, backend: string) => void
+  // Args of steps run by a backend with its own form (e.g. XDS), by step
+  backendArgs: Partial<Record<StepName, Record<string, string>>>
+  setBackendArg: (step: StepName, key: string, value: string) => void
 	setActiveAlgorithmTab: React.Dispatch<React.SetStateAction<string>>;
   activeAlgorithmTab: string
   processingDir: string,
@@ -109,6 +115,8 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   const [capabilities, setCapabilities] = useState<Capabilities>(DEFAULT_CAPABILITIES);
   const [activeAlgorithmTab, setActiveAlgorithmTab] = useState<string>("import");
   const [processingDir, setProcessingDir] = useState<string>("");
+  const [stepBackends, setStepBackends] = useState<Partial<Record<StepName, string>>>({});
+  const [backendArgs, setBackendArgs] = useState<Partial<Record<StepName, Record<string, string>>>>({});
 
   const activeStateTabRef = useRef<ViewerName | null>(null);
 
@@ -121,8 +129,20 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
 	softwareBackend,
 	updateParams: updateImportParams} = useImportContext();
 
+  function backendFor(step: StepName) {
+    return stepBackends[step] ?? softwareBackend;
+  }
+
+  function setStepBackend(step: StepName, backend: string) {
+    setStepBackends((prev) => ({ ...prev, [step]: backend }));
+  }
+
+  function setBackendArg(step: StepName, key: string, value: string) {
+    setBackendArgs((prev) => ({ ...prev, [step]: { ...(prev[step] ?? {}), [key]: value } }));
+  }
+
   function stepPayload(step: StepName, payload: Record<string, unknown> = {}) {
-    return { "step": step, "backend": softwareBackend, ...payload };
+    return { "step": step, "backend": backendFor(step), ...payload };
   }
 	
   const {
@@ -189,6 +209,8 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
 
 	experimentTypeRef.current = null;
 	setCapabilities(DEFAULT_CAPABILITIES);
+	setStepBackends({});
+	setBackendArgs({});
 	setDefaultStateTabsVisibility();
   setDefaultAlgorithmTabsVisibility();
   }
@@ -313,7 +335,8 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
 	"selectedReflectionTableExptID" : setSelectedReflectionTableExptID,
 	"selectedReflectionID" : setSelectedReflectionID,
   "processingDir" : setProcessingDir,
-  "userMessage" : setUserMessage
+  "userMessage" : setUserMessage,
+  "backendArgs" : setBackendArgs
   }
 
   const updateParams = (params: Record<string, any>) => {
@@ -436,6 +459,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
         const { type: _type, ...capabilities } = msg;
         experimentTypeRef.current = capabilities.experimentType;
         setCapabilities(capabilities);
+        setStepBackends((prev) => ({ ...prev, ...capabilities.stepBackends }));
         break;
       }
 
@@ -478,6 +502,10 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   activeStateTab,
   capabilities,
   stepPayload,
+  backendFor,
+  setStepBackend,
+  backendArgs,
+  setBackendArg,
 	setActiveAlgorithmTab,
   activeAlgorithmTab,
   processingDir,

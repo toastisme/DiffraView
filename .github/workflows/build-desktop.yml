@@ -36,6 +36,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # Bundled with the server source (client/scripts/stage-server.cjs)
+      - name: Checkout DiffraLib
+        uses: actions/checkout@v7
+        with:
+          repository: toastisme/diffralib
+          ref: ${{ vars.DIFFRALIB_REF || 'main' }}
+          path: diffralib
+
       # Vite 8 requires Node ^20.19 or >=22.12.
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -48,6 +56,8 @@ jobs:
         run: npm ci
 
       - name: Build
+        env:
+          DIFFRALIB_DIR: ${{ github.workspace }}/diffralib
         run: npm run dist
 
       - name: Upload

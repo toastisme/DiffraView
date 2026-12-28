@@ -43,6 +43,7 @@ import { Status } from "@/types"
 import { advancedOptionsPhil, withAdvancedOptions, isNumber } from "@/utils"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
+import { BackendParams, useStepBackend } from "@/components/BackendParams"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
 import { ALGORITHM_SUCCESSORS } from "@/constants/algorithmSuccessors"
 
@@ -96,6 +97,7 @@ export function RotationIndexTab() {
   const { log: integrateLog, reset: resetIntegrate } = useRotationIntegrateContext();
   const { log: scaleLog, reset: resetScale } = useRotationScaleContext();
   const { serverWS, stepPayload } = useRootContext();
+  const { backend, ownForm, args: backendRunArgs } = useStepBackend("index");
 
   const [selectedCrystalID, setSelectedCrystalID] = useState<string>("0");
   const [pendingRun, setPendingRun] = useState(false);
@@ -119,6 +121,10 @@ export function RotationIndexTab() {
   const doIndex = () => {
     setStatus(Status.Loading);
     setLog("");
+    if (ownForm) {
+      serverWS.current?.send(serverMessage("workflow.run", stepPayload("index", { "args": backendRunArgs })));
+      return;
+    }
 
     const args: Record<string, string> = {
       "unit_cell": initialUnitCell || DEFAULT_UNIT_CELL,
@@ -276,13 +282,16 @@ export function RotationIndexTab() {
             <RotationDetectSymmetrySheet selectedCrystalID={selectedCrystalID} index={indexState} />
           </div>
           <div className="ml-auto flex gap-2">
+            {!ownForm && (<>
             <Button variant={"secondary"} onClick={savePhil}><FontAwesomeIcon icon={faFloppyDisk} style={{ marginRight: '5px', marginTop: "0px" }} />Save</Button>
             <Button variant={"secondary"} onClick={loadPhil}><FontAwesomeIcon icon={faFolderOpen} style={{ marginRight: '5px', marginTop: "0px" }} />Load</Button>
+            </>)}
             <a href="src/assets/documentation/_build/html/docs/indexing.html" target="_blank">
               <Button variant={"secondary"}><FontAwesomeIcon icon={faFileText} style={{ marginRight: '5px', marginTop: "0px" }} />Documentation </Button>
             </a>
           </div>
         </div>
+        {ownForm ? <BackendParams step="index" /> : (<>
         <RotationIndexAlgorithmSelect
           indexingMethod={indexingMethod}
           setIndexingMethod={setIndexingMethod}
@@ -341,12 +350,13 @@ export function RotationIndexTab() {
             onChange={setAdvancedOptions}
           />
         </div>
+        </>)}
       </CardHeader>
       <CardContent className="flex-1 flex flex-col overflow-y-hidden">
         <Card className={status === Status.Loading ? "flex-1 flex flex-col overflow-y-scroll overflow-x-hidden border border-foreground flex-shrink" : status === Status.Default ? "flex-1 flex flex-col overflow-y-scroll" : "flex-1 flex flex-col overflow-y-scroll overflow-x-hidden border border-red-500"} ref={cardContentRef}>
           <CardHeader>
             <CardDescription>
-              DIALS Output
+              {backend} Output
             </CardDescription>
           </CardHeader>
           <CardContent>

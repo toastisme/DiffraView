@@ -1,78 +1,131 @@
-"""Interface each processing package (DIALS, XDS, ...) implements."""
+"""Runs a DiffraLib backend's steps (diffralib.backend) for DiffraView."""
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
+import functools
+from collections.abc import Callable
+
+from diffralib import backend as lib
+from diffralib.dials.pipelines import default_pipeline
+from diffralib.kinds import ExperimentType as LibExperimentType
 
 from ..app_types import ExperimentType, SoftwareBackend
-from .steps import StepId, StepInputs, StepResult
+from .runner import run_command
+from .steps import StepId, StepInputs, StepOutputs, StepResult
+
+# Steps that write no .expt/.refl, marked as done by their input files
+_DONE_WITH_INPUTS = (StepId.EXPORT_SCALED, StepId.MERGE, StepId.EXPORT)
 
 
-class Backend(ABC):
+def _lib_type(experiment_type: ExperimentType | None) -> LibExperimentType | None:
+    return LibExperimentType(experiment_type.value) if experiment_type else None
+
+
+@functools.cache
+def _pipeline(experiment_type: ExperimentType | None):
+    """Steps for experiment_type (rotation's before import)."""
+    return default_pipeline(_lib_type(experiment_type) or LibExperimentType.ROTATION)
+
+
+class Backend:
     """
-    Runs steps. Every backend reads and writes DIALS .expt/.refl files, so
-    steps run by different backends can follow each other.
+    One processing program. Every backend reads and writes DIALS .expt/.refl
+    files, so steps run by different backends can follow each other.
     """
 
-    name: SoftwareBackend
+    def __init__(
+        self,
+        name: SoftwareBackend,
+        backend: lib.Backend,
+        tab_keys: Callable[[StepId, ExperimentType | None], list[str]] | None = None,
+    ):
+        self.name = name
+        self.lib = backend
+        # Parameters set by a tab's own controls, left out of its option search
+        self._tab_keys = tab_keys
 
-    @abstractmethod
+    def _kind(self, step_id: StepId, experiment_type):
+        pipeline = _pipeline(experiment_type)
+        return pipeline.node(step_id.value).kind if pipeline.has_node(step_id.value) else None
+
     def supports(self, step_id: StepId, experiment_type: ExperimentType | None) -> bool:
-        """Whether this backend can run step_id."""
+        kind = self._kind(step_id, experiment_type)
+        return kind is not None and self.lib.supports(kind, _lib_type(experiment_type))
 
-    @abstractmethod
-    def log_file(
-        self, step_id: StepId, experiment_type: ExperimentType | None
-    ) -> str | None:
+    def log_file(self, step_id, experiment_type) -> str | None:
         """Log streamed to the GUI while step_id runs (relative to processing dir)."""
+        kind = self._kind(step_id, experiment_type)
+        return kind and self.lib.log_file(kind, _lib_type(experiment_type), step_id.value)
 
-    @abstractmethod
-    def log_files(
-        self, step_id: StepId, experiment_type: ExperimentType | None
-    ) -> list[str]:
+    def log_files(self, step_id, experiment_type) -> list[str]:
         """Logs shown for, and removed when resetting, step_id."""
+        kind = self._kind(step_id, experiment_type)
+        if kind is None:
+            return []
+        return self.lib.log_files(kind, _lib_type(experiment_type), step_id.value)
 
-    def report_file(
-        self, step_id: StepId, experiment_type: ExperimentType | None
-    ) -> str | None:
-        """HTML report step_id writes (relative to processing dir), if any."""
-        return None
+    def report_file(self, step_id, experiment_type) -> str | None:
+        kind = self._kind(step_id, experiment_type)
+        return kind and self.lib.report_file(kind, _lib_type(experiment_type), step_id.value)
 
-    def check_args(
-        self,
-        step_id: StepId,
-        args: dict[str, str],
-        experiment_type: ExperimentType | None,
-    ) -> None:
-        """
-        Raises ValueError if args from the client are not safe to run step_id
-        with. A backend that cannot check them accepts none.
-        """
-        if args:
-            raise ValueError(f"{self.name.value} cannot check parameters")
+    def check_args(self, step_id, args: dict, experiment_type) -> None:
+        """Raises ValueError if args from the client are not safe to run step_id with."""
+        kind = self._kind(step_id, experiment_type)
+        if kind is None:
+            raise ValueError(f"{self.name.value} cannot run {step_id.value}")
+        self.lib.check_params(kind, args, _lib_type(experiment_type))
 
-    def param_definitions(
-        self,
-        step_id: StepId,
-        experiment_type: ExperimentType | None,
-        hidden: tuple[str, ...],
-    ) -> list[dict]:
-        """
-        Parameters of step_id the client can search for (see
-        backends/dials/params.py), except those starting with any of hidden.
-        """
-        return []
+    def param_definitions(self, step_id, experiment_type, hidden) -> list[dict]:
+        """Parameters of step_id the client can search for (README "Advanced options")."""
+        kind = self._kind(step_id, experiment_type)
+        if kind is None:
+            return []
+        exclude = self._tab_keys(step_id, experiment_type) if self._tab_keys else []
+        return self.lib.param_definitions(kind, _lib_type(experiment_type), hidden, exclude)
 
-    @abstractmethod
     async def run_step(
         self,
         step_id: StepId,
         inputs: StepInputs,
-        args: dict[str, str],
+        args: dict,
         processing_dir: str,
         experiment_type: ExperimentType | None,
     ) -> StepResult:
-        """
-        Run step_id and return the DIALS files it produced. Backends other than
-        DIALS convert inputs/outputs and work in a subfolder of processing_dir.
-        """
+        files = {"experiments": inputs.expt, "reflections": inputs.refl}
+        invocation = self.lib.build(
+            self._kind(step_id, experiment_type),
+            lib.StepInputs({k: v for k, v in files.items() if v}, tuple(inputs.images or ())),
+            args,
+            processing_dir,
+            _lib_type(experiment_type),
+            step_id.value,
+        )
+        try:
+            for command in invocation.commands[:-1]:
+                stdout, stderr = await run_command(list(command.argv), cwd=processing_dir)
+                if lib.missing_output(command, processing_dir):
+                    return StepResult(
+                        success=False, output=stderr or stdout, command=list(command.argv)
+                    )
+            stdout, stderr = await run_command(
+                list(invocation.commands[-1].argv), cwd=processing_dir
+            )
+        finally:
+            lib.remove_temporary(invocation)
+        result = self.lib.collect(invocation, stdout, stderr)
+        if not result.success:
+            return StepResult(success=False, output=result.output, command=result.command)
+
+        expt = result.artefacts.get("experiments")
+        refl = result.artefacts.get("reflections")
+        outputs = StepOutputs(expt.path if expt else None, refl.path if refl else None)
+        if outputs.expt is None and outputs.refl is None and step_id in _DONE_WITH_INPUTS:
+            outputs = StepOutputs(
+                lib.relative_to(inputs.expt, processing_dir),
+                lib.relative_to(inputs.refl, processing_dir) if inputs.refl else None,
+            )
+        if outputs.expt is None and outputs.refl is None:
+            outputs = None
+        return StepResult(
+            success=True, output=result.output, outputs=outputs, command=result.command
+        )

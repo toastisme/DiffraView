@@ -103,6 +103,7 @@ export function RotationScaleTab() {
     inputFrom,
     setInputFrom,
     reportAvailable,
+    cohort,
     report,
     setReport,
   } = useRotationScaleContext();
@@ -300,6 +301,13 @@ export function RotationScaleTab() {
             </a>
           </div>
         </div>
+        {cohort && (
+          <p className="text-sm text-muted-foreground" title={cohort.datasets.join(", ")}>
+            Scaled together with the {cohort.datasets.length} datasets of {cohort.name}
+            {cohort.folder ? ` (${cohort.folder})` : ""}: the log, report and scaled files are for all of them.
+            Running again scales this dataset alone.
+          </p>
+        )}
         <div className="flex flex-wrap items-start gap-5 [&_label]:whitespace-nowrap">
           {choice("model", "Model", [
             ["Auto", "auto"], ["physical", "physical"], ["KB", "KB"], ["array", "array"], ["dose_decay", "dose decay"],

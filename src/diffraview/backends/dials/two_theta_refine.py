@@ -7,10 +7,11 @@ from dataclasses import dataclass, field
 from os import makedirs
 from os.path import isfile, join
 
+from diffralib.dials.params import check_args
+from diffralib.params import command_line
 from dxtbx.serialize import load
 
 from ...processing.runner import run_command
-from .params import check_args, command_line
 
 RUN_DIR = "two_theta_refine"
 LOG_FILE = "dials.two_theta_refine.log"

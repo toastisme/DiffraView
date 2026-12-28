@@ -7,7 +7,7 @@ name: DiffraView
 version: "{{ version }}"
 company: DiffraView
 
-# The DiffraView channel only holds diffraview and diffraview-desktop.
+# The DiffraView channel only holds diffraview, diffraview-desktop and diffralib.
 # DIALS main comes first, until DIALS 3.32 is on conda-forge.
 channels:
   - "{{ dials_channel }}"

@@ -14,7 +14,7 @@ It is distributed in these forms:
 |---|---|---|
 | conda package (`recipe/`) | server + built web client; `diffraview` opens it in the browser | the same environment (`dials` is a run dependency) |
 | `diffraview-desktop` conda package (`recipe-desktop/`), Windows and Linux | the unpacked Electron app, opened by `diffraview` | the same environment (via `diffraview`) |
-| desktop app (`npm run dist` in `client/`): AppImage on Linux, `.dmg` on macOS | Electron + built client + server source | an existing DIALS install, found at startup |
+| desktop app (`npm run dist` in `client/`): AppImage on Linux, `.dmg` on macOS | Electron + built client + server and DiffraLib source | an existing DIALS install, found at startup |
 | installer (`installer/`), mainly Windows | both conda packages and their dependencies, from one installer | bundled (see `installer/README.md`) |
 
 ## Conda package
@@ -43,10 +43,18 @@ line on Linux, so the shortcut has no icon there
 2.5.2). Installers built with constructor are not affected: the shortcut from
 a Linux installer built with conda-standalone 26.5.2 has its icon.
 
+DiffraView depends on `diffralib` (noarch, `recipe/` in the diffralib repo).
+Until that is on the anaconda channel, CI (`conda-packages.yml`) builds it
+from the diffralib repo (branch or tag in the `DIFFRALIB_REF` repository
+variable, default `main`) before DiffraView, and publishes it with
+DiffraView's packages. `build-desktop.yml` checks it out too, as the AppImage
+and `.dmg` bundle its source with the server's.
+
 Build locally (both recipes build the checkout they are in):
 
 ```bash
-conda build recipe/ -c <channel>/label/dials-main -c conda-forge
+conda build ../diffralib/recipe -c conda-forge --output-folder dist
+conda build recipe/ -c "file://$PWD/dist" -c <channel>/label/dials-main -c conda-forge
 ```
 
 **DIALS developer installs** (made with DIALS' `bootstrap.py`): don't
@@ -116,8 +124,9 @@ npm ci
 npm run dist
 ```
 
-`npm run dist` builds the client, stages the server source into
-`client/build-server/` (bundled as `resources/server`), and runs
+`npm run dist` builds the client, stages the server source and DiffraLib's
+(from `$DIFFRALIB_DIR`, else `../diffralib`) into `client/build-server/`
+(bundled as `resources/server`), and runs
 `electron-builder` for the platform it runs on: on Linux it makes
 `release/DiffraView-<version>-x86_64.AppImage`, on macOS
 `release/DiffraView-<version>-{x64,arm64}.dmg` (both from one Mac). A `.dmg`

@@ -23,7 +23,7 @@ import { usePluginContext } from "@/contexts/PluginContext"
 import { SoftwareBackend } from "@/types";
 import { useState, useEffect } from "react";
 import { ipcRenderer, isMacDesktop, withSelectedPaths } from "@/lib/electron";
-import { serverMessage } from "@/lib/protocol";
+import { TAB_STEPS, serverMessage } from "@/lib/protocol";
 
 type Theme = "dark" | "light";
 
@@ -39,7 +39,7 @@ function applyTheme(theme: Theme) {
 
 export function AppMenubar(){
 
-  const { serverWS, capabilities } = useRootContext();
+  const { serverWS, capabilities, activeAlgorithmTab, backendFor, setStepBackend } = useRootContext();
   const {
     generalReport,
     setGeneralReport,
@@ -63,6 +63,13 @@ export function AppMenubar(){
     softwareBackend,
     setSoftwareBackend
    } = useImportContext();
+
+  // The Software menu shows and sets the backend of the open tab's step
+  const tabStep = TAB_STEPS[activeAlgorithmTab] ?? "import";
+  const tabBackend = tabStep === "import" ? softwareBackend : backendFor(tabStep);
+  const canRun = (backend: SoftwareBackend) => (capabilities.backends[backend] ?? []).includes(tabStep);
+  const chooseBackend = (backend: SoftwareBackend) =>
+    tabStep === "import" ? setSoftwareBackend(backend) : setStepBackend(tabStep, backend);
 
   const { pluginName, activePlugin, selectPlugin } = usePluginContext();
 
@@ -165,11 +172,11 @@ export function AppMenubar(){
           <MenubarMenu>
             <MenubarTrigger>Software</MenubarTrigger>
             <MenubarContent>
-              {/* Backends the server can run; the next step runs with the one chosen */}
-              <MenubarRadioGroup value={softwareBackend} onValueChange={(value: string) => setSoftwareBackend(value as SoftwareBackend)}>
-                <MenubarRadioItem disabled={!(SoftwareBackend.DIALS in capabilities.backends)} value={SoftwareBackend.DIALS}>DIALS</MenubarRadioItem>
-                <MenubarRadioItem disabled={!(SoftwareBackend.MANTID in capabilities.backends)} value={SoftwareBackend.MANTID}>Mantid</MenubarRadioItem>
-                <MenubarRadioItem disabled={!(SoftwareBackend.XDS in capabilities.backends)} value={SoftwareBackend.XDS}>XDS</MenubarRadioItem>
+              {/* Backends that can run the open tab's step */}
+              <MenubarRadioGroup value={tabBackend} onValueChange={(value: string) => chooseBackend(value as SoftwareBackend)}>
+                <MenubarRadioItem disabled={!canRun(SoftwareBackend.DIALS)} value={SoftwareBackend.DIALS}>DIALS</MenubarRadioItem>
+                <MenubarRadioItem disabled={!canRun(SoftwareBackend.MANTID)} value={SoftwareBackend.MANTID}>Mantid</MenubarRadioItem>
+                <MenubarRadioItem disabled={!canRun(SoftwareBackend.XDS)} value={SoftwareBackend.XDS}>XDS</MenubarRadioItem>
               </MenubarRadioGroup>
             </MenubarContent>
           </MenubarMenu>

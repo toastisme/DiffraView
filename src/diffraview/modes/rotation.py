@@ -200,6 +200,7 @@ class RotationMode(ExperimentMode):
         scale_params = {
             "enabled": steps[StepId.INTEGRATE].outputs is not None,
             "reportAvailable": self.af.step_report(StepId.SCALE) is not None,
+            "cohort": self._scale_cohort(),
         }
         if steps[StepId.SCALE].outputs is not None:
             scale_params["log"] = self.af.get_algorithm_log(StepId.SCALE)
@@ -477,7 +478,13 @@ class RotationMode(ExperimentMode):
         scale_params, status = self._step_params(StepId.SCALE)
         scale_params["reportAvailable"] = self.af.step_report(StepId.SCALE) is not None
         scale_params["exportEnabled"] = self.af.steps[StepId.SCALE].outputs is not None
+        scale_params["cohort"] = self._scale_cohort()
         return {"scale": scale_params}
+
+    def _scale_cohort(self) -> dict | None:
+        """The datasets scaled with this one in another app (e.g. DiffraProc), if any."""
+        cohort = self.af.steps[StepId.SCALE].cohort
+        return cohort.to_json() if cohort is not None else None
 
     def _scaled_export_params(self, step_id: StepId) -> dict:
         params, status = self._step_params(step_id)

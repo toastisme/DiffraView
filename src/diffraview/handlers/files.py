@@ -181,7 +181,9 @@ class FileHandlers:
             StepId.IMPORT
         )
         import_params["status"] = Status.Default.value
+        import_params["processedBy"] = self.file_manager.selected_file.processed_by
 
+        root_params["backendArgs"] = self.file_manager.selected_file.backend_args()
         root_params["openFileKeys"] = self.file_manager.get_open_file_keys()
         root_params["currentFileKey"] = self.file_manager.get_current_file_key()
         root_params["numExperiments"] = self.file_manager.get_num_experiments()
@@ -190,6 +192,14 @@ class FileHandlers:
         mode_params = self.file_manager.get_restored_mode_params()
         find_spots_params.update(mode_params.get("find_spots", {}))
         integrate_params.update(mode_params.get("integrate", {}))
+        # Then each tab as its step last ran (maybe in DiffraProc), e.g. its TOF range
+        tab_params = self.file_manager.get_restored_tab_params()
+        find_spots_params.update(tab_params.get("find_spots", {}))
+        index_params.update(tab_params.get("index", {}))
+        refine_params.update(tab_params.get("refine", {}))
+        integrate_params.update(tab_params.get("integrate", {}))
+        if "scale" in tab_params:
+            mode_params["scale"] = {**mode_params.get("scale", {}), **tab_params["scale"]}
         find_spots_params["enabled"] = True
 
         if last_step != StepId.IMPORT:
@@ -283,6 +293,7 @@ class FileHandlers:
         if last_step in (
             StepId.INDEX,
             StepId.REFINE_BRAVAIS_SETTINGS,
+            StepId.REINDEX,
             StepId.REFINE,
             StepId.INTEGRATE,
             StepId.SYMMETRY,
@@ -305,7 +316,11 @@ class FileHandlers:
             index_params["detectSymmetryEnabled"] = True
             experiment_planner_params["enabled"] = True
             refine_params["enabled"] = True
-            if last_step not in (StepId.INDEX, StepId.REFINE_BRAVAIS_SETTINGS):
+            if last_step not in (
+                StepId.INDEX,
+                StepId.REFINE_BRAVAIS_SETTINGS,
+                StepId.REINDEX,
+            ):
                 integration_profiler_params["enabled"] = True
                 integrate_params["enabled"] = True
 

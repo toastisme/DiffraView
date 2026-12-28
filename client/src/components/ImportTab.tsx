@@ -23,6 +23,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { withSelectedPaths } from "@/lib/electron"
+import { ProcessedByPanel } from "@/components/ProcessedBy"
 
 export function ImportTab() {
 
@@ -40,6 +41,7 @@ export function ImportTab() {
     softwareBackend,
     advancedOptions,
     setAdvancedOptions,
+    processedBy,
    } = useImportContext();
 
   function getAlgorithmOptions() {
@@ -144,6 +146,7 @@ export function ImportTab() {
         placeholder="See Documentation for full list of options"
       />
     </div>
+    {processedBy && <ProcessedByPanel processedBy={processedBy} />}
   </CardHeader>
 
   <CardContent className="flex-1 flex flex-col overflow-y-hidden">
