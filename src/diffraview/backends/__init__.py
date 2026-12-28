@@ -5,13 +5,21 @@ from ..processing.backend import Backend
 
 
 def available_backends() -> list[SoftwareBackend]:
-    """Backends DiffraView can run: DIALS, and XDS if installed (Mantid not yet)."""
+    """Backends DiffraView can run: DIALS, and XDS and Mantid if installed."""
+    from diffralib.mantid.driver import mantid_python
     from diffralib.xds.driver import xds_program
 
-    return [SoftwareBackend.DIALS] + ([SoftwareBackend.XDS] if xds_program() else [])
+    backends = [SoftwareBackend.DIALS]
+    if xds_program():
+        backends.append(SoftwareBackend.XDS)
+    if mantid_python():
+        backends.append(SoftwareBackend.MANTID)
+    return backends
 
 
 def get_backend(software_backend: SoftwareBackend) -> Backend:
+    if software_backend not in available_backends():
+        raise ValueError(f"{software_backend.value} is not installed")
     match software_backend:
         case SoftwareBackend.DIALS:
             from diffralib.dials.backend import DIALSBackend
@@ -27,4 +35,8 @@ def get_backend(software_backend: SoftwareBackend) -> Backend:
             from diffralib.xds.backend import XDSBackend
 
             return Backend(SoftwareBackend.XDS, XDSBackend())
+        case SoftwareBackend.MANTID:
+            from diffralib.mantid.backend import MantidBackend
+
+            return Backend(SoftwareBackend.MANTID, MantidBackend())
     raise NotImplementedError(f"{software_backend.value} backend")

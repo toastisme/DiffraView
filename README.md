@@ -123,6 +123,11 @@ produced them, so each processing step can be run by a different program.
   finding and indexing, DIALS refinement, XDS integration and DIALS scaling
   can be one pipeline. Its parameters are XDS.INP keywords; its files are in
   `xds_<step>/` and its outputs `xds_*.expt/.refl`.
+- **Mantid** (if a Mantid install with its own Python is found) runs find
+  spots, index and integrate for ISIS SXD time-of-flight data (DiffraLib
+  README, "Mantid"), e.g. Mantid spot finding and indexing, DIALS refinement
+  and Mantid integration. Its parameters are Mantid algorithm properties;
+  its files are in `mantid_<step>/` and its outputs `mantid_*.expt/.refl`.
 - **Modes** (`src/diffraview/modes/`) hold what depends on the type of
   experiment (TOF, Laue, rotation, ...): the parameters sent to each tab after a
   step, and tools such as the TOF experiment planner. A mode is chosen after
@@ -276,7 +281,9 @@ files anywhere. So nothing from the client reaches a DIALS program unchecked:
   `name=value`; any other parameter can only be given once. Parameters naming
   files DIALS writes or loads (`_FILE_SUFFIXES`) are refused. XDS
   parameters are checked by `diffralib.xds.inp` (a keyword list per step;
-  `LIB=`, file and `JOB=` keywords are refused).
+  `LIB=`, file and `JOB=` keywords are refused), Mantid's by
+  `diffralib.mantid.params` (numbers, True/False, choices, and existing
+  vanadium/empty run files).
 
 ### Advanced options
 Parameters a tab has no control for are added through a search box.
@@ -312,7 +319,7 @@ kept and shown as invalid).
 - [x] Desktop Electron app
 - [ ] Complete reduction workflow for X-ray rotation data using DIALS (in development)
 - [ ] Complete reduction workflow for X-ray rotation data using XDS (in development)
-- [ ] Complete reduction workflow for neutron time-of-flight Laue data using Mantid
+- [ ] Complete reduction workflow for neutron time-of-flight Laue data using Mantid (in development)
 - [ ] Deployment in CCP4 Cloud
 - [ ] Shared sessions between multiple users
 

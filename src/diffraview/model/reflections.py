@@ -375,9 +375,9 @@ class ReflectionModel:
         contains_partiality = "partiality" in reflection_table_raw
         contains_exported = "exported" in reflection_table_raw
 
-        if "imageset_id" in reflection_table_raw:
+        if "imageset_id" in refined_reflection_table:
             expt_ids = "imageset_id"
-        elif "id" in reflection_table_raw:
+        elif "id" in refined_reflection_table:
             expt_ids = "id"
         else:
             expt_ids = None

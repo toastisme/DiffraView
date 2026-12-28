@@ -37,6 +37,7 @@ import { useToFLaueIndexContext } from "@/contexts/tof_laue/ToFLaueIndexContext"
 import { useToFLaueRefineContext } from "@/contexts/tof_laue/ToFLaueRefineContext"
 import { useToFLaueIntegrateContext } from "@/contexts/tof_laue/ToFLaueIntegrateContext"
 import { useRootContext } from "@/contexts/RootContext"
+import { BackendParams, useStepBackend } from "@/components/BackendParams"
 import { Status } from "@/types"
 import { advancedOptionsToPhil } from "@/utils"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
@@ -72,6 +73,7 @@ export function ToFLaueIndexTab() {
     serverWS,
     stepPayload
   } = useRootContext();
+  const { backend, ownForm, args: backendRunArgs } = useStepBackend("index");
 
   const [selectedCrystalID, setSelectedCrystalID] = useState<string>("0");
   const [pendingRun, setPendingRun] = useState(false);
@@ -90,6 +92,10 @@ export function ToFLaueIndexTab() {
   const doIndex = () => {
     setStatus(Status.Loading);
     setLog("");
+    if (ownForm) {
+      serverWS.current?.send(serverMessage("workflow.run", stepPayload("index", { "args": backendRunArgs })));
+      return;
+    }
 
     const args: Record<string, string> = {
       "unit_cell": initialUnitCell || "None",
@@ -290,13 +296,16 @@ export function ToFLaueIndexTab() {
             ></ToFLaueDetectSymmetrySheet>
           </div>
           <div className="ml-auto flex gap-2">
+            {!ownForm && (<>
             <Button variant={"secondary"} onClick={savePhil}><FontAwesomeIcon icon={faFloppyDisk} style={{ marginRight: '5px', marginTop: "0px" }} />Save</Button>
             <Button variant={"secondary"} onClick={loadPhil}><FontAwesomeIcon icon={faFolderOpen} style={{ marginRight: '5px', marginTop: "0px" }} />Load</Button>
+            </>)}
             <a href="src/assets/documentation/_build/html/docs/indexing.html" target="_blank">
               <Button variant={"secondary"}><FontAwesomeIcon icon={faFileText} style={{ marginRight: '5px', marginTop: "0px" }} />Documentation </Button>
             </a>
           </div>
         </div>
+        {ownForm ? <BackendParams step="index" /> : (<>
         <ToFLaueIndexAlgorithmSelect
           indexingMethod={indexingMethod}
           setIndexingMethod={setIndexingMethod}
@@ -308,12 +317,13 @@ export function ToFLaueIndexTab() {
           <Label>Advanced Options</Label>
           <Input value={advancedOptions} onChange={(e) => setAdvancedOptions(e.target.value)} placeholder="See Documentation for full list of options" />
         </div>
+        </>)}
       </CardHeader>
       <CardContent className="flex-1 flex flex-col overflow-y-hidden">
         <Card className={status === Status.Loading ? "flex-1 flex flex-col overflow-y-scroll overflow-x-hidden border border-foreground flex-shrink" : status === Status.Default ? "flex-1 flex flex-col overflow-y-scroll" : "flex-1 flex flex-col overflow-y-scroll overflow-x-hidden border border-red-500"} ref={cardContentRef}>
           <CardHeader>
             <CardDescription>
-              DIALS Output
+              {backend} Output
             </CardDescription>
           </CardHeader>
           <CardContent >

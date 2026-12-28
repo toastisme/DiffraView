@@ -685,6 +685,10 @@ class TOFProfiler:
 
     def calculate_bbox_sigma_b(self):
         reflections = self.af._get_reflection_table_raw()
+        if "shoebox" not in reflections:
+            # Spots from other programs (e.g. Mantid) have no shoeboxes
+            self.bbox_sigma_b = None
+            return
         used_in_ref = reflections.get_flags(reflections.flags.used_in_refinement)
         model_reflections = reflections.select(used_in_ref)
         assert len(model_reflections) != 0

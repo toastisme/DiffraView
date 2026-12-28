@@ -192,7 +192,8 @@ def test_unsupported_step_fails(processing_dir, fake_xds):
     assert af.steps[StepId.INDEX].backend == SoftwareBackend.DIALS
 
 
-def test_unavailable_backend_fails(processing_dir):
+def test_unavailable_backend_fails(processing_dir, monkeypatch):
+    monkeypatch.setattr("diffralib.mantid.driver.mantid_python", lambda: None)
     af = open_folder(processing_dir)
 
     asyncio.run(af.run(StepId.REFINE, "MANTID"))

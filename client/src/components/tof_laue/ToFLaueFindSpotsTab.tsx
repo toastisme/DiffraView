@@ -28,6 +28,7 @@ import { useToFLaueIndexContext } from "@/contexts/tof_laue/ToFLaueIndexContext"
 import { useToFLaueRefineContext } from "@/contexts/tof_laue/ToFLaueRefineContext"
 import { useToFLaueIntegrateContext } from "@/contexts/tof_laue/ToFLaueIntegrateContext"
 import { useRootContext } from "@/contexts/RootContext"
+import { BackendParams, useStepBackend } from "@/components/BackendParams"
 import { useExperimentViewerContext } from "@/contexts/ExperimentViewerContext"
 import { Status } from "@/types"
 import { advancedOptionsToPhil } from "@/utils"
@@ -43,6 +44,7 @@ export function ToFLaueFindSpotsTab(){
     serverWS,
     stepPayload
   } = useRootContext();
+  const { backend, ownForm, args: backendRunArgs } = useStepBackend("find_spots");
 
   const findSpotsState = useToFLaueFindSpotsContext();
   const {
@@ -134,6 +136,10 @@ export function ToFLaueFindSpotsTab(){
   const doFindSpots = () => {
     setStatus(Status.Loading);
     setLog("");
+    if (ownForm) {
+      serverWS.current?.send(serverMessage("workflow.run", stepPayload("find_spots", { "args": backendRunArgs })));
+      return;
+    }
 
     const args: Record<string, string> = {};
 
@@ -319,14 +325,17 @@ export function ToFLaueFindSpotsTab(){
                 }
                 </div>
               <div className="ml-auto flex gap-2">
+                {!ownForm && (<>
                 <Button variant={"secondary"} onClick={savePhil}><FontAwesomeIcon icon={faFloppyDisk} style={{ marginRight: '5px', marginTop:"0px"}}/>Save</Button>
                 <Button variant={"secondary"} onClick={loadPhil}><FontAwesomeIcon icon={faFolderOpen} style={{ marginRight: '5px', marginTop:"0px"}}/>Load</Button>
+                </>)}
                 <a href="src/assets/documentation/_build/html/docs/spot_finding.html" target="_blank">
                   <Button variant={"secondary"}><FontAwesomeIcon icon={faFileText} style={{ marginRight: '5px', marginTop:"0px"}}/>Documentation </Button>
                 </a>
               </div>
             </div>
             <div className="grid grid-cols-6 gap-8">
+              {!ownForm && (
               <div className="col-start-1 col-end-3">
             <Label>Algorithm</Label>
               <Select onValueChange={setAlgorithm}>
@@ -342,6 +351,7 @@ export function ToFLaueFindSpotsTab(){
                 </SelectContent>
               </Select>
               </div>
+              )}
               <div className="col-start-3 col-end-6">
             <div className="flex items-center gap-2">
               <Label>Range: {unit.current[0]}, {unit.current[1]} ({unit.label})</Label>
@@ -382,6 +392,7 @@ export function ToFLaueFindSpotsTab(){
                 <Button variant={"secondary"} onClick={sendTOFRangeUpdate} style={{marginTop:"2vh", whiteSpace:"nowrap"}} className={showUpdateImages ? "" : "invisible"}>Update Images</Button>
               </div>
             </div>
+        {ownForm ? <BackendParams step="find_spots" /> : (<>
             <div hidden={algorithm === "radial_profile"}>
             <ToFLaueFindSpotsDispersionInputParams params={findSpotsState} maxImageIdx={numTOFBins} />
             </div>
@@ -402,12 +413,13 @@ export function ToFLaueFindSpotsTab(){
                 placeholder="See Documentation for full list of options"
               />
             </div>
+        </>)}
           </CardHeader>
           <CardContent className="flex-1 flex flex-col overflow-y-hidden">
             <Card className={status === Status.Loading ? "flex-1 flex flex-col overflow-y-hidden border border-foreground" : status === Status.Default ? "flex-1 overflow-y-hidden":"flex-1 overflow-y-hidden border border-red-500"} ref={cardContentRef}>
             <CardHeader>
               <CardDescription>
-                DIALS Output
+                {backend} Output
               </CardDescription>
             </CardHeader>
             <CardContent className="flex-1 overflow-y-scroll">
