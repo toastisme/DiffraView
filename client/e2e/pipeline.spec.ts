@@ -84,6 +84,11 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await expect(algorithmTab(page, "Find Spots")).toBeEnabled({ timeout: 120_000 });
   await expect(algorithmTab(page, "Index")).toHaveCount(0);
 
+  // The imported images are what a run processes
+  await view(page, "pipeline");
+  await algorithmTab(page, "Pipeline Setup").click();
+  await expect(page.getByTestId("image-inputs")).toContainText(`${imageDir} (${images.length} images)`);
+
   // Import shows the images; back to the graph. Drag from Find Spots' output to empty canvas, then pick Index
   await view(page, "pipeline");
   await page.getByTestId("pipeline-graph-tab").click();

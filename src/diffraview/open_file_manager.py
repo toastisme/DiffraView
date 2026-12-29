@@ -4,11 +4,11 @@ import base64
 from io import FileIO
 from os import mkdir, rmdir
 from os.path import isdir, join, splitext, dirname, basename
-from datetime import datetime
 
 from typing import Tuple, Dict, Union
 
 from . import experiment_params
+from .processing.folders import new_processing_dir
 from .active_file import ActiveFile
 from .app_types import SoftwareBackend
 from .backends.dials.phil import PHIL_TABS, params_from_args
@@ -72,14 +72,7 @@ class OpenFileManager:
         return unique_file_key
 
     def create_processing_dir(self, file_dir: str):
-        time_now = datetime.now()
-        time_str = time_now.strftime("%Y-%m-%d_%H-%M-%S")
-        processing_dir = join(file_dir, f"dv_{time_str}")
-        # Imports within the same second get a numbered folder
-        count = 1
-        while isdir(processing_dir):
-            count += 1
-            processing_dir = join(file_dir, f"dv_{time_str}_{count}")
+        processing_dir = new_processing_dir(file_dir)
         mkdir(processing_dir)
         return processing_dir
 

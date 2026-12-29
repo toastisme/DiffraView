@@ -97,6 +97,9 @@ async def run_local_pipeline(image_folder, work_dir):
         )
         state = pipeline_state(msgs)
         assert state["run"]["state"] == "finished", state.get("error")
+        # Its own folder in the processing folder
+        run_folder = Path(state["run"]["workDir"])
+        assert run_folder.parent == work_dir and run_folder.name.startswith("dv_")
         assert state["activeStep"] is None
         results = {r["node"]: r for r in state["stepResults"]}
         assert results["find_spots"]["output_metrics"]["num_spots"] > 50
@@ -132,11 +135,11 @@ async def run_local_pipeline(image_folder, work_dir):
         await c.run_until_quiet("pipeline.detach", quiet=1)
 
     # One folder is processed in the output folder itself
-    steps = manifest.load(str(work_dir))
+    steps = manifest.load(str(run_folder))
     assert {StepId.IMPORT, StepId.FIND_SPOTS, StepId.SCALE} <= set(steps)
-    record = lib_record.load(str(work_dir))
+    record = lib_record.load(str(run_folder))
     assert record.origin.app == "diffraview"
-    await reopen_run_folder(work_dir)
+    await reopen_run_folder(run_folder)
     return state["run"]["runId"]
 
 
@@ -177,17 +180,20 @@ def test_local_pipeline_run(server, image_folder, tmp_path):
     asyncio.run(run_local_pipeline(image_folder, tmp_path / "work"))
 
 
-async def cancel_pipeline_run(image_folder, work_dir):
+async def cancel_pipeline_run(image_folder):
+    """Also image files, with no processing folder: the run's goes beside them."""
+    images = sorted(str(p) for p in image_folder.iterdir())
     async with connected_client() as c:
         msgs, _ = await c.run_until_quiet(
             "pipeline.run",
             timeout=300,
             until=step_running("index"),
-            imageDirs=[str(image_folder)],
-            workDir=str(work_dir),
+            imageDirs=images,
             **graph(CHAIN),
         )
-        run_id = pipeline_state(msgs)["run"]["runId"]
+        run = pipeline_state(msgs)["run"]
+        run_id, work_dir = run["runId"], Path(run["workDir"])
+        assert work_dir.parent == image_folder
         msgs, _ = await c.run_until_quiet(
             "pipeline.cancel", timeout=60, until=run_state("stopped", "failed")
         )
@@ -204,7 +210,7 @@ async def cancel_pipeline_run(image_folder, work_dir):
 
 
 def test_cancel_pipeline_run(server, image_folder, tmp_path):
-    asyncio.run(cancel_pipeline_run(image_folder, tmp_path / "work"))
+    asyncio.run(cancel_pipeline_run(image_folder))
 
 
 async def bad_run_reported(tmp_path):
@@ -221,3 +227,43 @@ async def bad_run_reported(tmp_path):
 
 def test_bad_run_reported(server, tmp_path):
     asyncio.run(bad_run_reported(tmp_path))
+
+
+async def import_sets_pipeline_images(image_folder, tmp_path):
+    """Importing a folder (non-images skipped) or images sets what a run
+    processes; imports go into the processing folder Pipeline Setup sets."""
+    (image_folder / "notes.txt").write_text("not an image")
+    root = tmp_path / "processing"
+    root.mkdir()
+    async with connected_client() as c:
+        await c.run_until_quiet("file.set_processing_dir", quiet=0.5, path=str(root))
+        msgs, _ = await c.run_until_quiet(
+            "file.import_folders",
+            timeout=300,
+            until=state_seen("pipeline", has="imageInputs"),
+            paths=[str(image_folder)],
+            backend="DIALS",
+            args={},
+        )
+        assert pipeline_state(msgs)["imageInputs"] == [str(image_folder)]
+        assert not any(
+            gui_key(m) == "import" and m["params"].get("status") == "Failed" for m in msgs
+        )
+        (made,) = [p for p in root.iterdir() if p.name.startswith("dv_")]
+        assert (made / "imported.expt").is_file()
+
+        images = sorted(str(p) for p in image_folder.glob("*.cbf"))[:3]
+        msgs, _ = await c.run_until_quiet(
+            "file.import_images",
+            timeout=300,
+            until=state_seen("pipeline", has="imageInputs"),
+            paths=images,
+            backend="DIALS",
+            args={},
+        )
+        assert pipeline_state(msgs)["imageInputs"] == images
+        await c.run_until_quiet("file.set_processing_dir", quiet=0.5, path="")
+
+
+def test_import_sets_pipeline_images(server, image_folder, tmp_path):
+    asyncio.run(import_sets_pipeline_images(image_folder, tmp_path))

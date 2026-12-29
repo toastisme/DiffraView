@@ -55,7 +55,7 @@ test("a plugin's pages get the pipeline, annotate it and run it", async ({ page 
 
     // A run it asks for reaches the server, and its status comes back
     await actions.locator("#run").click();
-    await expect(actions.locator("#error")).toContainText("No image folders to process.", { timeout: 30_000 });
+    await expect(actions.locator("#error")).toContainText("No images to process.", { timeout: 30_000 });
 
     // Its own data is kept in the pipeline and comes back with a loaded one
     await actions.locator("#save").click();

@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import os
+import posixpath
 import subprocess
 
 from diffralib import record as lib_record
@@ -26,6 +27,7 @@ from ..pipeline.graph_chain import (
 from ..pipeline.processing_inputs import ProcessingInputs
 from ..pipeline.remote import remote_config, ssh_executor
 from ..pipeline.run_spec import RunSpec
+from ..processing.folders import default_root, new_processing_dir
 from ..router import Run, command
 
 logger = logging.getLogger(__name__)
@@ -53,10 +55,16 @@ def spec_from_payload(msg: dict, run_id: str, local: bool, params_provider: str 
         )
     image_dirs = [d for d in (msg.get("imageDirs") or []) if d]
     if not image_dirs:
-        raise ValueError("No image folders to process.")
-    work_dir = msg.get("workDir")
-    if not work_dir:
-        raise ValueError("No output folder.")
+        raise ValueError("No images to process.")
+    # Each run gets its own folder in the processing folder (beside the images by default)
+    root = (msg.get("workDir") or "").strip()
+    if not root:
+        if not local:
+            raise ValueError("Choose a processing folder on the remote host.")
+        root = default_root(image_dirs)
+    work_dir = new_processing_dir(root) if local else new_processing_dir(
+        root, lambda _path: False, posixpath.join
+    )
     inputs, problems = ProcessingInputs.from_wire(msg.get("processingInputs")).validate(
         check_files=local
     )
@@ -360,6 +368,10 @@ class PipelineHandlers:
             directory=bool(msg.get("directory")),
             multiple=bool(msg.get("multiple")),
         )
+        if msg.get("field") == "workDir" and paths:
+            # One processing folder for imports and runs
+            self.processing_dir = paths[0]
+            await self.update_state("root", {"processingDir": paths[0]})
         await self._pipeline_state({"browsed": {"field": msg.get("field"), "paths": paths}})
 
     @command("pipeline.export_summary", run=Run.TASK, status=PIPELINE)

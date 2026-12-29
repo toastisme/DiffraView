@@ -8,6 +8,7 @@ from ..protocol import CAPABILITIES, CLEAR_EXPERIMENT
 from ..app_types import Status
 from ..backends.dials.xia2 import is_xia2_run, load_xia2_run
 from ..dialogs import select_paths
+from ..processing.folders import image_files
 from ..router import Run, command
 
 
@@ -27,6 +28,30 @@ class FileHandlers:
             await self.execute_step(StepId.IMPORT, msg)
         else:
             await self.update_state("import", {"browseImagesEnabled": True})
+
+    @command("file.import_folders", run=Run.TASK, status="import")
+    async def run_browse_folders_for_import(self, msg):
+        """Each folder's images imported as one file (a dataset, as in a pipeline)."""
+        folders = select_paths(msg, "Select image folders", directory=True, multiple=True)
+        imported = []
+        for folder in folders:
+            filenames = await asyncio.to_thread(image_files, folder)
+            if not filenames:
+                await self.update_state(
+                    "import", {"status": Status.Failed.value, "log": f"No images in {folder}"}
+                )
+                continue
+            await self.execute_step(StepId.IMPORT, {**msg, "filenames": filenames})
+            imported.append(folder)
+        if imported:
+            await self.update_state("pipeline", {"imageInputs": imported})
+        else:
+            await self.update_state("import", {"browseImagesEnabled": True})
+
+    @command("file.set_processing_dir", run=Run.INLINE)
+    async def set_processing_dir(self, msg):
+        """The processing folder typed in Pipeline Setup (blank: beside the images)."""
+        self.processing_dir = (msg.get("path") or "").strip() or None
 
     @command("file.set_processing_root")
     async def run_browse_for_processing_folder(self, msg):

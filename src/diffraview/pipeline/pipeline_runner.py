@@ -927,16 +927,26 @@ class PlannedDataset:
 
 def plan_datasets(images_dirs: str | list[str], work_dir: str) -> list[PlannedDataset]:
     """
-    Every dataset a pipeline run over `images_dirs` will process, in order:
-    one per folder, its images imported together by one dials.import (DIALS
-    handles several sweeps and crystals in it) and scaled in its own chain.
-    (Per-image datasets, for training, are DiffraProc's per_image.py.)
+    Every dataset a pipeline run over `images_dirs` (folders and/or image
+    files) will process, in order: one per folder, its images imported
+    together by one dials.import (DIALS handles several sweeps and crystals
+    in it) and scaled in its own chain. Image files are grouped by their
+    folder (only those files; a folder also given whole wins). (Per-image
+    datasets, for training, are DiffraProc's per_image.py.)
 
     With more than one folder each folder gets its own subdirectory
     `work_dir/<cohort label>/`, so folders never share a log. A single folder
     keeps the old layout (its dataset, named "dataset", directly in work_dir).
     """
-    dirs = normalize_image_dirs(images_dirs)
+    images: dict[str, list[str]] = {}
+    for path in normalize_image_dirs(images_dirs):
+        if os.path.isfile(path):
+            folder = os.path.dirname(os.path.abspath(path))
+            if images.get(folder) != [os.path.join(folder, "*")]:
+                images.setdefault(folder, []).append(path)
+        else:
+            images[path] = [os.path.join(path, "*")]
+    dirs = list(images)
     labels = cohort_labels(dirs)
     group_dirs = {
         label: (os.path.join(work_dir, sub) if label else work_dir)
@@ -945,7 +955,7 @@ def plan_datasets(images_dirs: str | list[str], work_dir: str) -> list[PlannedDa
     return [
         PlannedDataset(
             name=label or "dataset",
-            image_paths=[os.path.join(d, "*")],
+            image_paths=images[d],
             data_location=d,
             output_dir=group_dirs[label],
             cohort=label,

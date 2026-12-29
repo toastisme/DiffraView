@@ -61,8 +61,9 @@ interface RootContextType {
   // The algorithm panel shows the pipeline's tabs or each step's (AlgorithmViewToggle)
   algorithmView: AlgorithmView
   setAlgorithmView: (view: AlgorithmView) => void
+  // Pipeline Setup's processing folder (one for imports and runs)
   processingDir: string,
-	setProcessingDir: React.Dispatch<React.SetStateAction<string>>;
+	setProcessingDir: (dir: string) => void;
   setUserMessage: (msg: string) => void;
 }
 
@@ -127,7 +128,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   const [capabilities, setCapabilities] = useState<Capabilities>(DEFAULT_CAPABILITIES);
   const [activeAlgorithmTab, setActiveAlgorithmTab] = useState<string>("import");
   const [algorithmView, setAlgorithmView] = useState<AlgorithmView>("pipeline");
-  const [processingDir, setProcessingDir] = useState<string>("");
+  const { workDir: processingDir, setWorkDir: setProcessingDir } = usePipelineContext();
   const [stepBackends, setStepBackends] = useState<Partial<Record<StepName, string>>>({});
   const [backendArgs, setBackendArgs] = useState<Partial<Record<StepName, Record<string, string>>>>({});
 

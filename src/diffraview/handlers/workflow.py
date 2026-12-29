@@ -200,6 +200,10 @@ class WorkflowHandlers:
             await self.notify(CAPABILITIES, **self.file_manager.get_capabilities())
 
     async def _after_import(self, output_params, args):
+        # The images to run a pipeline on (a folder import sends its folders after)
+        await self.update_state(
+            "pipeline", {"imageInputs": self.file_manager.selected_file.file_paths}
+        )
         await self.update_state("experiment_viewer", {"status": "Loading"})
 
         # First send experiment details

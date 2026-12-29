@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
-import { faFileText, faFolder } from '@fortawesome/free-solid-svg-icons';
+import { faFileText, faFolder, faFolderOpen } from '@fortawesome/free-solid-svg-icons';
 import { faFileImage } from '@fortawesome/free-solid-svg-icons';
 import { useImportContext } from "@/contexts/ImportContext";
 import { useRootContext } from "@/contexts/RootContext"
@@ -75,6 +75,15 @@ export function ImportTab() {
 
   }
 
+  // Each folder is imported as its own file (a dataset, as in a pipeline)
+  async function browseFoldersForImport() {
+      setBrowseImagesEnabled(false);
+      serverWS.current?.send(await withSelectedPaths("file.import_folders", {
+        "backend" : softwareBackend,
+        "args": getAlgorithmOptions()
+      }, { title: "Select image folders", directory: true, multiple: true }));
+  }
+
   async function browseToSetProcessingFolder() {
       const algorithmOptions = getAlgorithmOptions();
         setBrowseImagesEnabled(false);
@@ -100,6 +109,19 @@ export function ImportTab() {
           />
           {currentFileKey !== "" ? currentFileKey : "Browse"}
         </Button>
+        <Button
+          variant={"secondary"}
+          disabled={!browseImagesEnabled}
+          onClick={browseFoldersForImport}
+          data-testid="import-folders"
+          title="Import every image in one or more folders; each folder is one dataset"
+        >
+          <FontAwesomeIcon
+            icon={faFolderOpen}
+            style={{ marginRight: "5px", marginTop: "0px" }}
+          />
+          Folders
+        </Button>
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger>
@@ -111,13 +133,14 @@ export function ImportTab() {
                   icon={faFolder}
                   style={{ marginRight: "5px", marginTop: "0px" }}
                 />
-                {processingDir !== "" ? getReducedProcessingDir(processingDir) : "Processing Directory"}
+                {processingDir !== "" ? getReducedProcessingDir(processingDir) : "Processing Folder"}
               </Button>
             </TooltipTrigger>
             <TooltipContent>
               <p>
-                Set the directory where processing files are stored. <br/>
-                If no directory is set processing files are stored in the same directory as the imported images.<br/>
+                Set the folder where processing files are stored (also Pipeline Setup's). <br/>
+                Each import and pipeline run makes its own dv_&lt;time&gt; folder in it.<br/>
+                If none is set they go in the same folder as the images.<br/>
                 Current directory: {processingDir === "" ? "None"  : processingDir}
               </p>
             </TooltipContent>

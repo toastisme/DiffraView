@@ -89,8 +89,11 @@ def launch(host, spec: RunSpec, graph: dict | None = None) -> dict:
     """Check the host has what spec needs, start the run there and list it
     (blocking: run in an executor)."""
     host.check()
-    for folder in spec.image_dirs:
-        host.check_dir(folder)
+    for path in spec.image_dirs:
+        try:
+            host.check_dir(path)
+        except RuntimeError:
+            host.check_file(path)
     for path in spec.models.values():
         host.check_file(path)
     if spec.inputs and spec.inputs.get("reference"):

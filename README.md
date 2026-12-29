@@ -256,8 +256,8 @@ export formats), the processing report and summary table, and writes
   the run's status file and DiffraProc's training code.
 - **A run is its own process:** `python -m diffraview.pipeline.run --spec
   spec.json`. The spec (`pipeline/run_spec.py`) holds the pipeline, the
-  image folders, the output folder and the options. The process writes
-  `.diffraview/<run id>/status.json` in the output folder after each step,
+  images, the run's folder and the options. The process writes
+  `.diffraview/<run id>/status.json` in the run's folder after each step,
   and touches a heartbeat file beside it every 30 s. It keeps going if
   DiffraView closes. SIGTERM stops it and its steps (and cancels their Slurm
   jobs) and records it as stopped.
@@ -339,6 +339,18 @@ export formats), the processing report and summary table, and writes
     disabled until there is data). A script node has a Script tab;
     `symmetry` shares Integrate's (where symmetry is run) and
     `export_scaled` Scale's. Picking a node in the graph picks its tab.
+  - **Images and the processing folder, as in Import:** a run's Images are
+    image files and/or folders (`plan_datasets`): each folder, or the
+    images picked from one folder, is one dataset. Importing sets them to
+    what was imported (`imageInputs` state, from `_after_import`, or the
+    folders of `file.import_folders`, which imports each folder's images,
+    as dxtbx recognises them, as its own file). The processing folder is
+    one setting for both views (Import's Processing Folder, Pipeline Setup's
+    field; `file.set_processing_dir`, `processing_dir` on the server).
+    Blank, processing goes beside the (first) images. Each import and each
+    run makes its own `dv_<date>_<time>` folder in it
+    (`processing/folders.py`), so a run never writes into an import's
+    folder. A remote run needs the folder set.
   - **A run shows its dataset as it goes:** after each step of a run on this
     computer (import, find spots, ...), its folder is opened as the current
     file, so the viewers show the images, then the spots, crystal and so on
@@ -388,7 +400,9 @@ The client and server exchange JSON over a WebSocket
   (`send_binary`).
 - Pipeline runs use `pipeline.*` and the `pipeline` state target
   (`handlers/pipeline.py`, `PipelineState` in `protocol.ts`):
-  - `pipeline.run {pipeline | nodes, edges, imageDirs, workDir, host,
+  - `pipeline.run {pipeline | nodes, edges, imageDirs (image files and/or
+    folders), workDir (the processing folder; the run gets its own
+    `dv_<time>` folder in it), host,
     philOverrides, processingInputs, determineSymmetry, resolutionCutoff,
     smallMolecule, detectBlanks, removeBlanks, estimateGain,
     searchBeamCentre, checkIndexingSymmetry, models, predictSamples}` starts

@@ -101,8 +101,10 @@ interface PipelineContextType {
   running: boolean
 
   // Pipeline Setup
+  // Image files and/or folders (each folder, or its files, one dataset)
   imageDirs: string[]
   setImageDirs: (dirs: string[]) => void
+  // The processing folder, shared with Import; blank: beside the images
   workDir: string
   setWorkDir: (dir: string) => void
   host: string
@@ -234,6 +236,8 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     recordPipeline: setPipeline,
     graphPath: setGraphPath,
     browsed: onBrowsed,
+    // What Import last imported: the images a run processes
+    imageInputs: (paths: string[]) => setImageDirs(paths),
     exported: setExported,
     paramsApplied: (seq: number) => {
       if (seq === applySent.current) setParamsApplied(true)

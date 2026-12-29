@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ChevronDown, Folder, FolderOpen, Play, Plug, Plus, Save, Server, Square, Unplug, Workflow, X } from "lucide-react"
+import { ChevronDown, Folder, FolderOpen, Images, Play, Plug, Plus, Save, Server, Square, Unplug, Workflow, X } from "lucide-react"
 import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -91,20 +91,37 @@ function AttachRunMenu({ runs, onAttach, onForget }: {
   )
 }
 
-function FolderList({ label, dirs, onChange, remote, onBrowse, disabled, hint }: {
+// A path that names a file (an image) rather than a folder
+const isFilePath = (path: string) => /\.[^\\/.]+$/.test(path)
+const parentDir = (path: string) => path.replace(/[\\/][^\\/]*$/, "")
+
+// Image files and folders; a folder's files are listed as one row
+function ImageList({ label, paths, onChange, remote, onBrowseFiles, onBrowseFolders, disabled, hint }: {
   label: string
-  dirs: string[]
-  onChange: (dirs: string[]) => void
+  paths: string[]
+  onChange: (paths: string[]) => void
   remote: boolean
-  onBrowse: () => void
+  onBrowseFiles: () => void
+  onBrowseFolders: () => void
   disabled: boolean
   hint: string
 }) {
   const [typed, setTyped] = useState("")
   const addTyped = () => {
     const path = typed.trim().replace(/\/+$/, "")
-    if (path && !dirs.includes(path)) onChange([...dirs, path])
+    if (path && !paths.includes(path)) onChange([...paths, path])
     setTyped("")
+  }
+  const rows: { key: string; label: string; file: boolean; members: string[] }[] = []
+  for (const path of paths) {
+    if (!isFilePath(path)) {
+      rows.push({ key: path, label: path, file: false, members: [path] })
+      continue
+    }
+    const dir = parentDir(path)
+    const row = rows.find((r) => r.file && r.key === dir)
+    if (row) row.members.push(path)
+    else rows.push({ key: dir, label: dir, file: true, members: [path] })
   }
   return (
     <div className="flex flex-col gap-1">
@@ -114,7 +131,7 @@ function FolderList({ label, dirs, onChange, remote, onBrowse, disabled, hint }:
           <>
             <Input
               className="h-8 w-64 text-xs"
-              placeholder="Folder path on the host"
+              placeholder="Image or folder path on the host"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addTyped()}
@@ -122,27 +139,44 @@ function FolderList({ label, dirs, onChange, remote, onBrowse, disabled, hint }:
             />
             <Button variant="secondary" size="sm" onClick={addTyped} disabled={disabled || !typed.trim()}>
               <Plus className="mr-1.5" size={16} />
-              Add Folder
+              Add
             </Button>
           </>
         ) : (
-          <Button variant="secondary" size="sm" onClick={onBrowse} disabled={disabled} data-testid="add-image-folder">
-            <Plus className="mr-1.5" size={16} />
-            Add Folder
-          </Button>
+          <>
+            <Button variant="secondary" size="sm" onClick={onBrowseFiles} disabled={disabled} data-testid="add-image-files">
+              <Plus className="mr-1.5" size={16} />
+              Add Images
+            </Button>
+            <Button variant="secondary" size="sm" onClick={onBrowseFolders} disabled={disabled} data-testid="add-image-folder">
+              <Plus className="mr-1.5" size={16} />
+              Add Folder
+            </Button>
+          </>
         )}
       </div>
-      {dirs.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="text-xs text-muted-foreground">{hint}</p>
       ) : (
-        <ul className="flex flex-col gap-0.5">
-          {dirs.map((dir) => (
-            <li key={dir} className="flex items-center gap-1 text-xs">
-              <Folder size={12} className="shrink-0 text-muted-foreground" />
-              <span className="truncate" title={dir}>{dir}</span>
+        <ul className="flex flex-col gap-0.5" data-testid="image-inputs">
+          {rows.map((row) => (
+            <li key={`${row.file}:${row.key}`} className="flex items-center gap-1 text-xs">
+              {row.file
+                ? <Images size={12} className="shrink-0 text-muted-foreground" />
+                : <Folder size={12} className="shrink-0 text-muted-foreground" />}
+              <span className="truncate" title={row.members.join("\n")}>
+                {row.label}
+                {row.file && (
+                  <span className="text-muted-foreground">
+                    {row.members.length === 1
+                      ? ` (${row.members[0].slice(row.key.length + 1)})`
+                      : ` (${row.members.length} images)`}
+                  </span>
+                )}
+              </span>
               <button
                 type="button"
-                onClick={() => onChange(dirs.filter((d) => d !== dir))}
+                onClick={() => onChange(paths.filter((p) => !row.members.includes(p)))}
                 disabled={disabled}
                 className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-destructive disabled:opacity-50"
                 title="Remove from the list (nothing on disk is touched)"
@@ -157,9 +191,10 @@ function FolderList({ label, dirs, onChange, remote, onBrowse, disabled, hint }:
   )
 }
 
-function DirField({ label, value, onChange, remote, onBrowse, disabled, title }: {
+function DirField({ label, value, onChange, remote, onBrowse, disabled, title, placeholder }: {
   label: string
   value: string
+  placeholder: string
   onChange: (path: string) => void
   remote: boolean
   onBrowse: () => void
@@ -184,7 +219,19 @@ function DirField({ label, value, onChange, remote, onBrowse, disabled, title }:
             <Folder className="mr-1.5" size={16} />
             Choose…
           </Button>
-          <span className="text-xs text-muted-foreground truncate" title={value}>{value || "Not set"}</span>
+          <span className="text-xs text-muted-foreground truncate" title={value}>{value || placeholder}</span>
+          {value && (
+            <button
+              type="button"
+              onClick={() => onChange("")}
+              disabled={disabled}
+              className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-destructive disabled:opacity-50"
+              title="Use the default"
+              data-testid="clear-work-dir"
+            >
+              <X size={12} />
+            </button>
+          )}
         </>
       )}
     </div>
@@ -343,7 +390,7 @@ export function PipelineSetupTab() {
   const hasScaling = kinds.has("scale")
   const remote = host !== "local"
   const otherRuns = runs.filter((r) => !r.followed)
-  const canRun = !!pipeline && !running && kinds.size > 1 && imageDirs.length > 0 && !!workDir.trim()
+  const canRun = !!pipeline && !running && kinds.size > 1 && imageDirs.length > 0 && (!remote || !!workDir.trim())
 
   const runPipeline = () => {
     if (!canRun) return
@@ -428,23 +475,28 @@ export function PipelineSetupTab() {
         </div>
         {addingHost && <AddHostForm onClose={() => setAddingHost(false)} />}
 
-        <FolderList
-          label="Image folders"
-          dirs={imageDirs}
+        <ImageList
+          label="Images"
+          paths={imageDirs}
           onChange={setImageDirs}
           remote={remote}
-          onBrowse={() => browse("imageDirs", "Select image folders", true, true)}
+          onBrowseFiles={() => browse("imageDirs", "Select images", false, true)}
+          onBrowseFolders={() => browse("imageDirs", "Select image folders", true, true)}
           disabled={running}
-          hint="One or more folders. Images in the same folder are scaled together."
+          hint="Images or folders of them, as imported. Each folder (or the images picked from it) is one dataset, scaled on its own."
         />
         <DirField
-          label="Output folder"
+          label="Processing folder"
           value={workDir}
-          onChange={setWorkDir}
+          onChange={(path) => {
+            setWorkDir(path)
+            if (!remote) send("file.set_processing_dir", { path })
+          }}
           remote={remote}
-          onBrowse={() => browse("workDir", "Select the output folder", true)}
+          onBrowse={() => browse("workDir", "Select the processing folder", true)}
           disabled={running}
-          title="Where results are written; each image folder gets its own subfolder"
+          placeholder={remote ? "" : "Beside the images"}
+          title="Shared with Import. Each run makes its own dv_<time> folder here; several image folders each get a subfolder of that"
         />
 
         <div className="flex items-center gap-4 flex-wrap">
