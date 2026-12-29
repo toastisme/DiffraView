@@ -1,7 +1,7 @@
 """
 Pipeline runs through the server (`pipeline.*`): a DIALS pipeline on
-centroid_test_data run as its own process and followed to the end, and
-cancelling a run.
+centroid_test_data saved, opened, run as its own process and followed to
+the end, and cancelling a run.
 """
 
 import asyncio
@@ -29,7 +29,7 @@ CHAIN = [
 
 
 def graph(types):
-    nodes = [{"id": f"n{i}", "type": t} for i, t in enumerate(types)]
+    nodes = [{"id": f"n{i}", "type": t, "x": 100 * i, "y": 0} for i, t in enumerate(types)]
     edges = [{"fromNodeId": f"n{i}", "toNodeId": f"n{i + 1}"} for i in range(len(types) - 1)]
     return {"nodes": nodes, "edges": edges}
 
@@ -68,15 +68,29 @@ def image_folder(centroid_images, tmp_path):
     return folder
 
 
+async def save_and_open_graph(c, folder):
+    """CHAIN saved as a pipeline file (from the flow graph's older form) and opened."""
+    path = str(folder / "chain.json")
+    saved = await c.request("pipeline.save_graph", "pipeline", pipeline=graph(CHAIN), paths=[path])
+    assert saved["graphPath"] == path
+    assert json.loads(Path(path).read_text())["nodes"][0]["id"] == "import"
+    opened = await c.request("pipeline.load_graph", "pipeline", paths=[path])
+    pipeline = opened["graph"]
+    by_id = {n["id"]: n for n in pipeline["nodes"]}
+    assert by_id["index"]["ui"] == {"x": 100, "y": 0}
+    return pipeline
+
+
 async def run_local_pipeline(image_folder, work_dir):
     async with connected_client() as c:
+        pipeline = await save_and_open_graph(c, work_dir.parent)
         msgs, _ = await c.run_until_quiet(
             "pipeline.run",
             timeout=900,
             until=run_state("finished", "failed"),
             imageDirs=[str(image_folder)],
             workDir=str(work_dir),
-            **graph(CHAIN),
+            pipeline=pipeline,
         )
         state = pipeline_state(msgs)
         assert state["run"]["state"] == "finished", state.get("error")
@@ -87,7 +101,7 @@ async def run_local_pipeline(image_folder, work_dir):
         assert "scale" in results
         assert "log_text" not in results["find_spots"]
         assert "<b>find_spots</b>" in state["log"]
-        (row,) = state["summary"]["rows"]
+        assert len(state["summary"]["rows"]) == 1
         assert state["summary"]["host"] == "local"
         assert Path(state["summary"]["csvPath"]).is_file()
 
@@ -101,6 +115,10 @@ async def run_local_pipeline(image_folder, work_dir):
         again = pipeline_state(msgs)
         assert again["run"]["runId"] == state["run"]["runId"]
         assert again["scripts"][0]["name"] == "radiation_damage"
+        types = (await c.request("pipeline.node_types", "pipeline"))["nodeTypes"]
+        dials = {t["kind"]: t for t in types if t["implementation"] == "dials"}
+        assert dials["find_spots"]["nodeId"] == "find_spots" and dials["find_spots"]["available"]
+        assert dials["export"]["nodeId"] == "export_scaled"
         await c.run_until_quiet("pipeline.detach", quiet=1)
 
     # One folder is processed in the output folder itself

@@ -19,14 +19,14 @@ class RunSpec:
     work_dir: str
     image_dirs: list[str]
     pipeline: dict  # Pipeline.to_json()
-    # Step name -> .phil text
+    # Node id -> .phil text
     phil_overrides: dict[str, str] = field(default_factory=dict)
     determine_symmetry: bool = True
     resolution_cutoff: bool = True
     small_molecule: bool = False
     sweep_prep: dict = field(default_factory=dict)  # SweepPrepOptions fields
     inputs: dict | None = None  # ProcessingInputs.to_wire()
-    # Step name -> model file, predicted by params_provider ("module:function")
+    # Node id -> model file, predicted by params_provider ("module:function")
     models: dict[str, str] = field(default_factory=dict)
     params_provider: str | None = None
     predict_samples: int = 1

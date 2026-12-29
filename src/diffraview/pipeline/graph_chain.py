@@ -1,21 +1,21 @@
 """
-Flow-graph node types and the chains DiffraProc can run from a graph.
-
-A node type is a step (DiffraProc step name) and the program that runs it;
-the graph becomes a DiffraLib Pipeline, checked before anything runs. A
-"custom" node runs a script from custom_scripts/ on a chain node's outputs
-and may set params of later chain nodes it connects to (README "Custom
-scripts"). Torch- and DIALS-free.
+Pipeline graphs: the node types the engine runs, saved graphs (DiffraLib
+Pipeline JSON, or the flow graph's older {nodes, edges, groups}) and the
+check that a graph is a pipeline the engine can run. Processing nodes have
+DiffraView's step ids (find_spots, ...); a script node runs a script from
+custom_scripts/ on earlier outputs and may set params of later steps
+(README "Pipelines"). Torch- and DIALS-free.
 """
 
 from __future__ import annotations
 
 import os
+from itertools import pairwise
 from typing import Any
 
-from diffralib import scripts
+from diffralib import catalogue, scripts
 from diffralib.kinds import StepKind
-from diffralib.pipeline import PARAMS_SLOT, Node, Pipeline, PipelineError
+from diffralib.pipeline import PARAMS_SLOT, Node, Pipeline, PipelineError, is_data_edge
 from diffralib.registry import default_registry
 
 from .run_record import (
@@ -34,26 +34,9 @@ SCRIPTS_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "custom_scripts"
 )
 CUSTOM = "custom"
+IMPORT = "import"
 
-# Node type -> (step name, implementation). Keep in sync with
-# diffraction_flow_graph/src/types/graph.ts (IMPLEMENTED_NODE_TYPES, NODE_STEP_NAMES).
-NODE_TYPES: dict[str, tuple[str, str]] = {
-    "dials-spot-finding": ("spotfinder", DIALS),
-    "xds-spot-finding": ("spotfinder", "xds"),
-    "dials-indexing": ("indexer", DIALS),
-    "xds-indexing": ("indexer", "xds"),
-    "dials-refinement": ("refiner", DIALS),
-    "dials-integration": ("integrator", DIALS),
-    "xds-integration": ("integrator", "xds"),
-    "dials-scaling": ("scaler", DIALS),
-    "dials-export": ("exporter", DIALS),
-}
-
-IMPLEMENTED_NODE_TYPES = set(NODE_TYPES)
-
-NODE_STEP_NAMES = {node_type: step for node_type, (step, _impl) in NODE_TYPES.items()}
-
-# The runnable shapes: spot finding, then any prefix of the later steps
+# The steps the engine runs: spot finding, then any prefix of the later steps
 CHAIN_STEPS = ["spotfinder", "indexer", "refiner", "integrator", "scaler", "exporter"]
 
 _LABELS = {
@@ -64,6 +47,24 @@ _LABELS = {
     "scaler": "Scaling",
     "exporter": "Export",
 }
+
+# The flow graph's node types, as saved in older graph files -> (step name, program)
+LEGACY_NODE_TYPES: dict[str, tuple[str, str]] = {
+    "dials-spot-finding": ("spotfinder", DIALS),
+    "xds-spot-finding": ("spotfinder", "xds"),
+    "dials-indexing": ("indexer", DIALS),
+    "xds-indexing": ("indexer", "xds"),
+    "dials-refinement": ("refiner", DIALS),
+    "dials-integration": ("integrator", DIALS),
+    "xds-integration": ("integrator", "xds"),
+    "dials-scaling": ("scaler", DIALS),
+    "dials-export": ("exporter", DIALS),
+}
+# DiffraProc's graph_server (until it uses node ids)
+NODE_STEP_NAMES = {node_type: step for node_type, (step, _impl) in LEGACY_NODE_TYPES.items()}
+
+# A legacy node's display fields, kept in Node.ui
+_LEGACY_UI = ("x", "y", "optimised", "modelOffsetY")
 
 
 def get_backend(implementation: str) -> Any:
@@ -80,11 +81,282 @@ def list_scripts() -> list[dict]:
     return [d.to_json() for d in scripts.find_scripts(SCRIPTS_DIR).values()]
 
 
+def node_types(check_installed: bool = True) -> list[dict]:
+    """
+    What a pipeline node can be: StepSpec JSON of each (kind, program) the
+    engine runs, with its node id (`nodeId`) and whether its program is here
+    (`available`).
+    """
+    steps = {step_kind(step): step for step in CHAIN_STEPS}
+    result = []
+    for spec in catalogue.node_types(default_registry(), EXPERIMENT_TYPE, steps):
+        available = True
+        if spec.implementation != DIALS:
+            try:
+                backend = get_backend(spec.implementation)
+            except ValueError:
+                continue
+            available = not check_installed or backend.supports(spec.kind, EXPERIMENT_TYPE)
+        result.append(
+            {**spec.to_json(), "nodeId": node_id(steps[spec.kind]), "available": available}
+        )
+    return result
+
+
+def _is_script(node: Node) -> bool:
+    return node.implementation.startswith(scripts.PREFIX)
+
+
+def check_pipeline(pipeline: Pipeline, check_installed: bool = True) -> Pipeline:
+    """
+    The pipeline the engine runs for a graph: its processing nodes chained
+    from import, then its script nodes. ValueError, meant for the user, if it
+    can't run or (check_installed) a program isn't here.
+    """
+    by_kind = {step_kind(step): step for step in CHAIN_STEPS}
+    processing = [n for n in pipeline.nodes if not _is_script(n) and n.kind != StepKind.IMPORT]
+    if not processing:
+        raise ValueError("Graph is empty — add a Spot Finding node to run a pipeline.")
+    for node in processing:
+        step = by_kind.get(node.kind)
+        if step is None:
+            raise ValueError(f"{node.label or node.kind.value} can't run in a pipeline yet.")
+        if node.id != node_id(step):
+            raise ValueError(
+                f"Only one {_LABELS[step]} node can run in a pipeline (id {node_id(step)!r})."
+            )
+    steps = sorted((by_kind[n.kind] for n in processing), key=CHAIN_STEPS.index)
+    if steps != CHAIN_STEPS[: len(steps)]:
+        raise ValueError(
+            f"Unsupported pipeline shape {[_LABELS[s] for s in steps]!r} — only Spot "
+            "Finding, optionally followed in order by any prefix of Indexing -> "
+            "Refinement -> Integration -> Scaling -> Export, is runnable today."
+        )
+    ids = [node_id(step) for step in steps]
+    links = {(e.source, e.target) for e in pipeline.edges if e.source in ids and e.target in ids}
+    expected = set(pairwise(ids))
+    if links != expected:
+        raise ValueError(
+            "Each step must read from the one before it, with no branches: "
+            + " -> ".join(_LABELS[s] for s in steps)
+        )
+    nodes = {n.id: n for n in processing}
+    implementations = {
+        step: nodes[node_id(step)].implementation
+        for step in steps
+        if nodes[node_id(step)].implementation != DIALS
+    }
+    for step, implementation in implementations.items():
+        backend = get_backend(implementation)
+        if check_installed and not backend.supports(step_kind(step), EXPERIMENT_TYPE):
+            raise ValueError(
+                f"{implementation.upper()} {_LABELS[step]} can't run here: is "
+                f"{implementation.upper()} installed and on the PATH?"
+            )
+    result = build_pipeline(
+        [IMPORT, *steps],
+        {step: dict(nodes[node_id(step)].params) for step in steps},
+        implementations,
+    )
+    result.name, result.inputs, result.ui = pipeline.name, dict(pipeline.inputs), dict(pipeline.ui)
+    for node in result.nodes:
+        if pipeline.has_node(node.id):
+            node.label = pipeline.node(node.id).label
+            node.ui = dict(pipeline.node(node.id).ui)
+    registry = default_registry()
+    for node in pipeline.nodes:
+        if _is_script(node):
+            _add_script_node(result, pipeline, node, registry)
+    try:
+        result.check(registry, EXPERIMENT_TYPE)
+    except PipelineError as e:
+        raise ValueError(f"Pipeline can't run: {e}") from e
+    return result
+
+
+def _add_script_node(result: Pipeline, graph: Pipeline, node: Node, registry) -> None:
+    """Adds graph's script node and its edges to result, the pipeline being built."""
+    label = node.label or "Custom"
+    name = scripts.script_name(node.implementation)
+    if not name:
+        raise ValueError(f"Choose a script for the {label} node, or remove it.")
+    try:
+        declaration = scripts.find_script(SCRIPTS_DIR, name)
+        params = scripts.check_params(declaration, node.params)
+    except scripts.ScriptError as e:
+        raise ValueError(f"{label}: {e}") from e
+    label = node.label or declaration.label
+    scripts.register(registry, declaration)
+    if result.has_node(node.id):
+        raise ValueError(f"{label}: node id {node.id!r} is taken")
+    reads = [e for e in graph.inputs_of(node.id) if is_data_edge(e)]
+    if not reads:
+        raise ValueError(f"{label} must read from a processing node.")
+    if any(not result.has_node(e.source) for e in reads):
+        raise ValueError(f"{label} can only read from processing nodes.")
+    result.add(
+        Node(
+            node.id,
+            StepKind.ANALYSIS,
+            declaration.implementation,
+            {k: str(v) for k, v in params.items() if v is not None},
+            label=label,
+            ui=dict(node.ui),
+        )
+    )
+    for edge in reads:
+        result.connect(edge.source, edge.source_slot, edge.target, edge.target_slot)
+    order = result.order()
+    source = max((e.source for e in reads), key=order.index)
+    for edge in graph.outputs_of(node.id):
+        target = graph.node(edge.target) if graph.has_node(edge.target) else None
+        if target is None or _is_script(target) or not result.has_node(target.id):
+            raise ValueError(f"{label} can only connect to processing nodes.")
+        allowed = sorted(k.value for k in declaration.adjusts)
+        if target.kind not in declaration.adjusts:
+            raise ValueError(
+                f"{label} can't set params of {target.kind.value}"
+                + (f" (it may set: {', '.join(allowed)})." if allowed else "; it sets none.")
+            )
+        if order.index(target.id) <= order.index(source):
+            raise ValueError(f"{label} can only set params of a step after the one it reads.")
+        result.connect(node.id, PARAMS_SLOT, target.id, PARAMS_SLOT)
+
+
+def is_legacy_graph(data: dict) -> bool:
+    return any("type" in n and "kind" not in n for n in data.get("nodes") or [])
+
+
+def read_graph(data: dict) -> Pipeline:
+    """A saved graph as a Pipeline (not checked: see check_pipeline)."""
+    if is_legacy_graph(data):
+        return from_legacy_graph(data)
+    try:
+        return Pipeline.from_json(data)
+    except (KeyError, ValueError, TypeError) as e:
+        raise ValueError(f"Not a pipeline file: {e}") from e
+
+
+def _unique_id(pipeline: Pipeline, base: str) -> str:
+    node_id_, n = base, 1
+    while pipeline.has_node(node_id_):
+        n += 1
+        node_id_ = f"{base}_{n}"
+    return node_id_
+
+
+def from_legacy_graph(data: dict) -> Pipeline:
+    """
+    The Pipeline of a flow graph saved as {nodes, edges, groups}: an import
+    node, nodes with step ids, data edges to the latest matching outputs
+    before each node's source, and custom nodes' edges as params edges.
+    """
+    nodes = data.get("nodes") or []
+    edges = [
+        e
+        for e in data.get("edges") or []
+        if {e.get("fromNodeId"), e.get("toNodeId")} <= {n["id"] for n in nodes}
+    ]
+    unknown = sorted(
+        {n["type"] for n in nodes if n["type"] != CUSTOM and n["type"] not in LEGACY_NODE_TYPES}
+    )
+    if unknown:
+        raise ValueError(f"Node type(s) {unknown} can't run in a pipeline; remove them first.")
+    registry = default_registry()
+    pipeline = Pipeline(name=data.get("name") or "")
+    pipeline.add(Node(IMPORT, StepKind.IMPORT, DIALS))
+    ids: dict[str, str] = {}
+    custom = {n["id"] for n in nodes if n["type"] == CUSTOM}
+    for n in nodes:
+        ui = {k: n[k] for k in _LEGACY_UI if k in n}
+        if n["id"] in custom:
+            script = n.get("script") or ""
+            if script:
+                try:
+                    scripts.register(registry, scripts.find_script(SCRIPTS_DIR, script))
+                except scripts.ScriptError:
+                    pass
+            params = {k: str(v) for k, v in (n.get("scriptParams") or {}).items() if v is not None}
+            node = Node(
+                _unique_id(pipeline, n["id"]),
+                StepKind.ANALYSIS,
+                scripts.PREFIX + script,
+                params,
+                label=n.get("customLabel") or "",
+                ui=ui,
+            )
+        else:
+            step, implementation = LEGACY_NODE_TYPES[n["type"]]
+            node = Node(_unique_id(pipeline, node_id(step)), step_kind(step), implementation, ui=ui)
+        ids[n["id"]] = pipeline.add(node).id
+    incoming: dict[str, list[str]] = {n["id"]: [] for n in nodes}
+    for e in edges:
+        incoming[e["toNodeId"]].append(e["fromNodeId"])
+    for legacy_id in _topological(incoming):
+        target = pipeline.node(ids[legacy_id])
+        sources = [s for s in incoming[legacy_id] if s not in custom]
+        for s in incoming[legacy_id]:
+            if s in custom and legacy_id not in custom:
+                pipeline.connect(ids[s], PARAMS_SLOT, target.id, PARAMS_SLOT)
+        if registry.find(target.kind, target.implementation, EXPERIMENT_TYPE) is None:
+            continue
+        if not sources and legacy_id not in custom:
+            pipeline.auto_connect(target.id, registry, EXPERIMENT_TYPE, candidates=[IMPORT])
+        for s in sources:
+            source = ids[s]
+            candidates = [*pipeline.upstream(source, is_data_edge), source]
+            pipeline.auto_connect(target.id, registry, EXPERIMENT_TYPE, candidates=candidates)
+    groups = data.get("groups") or []
+    if groups:
+        pipeline.ui["groups"] = [
+            {**g, "nodeIds": [ids[i] for i in g.get("nodeIds", []) if i in ids]} for g in groups
+        ]
+    return pipeline
+
+
+def _topological(incoming: dict[str, list[str]]) -> list[str]:
+    pending = {k: set(v) for k, v in incoming.items()}
+    order: list[str] = []
+    while pending:
+        ready = [k for k, deps in pending.items() if not deps]
+        if not ready:
+            raise ValueError("Graph contains a cycle.")
+        for k in ready:
+            order.append(k)
+            del pending[k]
+        for deps in pending.values():
+            deps.difference_update(ready)
+    return order
+
+
+def _check_legacy_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> None:
+    """The flow graph's own rules for a graph it runs: one chain, and each
+    custom node reading from one processing node."""
+    custom = {n["id"] for n in nodes if n["type"] == CUSTOM}
+    chain_nodes = [n for n in nodes if n["id"] not in custom]
+    chain_edges = [e for e in edges if not {e["fromNodeId"], e["toNodeId"]} & custom]
+    position = {n["id"]: i for i, n in enumerate(_ordered_nodes(chain_nodes, chain_edges))}
+    for n in nodes:
+        if n["id"] not in custom:
+            continue
+        label = n.get("customLabel") or n.get("script") or "Custom"
+        reads = [e["fromNodeId"] for e in edges if e["toNodeId"] == n["id"]]
+        if len(reads) != 1 or reads[0] in custom:
+            raise ValueError(f"{label} must read from exactly one processing node.")
+        for e in edges:
+            if e["fromNodeId"] != n["id"]:
+                continue
+            if e["toNodeId"] in custom:
+                raise ValueError(f"{label} can only connect to processing nodes.")
+            if position[e["toNodeId"]] <= position[reads[0]]:
+                raise ValueError(f"{label} can only set params of a step after the one it reads.")
+
+
 def _ordered_nodes(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> list[dict]:
     """The graph's nodes in chain order; ValueError unless it is one chain."""
     if not nodes:
         raise ValueError("Graph is empty — add a Spot Finding node to run a pipeline.")
-    unimplemented = sorted({n["type"] for n in nodes if n["type"] not in NODE_TYPES})
+    unimplemented = sorted({n["type"] for n in nodes if n["type"] not in LEGACY_NODE_TYPES})
     if unimplemented:
         raise ValueError(
             f"Node type(s) {unimplemented} have no concrete DataProcessingStep "
@@ -129,100 +401,10 @@ def _ordered_nodes(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> 
 def graph_pipeline(
     nodes: list[dict[str, Any]], edges: list[dict[str, Any]], check_installed: bool = True
 ) -> Pipeline:
-    """
-    The pipeline a graph runs, import first. ValueError, meant for the user,
-    if the graph isn't a runnable chain or (check_installed) a program isn't
-    here.
-    """
-    custom_ids = {n["id"] for n in nodes if n["type"] == CUSTOM}
-    chain_nodes = [n for n in nodes if n["id"] not in custom_ids]
-    chain_edges = [
-        e for e in edges if e["fromNodeId"] not in custom_ids and e["toNodeId"] not in custom_ids
-    ]
-    ordered = _ordered_nodes(chain_nodes, chain_edges)
-    steps = [NODE_TYPES[n["type"]][0] for n in ordered]
-    implementations = {
-        NODE_TYPES[n["type"]][0]: NODE_TYPES[n["type"]][1]
-        for n in ordered
-        if NODE_TYPES[n["type"]][1] != DIALS
-    }
-    if steps != CHAIN_STEPS[: len(steps)]:
-        raise ValueError(
-            f"Unsupported pipeline shape {[n['type'] for n in ordered]!r} — only Spot "
-            "Finding, optionally followed in order by any prefix of Indexing -> "
-            "Refinement -> Integration -> Scaling -> Export, is runnable today."
-        )
-    for step, implementation in implementations.items():
-        backend = get_backend(implementation)
-        if check_installed and not backend.supports(step_kind(step), EXPERIMENT_TYPE):
-            raise ValueError(
-                f"{implementation.upper()} {_LABELS[step]} can't run here: is "
-                f"{implementation.upper()} installed and on the PATH?"
-            )
-    pipeline = build_pipeline(["import", *steps], implementations=implementations)
-    pipeline_ids = {n["id"]: node_id(NODE_TYPES[n["type"]][0]) for n in ordered}
-    for node in nodes:
-        if node["id"] in custom_ids:
-            _add_script_node(pipeline, node, edges, custom_ids, pipeline_ids)
-    try:
-        pipeline.check(default_registry(), EXPERIMENT_TYPE)
-    except PipelineError as e:
-        raise ValueError(f"Pipeline can't run: {e}") from e
-    return pipeline
-
-
-def _add_script_node(
-    pipeline: Pipeline,
-    node: dict[str, Any],
-    edges: list[dict[str, Any]],
-    custom_ids: set[str],
-    pipeline_ids: dict[str, str],
-) -> None:
-    label = node.get("customLabel") or "Custom"
-    if not node.get("script"):
-        raise ValueError(f"Choose a script for the {label} node, or remove it.")
-    try:
-        declaration = scripts.find_script(SCRIPTS_DIR, node["script"])
-        params = scripts.check_params(declaration, node.get("scriptParams"))
-    except scripts.ScriptError as e:
-        raise ValueError(f"{label}: {e}") from e
-    label = node.get("customLabel") or declaration.label
-    registry = default_registry()
-    scripts.register(registry, declaration)
-    if node["id"] in pipeline.order():
-        raise ValueError(f"{label}: node id {node['id']!r} is taken")
-    incoming = [e["fromNodeId"] for e in edges if e["toNodeId"] == node["id"]]
-    if len(incoming) != 1 or incoming[0] in custom_ids:
-        raise ValueError(f"{label} must read from exactly one processing node.")
-    source = pipeline_ids[incoming[0]]
-    pipeline.add(
-        Node(
-            node["id"],
-            StepKind.ANALYSIS,
-            declaration.implementation,
-            {k: str(v) for k, v in params.items() if v is not None},
-            label=label,
-        )
-    )
-    pipeline.auto_connect(
-        node["id"], registry, EXPERIMENT_TYPE, candidates=[*pipeline.upstream(source), source]
-    )
-    order = pipeline.order()
-    for edge in edges:
-        if edge["fromNodeId"] != node["id"]:
-            continue
-        if edge["toNodeId"] in custom_ids:
-            raise ValueError(f"{label} can only connect to processing nodes.")
-        target = pipeline.node(pipeline_ids[edge["toNodeId"]])
-        allowed = sorted(k.value for k in declaration.adjusts)
-        if target.kind not in declaration.adjusts:
-            raise ValueError(
-                f"{label} can't set params of {target.kind.value}"
-                + (f" (it may set: {', '.join(allowed)})." if allowed else "; it sets none.")
-            )
-        if order.index(target.id) <= order.index(source):
-            raise ValueError(f"{label} can only set params of a step after the one it reads.")
-        pipeline.connect(node["id"], PARAMS_SLOT, target.id, PARAMS_SLOT)
+    """The pipeline a flow graph in the older {nodes, edges} form runs (see
+    check_pipeline)."""
+    _check_legacy_graph(nodes, edges)
+    return check_pipeline(from_legacy_graph({"nodes": nodes, "edges": edges}), check_installed)
 
 
 def step_logs(pipeline: Pipeline) -> dict[str, str]:

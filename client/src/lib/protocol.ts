@@ -5,6 +5,7 @@
 //                  or one of the other ServerEvent types below.
 
 import { ParamDefinition } from "@/types";
+import type { Pipeline, StepSpec } from "@/lib/diffralib";
 
 export type ServerRequestType =
   | "session.connect" | "session.cancel"
@@ -35,7 +36,8 @@ export type ServerRequestType =
   | "mask.set_active" | "mask.update" | "mask.store" | "mask.clear"
   | "pipeline.run" | "pipeline.cancel" | "pipeline.list_runs" | "pipeline.attach"
   | "pipeline.detach" | "pipeline.forget" | "pipeline.list_hosts" | "pipeline.add_host"
-  | "pipeline.list_scripts" | "pipeline.browse" | "pipeline.export_summary";
+  | "pipeline.list_scripts" | "pipeline.browse" | "pipeline.export_summary"
+  | "pipeline.node_types" | "pipeline.load_graph" | "pipeline.save_graph";
 
 export function serverMessage(
   type: ServerRequestType,
@@ -66,7 +68,6 @@ export interface PipelineRun {
 }
 
 export interface PipelineStepResult {
-  step: string;  // engine step name ("spotfinder")
   node: string;  // pipeline node id ("find_spots")
   dataset: string;
   output_files: Record<string, string>;
@@ -79,7 +80,7 @@ export interface PipelineStepResult {
 export interface PipelineState {
   run: PipelineRun | null;  // the run followed
   datasets: { index: number; count: number; name: string | null };
-  activeStep: { step: string; node: string; dataset: string | null } | null;
+  activeStep: { node: string; dataset: string | null } | null;
   stepResults: PipelineStepResult[];
   log: string;
   summary: { rows: Record<string, unknown>[]; csvPath: string | null; host: string } | null;
@@ -90,6 +91,15 @@ export interface PipelineState {
   scripts?: Record<string, unknown>[];
   browsed?: { field: string; paths: string[] };
   exported?: string;
+  nodeTypes?: PipelineNodeType[];
+  graph?: Pipeline;  // a loaded graph file
+  graphPath?: string;
+}
+
+// pipeline.node_types: a node the engine can run
+export interface PipelineNodeType extends StepSpec {
+  nodeId: string;
+  available: boolean;
 }
 
 // Steps a backend can run (StepId in processing/steps.py)

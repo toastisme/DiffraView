@@ -155,7 +155,10 @@ def format_log(step: str, text: str) -> str:
 
 
 def _result_for_client(result: dict) -> dict:
-    return {k: v for k, v in result.items() if k != "log_text"}
+    """A status file's step result, named by node id."""
+    entry = {k: v for k, v in result.items() if k not in ("log_text", "step")}
+    entry["node"] = result.get("node") or node_id(result["step"])
+    return entry
 
 
 class RunWatcher:
@@ -260,7 +263,7 @@ class RunWatcher:
         step = next((s for s in order if s not in done_here), None)
         active_step = None
         if step is not None:
-            active_step = {"step": step, "node": _node(step), "dataset": active}
+            active_step = {"node": node_id(step), "dataset": active}
         params: dict[str, Any] = {
             "datasets": {"index": index, "count": count, "name": active},
             "activeStep": active_step,
@@ -286,7 +289,7 @@ class RunWatcher:
         blocks: list[str] = []
         for name in visible:
             parts = [
-                format_log(_node(s), texts[f"{name}/{s}"]) for s in order if f"{name}/{s}" in texts
+                format_log(node_id(s), texts[f"{name}/{s}"]) for s in order if f"{name}/{s}" in texts
             ]
             if parts and len(names) > 1:
                 blocks.append(f"<b>=== {name} ===</b>")
@@ -301,10 +304,3 @@ class RunWatcher:
 
     def _step_order(self) -> list[str]:
         return pipeline_steps(Pipeline.from_json(self.entry["pipeline"]))
-
-
-def _node(step: str) -> str:
-    try:
-        return node_id(step)
-    except KeyError:
-        return step

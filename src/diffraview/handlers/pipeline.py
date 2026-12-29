@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import subprocess
-
-from diffralib.pipeline import Pipeline
 
 from ..dialogs import select_paths, select_save_path
 from ..execution import runs
 from ..execution.hosts import LOCAL, LocalHost, get_host
-from ..pipeline.graph_chain import graph_pipeline, list_scripts
+from ..pipeline.graph_chain import (
+    check_pipeline,
+    graph_pipeline,
+    list_scripts,
+    node_types,
+    read_graph,
+)
 from ..pipeline.processing_inputs import ProcessingInputs
 from ..pipeline.remote import remote_config, ssh_executor
-from ..pipeline.run_record import pipeline_steps
 from ..pipeline.run_spec import RunSpec
 from ..router import Run, command
 
@@ -34,7 +38,7 @@ def spec_from_payload(msg: dict, run_id: str, local: bool, params_provider: str 
     """The RunSpec of a pipeline.run payload. ValueError, for the user, if it
     can't run."""
     if msg.get("pipeline"):
-        pipeline = Pipeline.from_json(msg["pipeline"])
+        pipeline = check_pipeline(read_graph(msg["pipeline"]), check_installed=local)
     else:
         pipeline = graph_pipeline(
             msg.get("nodes") or [], msg.get("edges") or [], check_installed=local
@@ -50,19 +54,18 @@ def spec_from_payload(msg: dict, run_id: str, local: bool, params_provider: str 
     )
     if problems:
         raise ValueError("\n".join(problems))
-    steps = pipeline_steps(pipeline)
-    models = {step: path for step, path in (msg.get("models") or {}).items() if step in steps}
+    models = {n: path for n, path in (msg.get("models") or {}).items() if pipeline.has_node(n)}
     if models and not params_provider:
         raise ValueError("Model predictions need a plugin that provides them.")
-    sweep_prep = {
-        name: bool(msg[key]) for key, name in SWEEP_PREP_FIELDS.items() if key in msg
-    }
+    sweep_prep = {name: bool(msg[key]) for key, name in SWEEP_PREP_FIELDS.items() if key in msg}
     return RunSpec(
         run_id=run_id,
         work_dir=work_dir,
         image_dirs=image_dirs,
         pipeline=pipeline.to_json(),
-        phil_overrides=dict(msg.get("philOverrides") or {}),
+        phil_overrides={
+            n: text for n, text in (msg.get("philOverrides") or {}).items() if pipeline.has_node(n)
+        },
         determine_symmetry=msg.get("determineSymmetry") is not False,
         resolution_cutoff=msg.get("resolutionCutoff") is not False,
         small_molecule=bool(msg.get("smallMolecule")),
@@ -241,6 +244,44 @@ class PipelineHandlers:
     async def list_pipeline_scripts(self, msg):
         await self._pipeline_state({"scripts": list_scripts()})
 
+    @command("pipeline.node_types")
+    async def list_pipeline_node_types(self, msg):
+        types = await asyncio.get_running_loop().run_in_executor(None, node_types)
+        await self._pipeline_state({"nodeTypes": types})
+
+    @command("pipeline.load_graph", run=Run.TASK, status=PIPELINE)
+    async def load_pipeline_graph(self, msg):
+        paths = select_paths(msg, "Open Pipeline", wildcard="Pipeline (*.json)|*.json")
+        if not paths:
+            return
+        try:
+            pipeline = await asyncio.get_running_loop().run_in_executor(
+                None, _read_graph_file, paths[0]
+            )
+        except (OSError, ValueError) as e:
+            await self._pipeline_error(f"Could not open {paths[0]}: {e}")
+            return
+        await self._pipeline_state({"graph": pipeline.to_json(), "graphPath": paths[0]})
+
+    @command("pipeline.save_graph", run=Run.TASK, status=PIPELINE)
+    async def save_pipeline_graph(self, msg):
+        try:
+            pipeline = read_graph(msg.get("pipeline") or {})
+        except ValueError as e:
+            await self._pipeline_error(str(e))
+            return
+        path = select_save_path(msg, "Save Pipeline", "pipeline.json", "Pipeline (*.json)|*.json")
+        if path is None:
+            return
+        try:
+            await asyncio.get_running_loop().run_in_executor(
+                None, _write_graph_file, path, pipeline
+            )
+        except OSError as e:
+            await self._pipeline_error(f"Could not save {path}: {e}")
+            return
+        await self._pipeline_state({"graphPath": path})
+
     @command("pipeline.browse", run=Run.TASK, status=PIPELINE)
     async def browse_for_pipeline(self, msg):
         paths = select_paths(
@@ -268,9 +309,23 @@ class PipelineHandlers:
         path = select_save_path(msg, "Export Pipeline Output", "pipeline_summary.csv")
         if path is None:
             return
-        with open(path, "w") as f:
-            f.write(text)
+        await asyncio.get_running_loop().run_in_executor(None, _write_text, path, text)
         await self._pipeline_state({"exported": path})
+
+
+def _write_text(path: str, text: str) -> None:
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def _read_graph_file(path: str):
+    with open(path) as f:
+        return read_graph(json.load(f))
+
+
+def _write_graph_file(path: str, pipeline) -> None:
+    with open(path, "w") as f:
+        json.dump(pipeline.to_json(), f, indent=2)
 
 
 def _check_host(host: remote_config.RemoteHost) -> None:

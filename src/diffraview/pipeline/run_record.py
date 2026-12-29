@@ -106,7 +106,8 @@ CHAIN_STEPS = (
 
 
 def node_id(step_name: str) -> str:
-    return _STEPS[step_name][0]
+    """The node id of a DiffraProc step; a script node's node id is its step name."""
+    return _STEPS[step_name][0] if step_name in _STEPS else step_name
 
 
 def step_name(node_id: str) -> str:

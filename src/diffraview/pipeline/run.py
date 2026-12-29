@@ -24,7 +24,7 @@ from ..execution.steps import executor_env
 from .graph_chain import step_logs
 from .pipeline_runner import plan_datasets, run_pipeline_datasets
 from .pipeline_summary import summarize_live_row, summarize_run, write_summary
-from .run_record import node_id, pipeline_steps
+from .run_record import node_id, pipeline_steps, step_name
 from .run_spec import RunSpec, run_dir, status_path
 from .step import StepResult
 
@@ -72,7 +72,7 @@ def write_status(status_file: str, status: dict) -> None:
 def step_result_json(step: str, result: StepResult, dataset: str) -> dict[str, Any]:
     entry = {
         "step": step,
-        "node": _node(step),
+        "node": node_id(step),
         "dataset": dataset,
         "output_files": result.output_files,
         "output_metrics": result.output_metrics,
@@ -86,13 +86,6 @@ def step_result_json(step: str, result: StepResult, dataset: str) -> dict[str, A
     return entry
 
 
-def _node(step: str) -> str:
-    try:
-        return node_id(step)
-    except KeyError:
-        return step  # a script node
-
-
 def load_params_provider(spec: RunSpec) -> Callable[[], dict[str, Any]] | None:
     """The plugin's params providers for spec.models, built on first call."""
     if not spec.models:
@@ -101,7 +94,12 @@ def load_params_provider(spec: RunSpec) -> Callable[[], dict[str, Any]] | None:
         raise ValueError("Model predictions need a plugin that provides them")
     module_name, _, attr = spec.params_provider.partition(":")
     factory = getattr(importlib.import_module(module_name), attr)
-    return lambda: factory(spec.models, spec.work_dir, spec.predict_samples)
+    return lambda: factory(by_step_name(spec.models), spec.work_dir, spec.predict_samples)
+
+
+def by_step_name(by_node: dict[str, Any]) -> dict[str, Any]:
+    """Node id keys as the engine's step names."""
+    return {step_name(node): value for node, value in by_node.items()}
 
 
 def execute(
@@ -171,7 +169,7 @@ def execute(
             on_dataset_start=on_dataset_start,
             on_dataset_done=on_dataset_done,
             pipeline=pipeline,
-            phil_overrides=spec.phil_overrides,
+            phil_overrides=by_step_name(spec.phil_overrides),
             params_providers=providers() if providers else {},
             determine_symmetry=spec.determine_symmetry,
             resolution_cutoff=spec.resolution_cutoff,

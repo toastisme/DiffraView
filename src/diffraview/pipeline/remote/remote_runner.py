@@ -25,6 +25,7 @@ from diffraview.pipeline.run import (  # noqa: F401 (DiffraProc imports these fr
     start_heartbeat,
     write_status,
 )
+from diffraview.pipeline.run_record import node_id
 from diffraview.pipeline.run_spec import RunSpec
 
 
@@ -39,7 +40,7 @@ def spec_from_args(args: argparse.Namespace) -> RunSpec:
     phil_overrides = {}
     if args.phil_overrides_file and os.path.exists(args.phil_overrides_file):
         with open(args.phil_overrides_file) as f:
-            phil_overrides = json.load(f)
+            phil_overrides = {node_id(step): text for step, text in json.load(f).items()}
     if args.pipeline_file:
         with open(args.pipeline_file) as f:
             pipeline = json.load(f)

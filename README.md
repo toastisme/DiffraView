@@ -240,6 +240,20 @@ extras (sweep preparation, beam centre checks, symmetry, resolution cutoff,
 export formats), the processing report and summary table, and writes
 `diffraview_state.json`, so DiffraView opens the folders it makes.
 
+- **Pipelines and graph files** are DiffraLib `Pipeline` JSON
+  (`pipeline/graph_chain.py`): the graph editor's positions and groups are
+  in each node's and the pipeline's `ui`. Processing nodes have DiffraView's
+  step ids (`find_spots`, `index`, `refine`, `integrate`, `scale`,
+  `export_scaled`), so a run's results, logs and record are named as the
+  step tabs are. The engine runs an import node, then spot finding and any
+  prefix of indexing, refinement, integration, scaling and export, each
+  reading the one before it, by DIALS or another program
+  (`pipeline.node_types` lists them, from DiffraLib's specs). Before a run,
+  `check_pipeline` checks this and rebuilds the edges between processing
+  nodes. Graphs saved by DiffraProc's flow graph (`{nodes, edges, groups}`)
+  are still read (`from_legacy_graph`). Inside the engine, steps keep
+  DiffraProc's names (`spotfinder`, ...; `run_record.py` maps them), as do
+  the run's status file and DiffraProc's training code.
 - **A run is its own process:** `python -m diffraview.pipeline.run --spec
   spec.json`. The spec (`pipeline/run_spec.py`) holds the pipeline, the
   image folders, the output folder and the options. The process writes
@@ -282,9 +296,10 @@ export formats), the processing report and summary table, and writes
   "Scripts") on an earlier step's files. They report metrics and plots, and
   can set later steps' params. Scripts are added by pull request.
 - **Model predictions:** a plugin's manifest can name a `paramsProviders`
-  function (`"module:function"`). With `models` (step name: model file) in
-  `pipeline.run`, the run process calls it with (models, output folder,
-  samples) to get the steps' params (DiffraProc, machine learning).
+  function (`"module:function"`). With `models` (node id: model file) in
+  `pipeline.run`, the run process calls it with (models by step name,
+  output folder, samples) to get the steps' params (DiffraProc, machine
+  learning).
 - `pipeline/remote/remote_runner.py` is the older command line, with one
   argument per option, used by DiffraProc's remote runs.
 
@@ -313,12 +328,15 @@ The client and server exchange JSON over a WebSocket
   (`send_binary`).
 - Pipeline runs use `pipeline.*` and the `pipeline` state target
   (`handlers/pipeline.py`, `PipelineState` in `protocol.ts`):
-  - `pipeline.run {nodes, edges | pipeline, imageDirs, workDir, host,
+  - `pipeline.run {pipeline | nodes, edges, imageDirs, workDir, host,
     philOverrides, processingInputs, determineSymmetry, resolutionCutoff,
     smallMolecule, detectBlanks, removeBlanks, estimateGain,
     searchBeamCentre, checkIndexingSymmetry, models, predictSamples}` starts
-    a run and follows it. `pipeline.cancel {runId}` stops it (default: the
-    followed run).
+    a run and follows it; `philOverrides` and `models` are keyed by node id.
+    `pipeline.cancel {runId}` stops it (default: the followed run).
+  - `pipeline.node_types` (`nodeTypes`: StepSpec JSON with `nodeId` and
+    `available`), `pipeline.load_graph {paths}` (`graph`, `graphPath`) and
+    `pipeline.save_graph {pipeline, paths}` (`graphPath`).
   - `pipeline.list_runs`, `pipeline.attach {runId}`, `pipeline.detach` and
     `pipeline.forget {runId}` list started runs, follow one, stop following,
     and remove one from the list.
@@ -327,9 +345,10 @@ The client and server exchange JSON over a WebSocket
     `pipeline.browse {field, directory, multiple}` and
     `pipeline.export_summary`.
   - The followed run's state is `{run, datasets, activeStep, stepResults,
-    log, summary, error}`; an update carries only what changed, and a
+    log, summary, error}` (steps named by `node`); an update carries only what changed, and a
     reconnecting client is sent all of it. Other updates are `runs`, `hosts`,
-    `hostAdded`, `scripts`, `browsed` and `exported`.
+    `hostAdded`, `scripts`, `nodeTypes`, `graph`, `graphPath`, `browsed` and
+    `exported`.
 - Each connection sends `session.connect {id}` (`gui` or the viewer's name).
   If another window connects with the same id, for example a second browser
   tab, the server sends to the new one and closes the old one with code 4001.
