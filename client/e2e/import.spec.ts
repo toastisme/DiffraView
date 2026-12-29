@@ -22,7 +22,8 @@ test("import SXD NaCl: Browse button shows filename and log is populated", async
 }) => {
   await page.goto(`/?port=${SERVER_PORT}`);
 
-  // Wait for the Import tab to render (Browse button starts enabled)
+  // Import is in the Details view (Browse button starts enabled)
+  await page.getByTestId("algorithm-view-details").click();
   await expect(page.getByRole("button", { name: "Browse" })).toBeVisible();
 
   // Before anything is loaded only the viewers every mode has are offered

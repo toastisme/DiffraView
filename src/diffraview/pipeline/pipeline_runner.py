@@ -32,6 +32,18 @@ from diffralib import scripts
 from diffralib.pipeline import Node, Pipeline, is_data_edge
 from diffralib.registry import default_registry
 
+from ..processing.manifest import (
+    CHAIN_STEPS,
+    EXPERIMENT_TYPE,
+    build_pipeline,
+    output_label,
+    pipeline_implementations,
+    pipeline_scripts,
+    pipeline_steps,
+    step_kind,
+    step_name,
+    write_record,
+)
 from .backend_step import BackendStep
 from .beam_centre import (
     _check_indexing_symmetry,
@@ -62,17 +74,6 @@ from .pipeline_walker import NodeInputs, NodeOutcome, walk
 from .processing_inputs import ProcessingInputs
 from .refiner_step import RefineDataset, RefinerStep
 from .resolution_step import _estimate_resolution, cutoff_decision
-from .run_record import (
-    EXPERIMENT_TYPE,
-    build_pipeline,
-    output_label,
-    pipeline_implementations,
-    pipeline_scripts,
-    pipeline_steps,
-    step_kind,
-    step_name,
-    write_record,
-)
 from .scaler_step import ScaleDataset, ScalerStep
 from .spotfinder_step import ExptDataset, SpotFinderStep
 from .step import StepResult, validate_chain
@@ -183,6 +184,31 @@ def run_import_find_index_chain(
             implementations,
         )
     used_params: dict[str, dict[str, str]] = {}
+    step_names = record_step_names(pipeline, determine_symmetry)
+    results: dict[str, StepResult] = {}
+
+    def record_step(name: str, step_result: StepResult) -> None:
+        # The record so far, so the folder can be opened while the run goes on
+        if name in dict(CHAIN_STEPS):
+            results[name] = step_result
+            so_far = ChainResult(
+                import_result=results.get("import"),
+                **{attr: results.get(n) for n, attr in CHAIN_STEPS if n != "import"},
+            )
+            write_record(
+                work_dir,
+                so_far,
+                step_names,
+                used_params,
+                dataset_name,
+                work_dir,
+                pipeline_implementations(pipeline),
+                pipeline,
+                origin,
+            )
+        if on_step_result:
+            on_step_result(name, step_result)
+
     result = _run_chain(
         image_paths,
         work_dir,
@@ -190,7 +216,7 @@ def run_import_find_index_chain(
         dataset_name=dataset_name,
         phil_overrides=phil_overrides,
         params_providers=params_providers,
-        on_step_result=on_step_result,
+        on_step_result=record_step,
         determine_symmetry=determine_symmetry,
         resolution_cutoff=resolution_cutoff,
         small_molecule=small_molecule,
@@ -201,7 +227,7 @@ def run_import_find_index_chain(
     write_record(
         work_dir,
         result,
-        record_step_names(pipeline, determine_symmetry),
+        step_names,
         used_params,
         dataset_name,
         work_dir,

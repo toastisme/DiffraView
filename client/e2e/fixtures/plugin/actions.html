@@ -3,7 +3,9 @@
   <body>
     <p id="nodes"></p>
     <p id="error"></p>
+    <p id="data"></p>
     <button id="run">Run</button>
+    <button id="save">Save</button>
     <script>
       // A plugin's actions page for e2e/plugin.spec.ts
       const post = (command, body = {}) =>
@@ -14,6 +16,8 @@
         if (msg.command === "pipeline.graph") {
           const ids = (msg.pipeline?.nodes ?? []).map((n) => n.id);
           document.getElementById("nodes").textContent = "nodes: " + ids.join(",");
+          const data = msg.pipeline?.ui?.plugins?.["Fake Plugin"];
+          document.getElementById("data").textContent = "data: " + (data?.note ?? "") + " loads: " + msg.pipelineLoads;
           if (ids.includes("find_spots")) {
             post("pipeline.annotate", {
               nodes: { find_spots: { optimised: true, model: "FakeModel", metricLinks: { find_spots: ["f1"] } } },
@@ -25,6 +29,7 @@
       });
       document.getElementById("run").onclick = () =>
         post("pipeline.run", { models: { find_spots: "/no/model.pt" }, predictSamples: 1 });
+      document.getElementById("save").onclick = () => post("pipeline.set_plugin_data", { data: { note: "set" } });
       post("pipeline.hello");
     </script>
   </body>

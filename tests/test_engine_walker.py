@@ -4,10 +4,9 @@ import unittest
 
 from diffralib.kinds import StepKind
 from diffralib.pipeline import Edge, Node, Pipeline
-
 from diffraview.pipeline.pipeline_walker import NodeOutcome, walk
-from diffraview.pipeline.run_record import build_pipeline, step_name
 from diffraview.pipeline.step import StepResult
+from diffraview.processing.manifest import build_pipeline, step_name
 
 
 class FakeRunner:

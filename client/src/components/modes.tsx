@@ -8,6 +8,7 @@ import { ToFLaueReflectionTableSheet } from "@/components/tof_laue/ToFLaueReflec
 import { RotationAlgorithmTabs } from "@/components/rotation/RotationAlgorithmTabs"
 import { RotationReflectionTableSheet } from "@/components/rotation/RotationReflectionTable"
 import { RotationUtilsDialogs, RotationUtilsMenuItems } from "@/components/rotation/RotationUtilsMenu"
+import { PipelineAlgorithmTabs } from "@/components/pipeline/PipelineAlgorithmTabs"
 
 interface ModeComponents {
   AlgorithmTabs: ComponentType;
@@ -47,9 +48,20 @@ function useModeComponents(): ModeComponents {
   return mode === null ? PRE_IMPORT : MODE_COMPONENTS[mode];
 }
 
+// Both views stay mounted (the step tabs keep the pipeline in sync)
 export function AlgorithmTabs() {
   const { AlgorithmTabs } = useModeComponents();
-  return <AlgorithmTabs/>;
+  const { algorithmView } = useRootContext();
+  return (
+    <>
+      <div className="flex-1 min-h-0 flex flex-col" style={{ display: algorithmView === "pipeline" ? "flex" : "none" }}>
+        <PipelineAlgorithmTabs/>
+      </div>
+      <div className="flex-1 min-h-0 flex flex-col" style={{ display: algorithmView === "details" ? "flex" : "none" }}>
+        <AlgorithmTabs/>
+      </div>
+    </>
+  );
 }
 
 export function ReflectionTableSheet() {

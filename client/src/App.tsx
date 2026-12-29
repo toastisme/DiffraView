@@ -12,6 +12,7 @@ import { AppMenubar } from "./components/AppMenubar"
 import AppProviders from "./contexts/AppProviders"
 import { usePluginContext } from "./contexts/PluginContext"
 import { useTheme } from "@/hooks/useTheme"
+import { AlgorithmViewToggle } from "./components/AlgorithmViewToggle"
 
 
 
@@ -70,12 +71,19 @@ function AppContent({ appLoading }: { appLoading: boolean }) {
                     <ExperimentSummary/>
                   </div>
                 )}
-                <img
-                    src={logo}
-                    alt="Logo"
-                    className="col-start-8 w-2/3 justify-self-end mt-5"
-                    style={logoStyle}
-                    />
+                <div className="col-start-8 flex justify-end items-start">
+                  <img
+                      src={logo}
+                      alt="Logo"
+                      className="w-2/3 mt-5"
+                      style={logoStyle}
+                      />
+                  {!pluginActive && (
+                    <div className="mt-5 mr-3 shrink-0">
+                      <AlgorithmViewToggle/>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
                 <MainPanels/>

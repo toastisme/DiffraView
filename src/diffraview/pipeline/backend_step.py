@@ -18,9 +18,9 @@ from diffralib.backend import StepInputs, run
 from diffralib.kinds import StepKind
 
 from ..execution.steps import run_argv
+from ..processing.manifest import EXPERIMENT_TYPE
 from .dataset_discovery import dataset_output_dir
 from .graph_chain import get_backend
-from .run_record import EXPERIMENT_TYPE
 from .step import DataProcessingStep, StepResult
 
 # step name -> (kind, {input slot: label}, {output slot: label})

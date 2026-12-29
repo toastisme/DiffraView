@@ -127,6 +127,8 @@ interface PipelineContextType {
   // Fill the step tabs from the pipeline again (a new dataset's tabs)
   requestApply: () => void
 
+  // Counts pipelines set (loaded, made, recorded), not edits
+  pipelineLoads: number
   annotations: Record<string, NodeAnnotation>
   setAnnotations: (annotations: Record<string, NodeAnnotation>) => void
   // pipeline.run's payload for the current setup
@@ -168,6 +170,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const applySent = useRef(0)
   const [paramsApplied, setParamsApplied] = useState(false)
   const [annotations, setAnnotations] = useState<Record<string, NodeAnnotation>>({})
+  const [pipelineLoads, setPipelineLoads] = useState(0)
 
   const setSweepPrep = (patch: Partial<SweepPrep>) => setSweepPrepState((prev) => ({ ...prev, ...patch }))
   const setProcessingInputs = (patch: Partial<ProcessingInputs>) =>
@@ -183,6 +186,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     setPipelineState(value && layout(value))
     setSelectedNodeId(null)
     setAnnotations({})
+    setPipelineLoads((n) => n + 1)
     requestApply()
   }
 
@@ -257,7 +261,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
         smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,
         applyRequest, applySent, paramsApplied, requestApply,
-        annotations, setAnnotations, runPayload,
+        pipelineLoads, annotations, setAnnotations, runPayload,
         updateParams,
       }}
     >

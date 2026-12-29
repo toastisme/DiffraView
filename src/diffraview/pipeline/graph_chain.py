@@ -13,13 +13,14 @@ import os
 from itertools import pairwise
 from typing import Any
 
-from diffralib import catalogue, scripts
-from diffralib import record as rec
 from diffralib.kinds import StepKind
 from diffralib.pipeline import PARAMS_SLOT, Node, Pipeline, PipelineError, is_data_edge
 from diffralib.registry import default_registry
 
-from .run_record import (
+from diffralib import catalogue, scripts
+from diffralib import record as rec
+
+from ..processing.manifest import (
     DIALS,
     EXPERIMENT_TYPE,
     add_script_nodes,

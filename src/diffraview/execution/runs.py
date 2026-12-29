@@ -20,8 +20,8 @@ from diffralib.pipeline import Pipeline
 
 from ..pipeline.remote.remote_config import diffraview_home
 from ..pipeline.run import HEARTBEAT_INTERVAL_SECONDS, heartbeat_path
-from ..pipeline.run_record import node_id, pipeline_steps
 from ..pipeline.run_spec import RunSpec, launch_log_path, run_dir, spec_path, status_path
+from ..processing.manifest import node_id, pipeline_steps
 
 # DIALS's own log in each dataset folder, per step (others are named by the run)
 STEP_LOG_FILENAMES = {
@@ -168,10 +168,19 @@ class RunWatcher:
     reconnects.
     """
 
-    def __init__(self, host, entry: dict, send: Callable[[dict], Awaitable[None]]):
+    def __init__(
+        self,
+        host,
+        entry: dict,
+        send: Callable[[dict], Awaitable[None]],
+        on_step: Callable[[str, str], Awaitable[None]] | None = None,
+    ):
         self.host = host
         self.entry = entry
         self.send = send
+        # Called as (dataset folder, node id) when a step of a dataset succeeds
+        self.on_step = on_step
+        self._steps_seen: set[str] = set()
         self.state: dict[str, Any] = {
             "run": run_summary(entry),
             "datasets": {"index": 0, "count": 1, "name": None},
@@ -295,6 +304,13 @@ class RunWatcher:
                 blocks.append(f"<b>=== {name} ===</b>")
             blocks.extend(parts)
         await self._update(log="<br><br>".join(blocks))
+
+        new = [(key, r) for key, r in steps.items() if key not in self._steps_seen]
+        self._steps_seen.update(key for key, _r in new)
+        done = [r for _key, r in new if r.get("ok") and r.get("dataset") in dirs]
+        if self.on_step is not None and done:
+            last = done[-1]
+            await self.on_step(dirs[last["dataset"]], last.get("node") or node_id(last["step"]))
 
     async def _show_final(self, status: dict) -> None:
         state = {"finished": FINISHED, "stopped": STOPPED}.get(status["status"], FAILED)

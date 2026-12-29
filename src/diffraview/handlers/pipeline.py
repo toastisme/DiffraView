@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
+import os
 import subprocess
 
 from diffralib import record as lib_record
@@ -25,6 +27,8 @@ from ..pipeline.processing_inputs import ProcessingInputs
 from ..pipeline.remote import remote_config, ssh_executor
 from ..pipeline.run_spec import RunSpec
 from ..router import Run, command
+
+logger = logging.getLogger(__name__)
 
 PIPELINE = "pipeline"
 
@@ -95,6 +99,8 @@ def _empty_state() -> dict:
 
 class PipelineHandlers:
     _pipeline_watcher: runs.RunWatcher | None = None
+    # The followed run's dataset opened by _show_run_step
+    _live_file_key: str | None = None
     _pipeline_watch_task: asyncio.Task | None = None
 
     async def _pipeline_state(self, params: dict) -> None:
@@ -108,9 +114,11 @@ class PipelineHandlers:
         if self._pipeline_watcher is not None:
             self.run_in_background(self._pipeline_state(dict(self._pipeline_watcher.state)))
 
-    def _follow(self, host, entry: dict) -> None:
+    def _follow(self, host, entry: dict, show_steps: bool = False) -> None:
         self._stop_following()
-        watcher = runs.RunWatcher(host, entry, self._pipeline_state)
+        self._live_file_key = None
+        on_step = self._show_run_step if show_steps else None
+        watcher = runs.RunWatcher(host, entry, self._pipeline_state, on_step)
         self._pipeline_watcher = watcher
         self._pipeline_watch_task = asyncio.create_task(self._watch(watcher))
 
@@ -122,6 +130,24 @@ class PipelineHandlers:
         except Exception as e:  # noqa: BLE001 - e.g. ssh failing mid-run
             await self._pipeline_error(f"Lost track of the run: {e}")
         await self._send_runs()
+
+    async def _show_run_step(self, folder: str, node: str) -> None:
+        """A running pipeline's dataset in the viewers, as each of its steps finishes."""
+        manager = self.file_manager
+        key = self._live_file_key
+        if key is not None and manager.get_current_file_key() != key:
+            return  # Another file was opened since
+        if not os.path.isfile(os.path.join(folder, lib_record.RECORD_FILENAME)):
+            return
+        try:
+            await self.clear_experiment()
+            self._live_file_key = manager.replace_active_processing_folder(
+                key, folder, "DIALS", file_key=key or os.path.basename(folder)
+            )
+            manager.add_additional_data_to_processing_reflections()
+            await self.load_active_state(restore_pipeline=False)
+        except Exception as e:  # noqa: BLE001 - the run goes on
+            logger.warning("Could not show %s of %s: %s", node, folder, e)
 
     def _stop_following(self) -> None:
         if self._pipeline_watch_task is not None:
@@ -157,7 +183,7 @@ class PipelineHandlers:
         except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as e:
             await self._pipeline_error(str(e))
             return
-        self._follow(host, entry)
+        self._follow(host, entry, show_steps=local)
         await self._send_runs()
 
     @command("pipeline.cancel", run=Run.INLINE)

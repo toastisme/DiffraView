@@ -87,7 +87,7 @@ async def run_local_pipeline(image_folder, work_dir):
         pipeline = await save_and_open_graph(c, work_dir.parent)
         by_id = {n["id"]: n for n in pipeline["nodes"]}
         by_id["find_spots"]["params"] = {"sigma_strong": "4.0"}
-        msgs, _ = await c.run_until_quiet(
+        msgs, viewer_msgs = await c.run_until_quiet(
             "pipeline.run",
             timeout=900,
             until=run_state("finished", "failed"),
@@ -107,6 +107,12 @@ async def run_local_pipeline(image_folder, work_dir):
         assert len(state["summary"]["rows"]) == 1
         assert state["summary"]["host"] == "local"
         assert Path(state["summary"]["csvPath"]).is_file()
+
+        # The dataset is shown as its steps finish, keeping the pipeline being edited
+        assert ("experiment_viewer", "experiment.update") in viewer_msgs
+        assert ("experiment_viewer", "reflections.update") in viewer_msgs
+        assert ("rlv", "reflections.update") in viewer_msgs
+        assert "recordPipeline" not in state
 
         listed = (await c.request("pipeline.list_runs", "pipeline"))["runs"]
         (run,) = [r for r in listed if r["runId"] == state["run"]["runId"]]

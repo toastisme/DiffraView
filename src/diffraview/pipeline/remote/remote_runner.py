@@ -25,8 +25,8 @@ from diffraview.pipeline.run import (  # noqa: F401 (DiffraProc imports these fr
     start_heartbeat,
     write_status,
 )
-from diffraview.pipeline.run_record import node_id
 from diffraview.pipeline.run_spec import RunSpec
+from diffraview.processing.manifest import node_id
 
 
 def spec_from_args(args: argparse.Namespace) -> RunSpec:

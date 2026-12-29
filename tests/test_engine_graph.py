@@ -5,10 +5,8 @@ import argparse
 import json
 import unittest
 
-from diffralib import record as rec
 from diffralib.kinds import StepKind
 from diffralib.pipeline import PARAMS_SLOT, Edge, Node, Pipeline
-
 from diffraview.pipeline.graph_chain import (
     check_pipeline,
     from_legacy_graph,
@@ -20,8 +18,10 @@ from diffraview.pipeline.graph_chain import (
 )
 from diffraview.pipeline.remote.remote_runner import spec_from_args
 from diffraview.pipeline.run import by_step_name, phil_overrides
-from diffraview.pipeline.run_record import build_pipeline
 from diffraview.pipeline.run_spec import RunSpec
+from diffraview.processing.manifest import build_pipeline
+
+from diffralib import record as rec
 
 LEGACY = {
     "nodes": [
@@ -102,6 +102,13 @@ class CheckPipelineTest(unittest.TestCase):
         self.assertEqual(result.node("index").params, {"indexing.method": "fft1d"})
         self.assertEqual(result.ui, {"groups": []})
         self.assertIn(Edge("find_spots", "reflections", "index", "reflections"), result.edges)
+
+    def test_plugin_data_kept(self):
+        graph = chain("spotfinder", "indexer")
+        graph.ui = {"groups": [], "plugins": {"DiffraProc": {"optimised": ["find_spots"]}}}
+        saved = read_graph(json.loads(json.dumps(graph.to_json())))
+        result = check_pipeline(saved, check_installed=False)
+        self.assertEqual(result.ui["plugins"], {"DiffraProc": {"optimised": ["find_spots"]}})
 
     def test_import_added(self):
         graph = chain("spotfinder")

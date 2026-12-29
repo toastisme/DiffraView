@@ -15,24 +15,26 @@ import { serverMessage, ServerRequestType } from "@/lib/protocol";
 //   open_processing_folder {folder}
 //   pipeline.hello: send the pipeline messages below now
 //   pipeline.annotate {nodes: {id: NodeAnnotation}}
+//   pipeline.set_plugin_data {data}: kept in pipeline.ui.plugins[<plugin name>]
 //   pipeline.select_node {node}
 //   pipeline.run {models, predictSamples}: run with Pipeline Setup's inputs
 //   pipeline.cancel
 // To the plugin: pipeline.graph, pipeline.status, pipeline.results.
 export function usePluginHostRequests() {
-  const { pluginOrigin, selectPlugin } = usePluginContext();
+  const { pluginOrigin, pluginName, selectPlugin } = usePluginContext();
   const { serverWS } = useRootContext();
   const { setBrowseImagesEnabled, softwareBackend } = useImportContext();
   const {
     pipeline, selectedNodeId, setSelectedNodeId, nodeTypes, running, imageDirs, workDir, host,
     processingInputs, run, activeStep, datasets, error, stepResults, summary, setAnnotations,
-    runPayload,
+    runPayload, pipelineLoads, editPipeline,
   } = usePipelineContext();
 
   const messages = {
     graph: {
       command: "pipeline.graph",
       pipeline,
+      pipelineLoads,
       selectedNode: selectedNodeId,
       nodeTypes,
       running,
@@ -65,7 +67,7 @@ export function usePluginHostRequests() {
   };
 
   useEffect(() => post(messages.graph), [
-    pluginOrigin, pipeline, selectedNodeId, nodeTypes, running, imageDirs, workDir, host, processingInputs,
+    pluginOrigin, pipeline, pipelineLoads, selectedNodeId, nodeTypes, running, imageDirs, workDir, host, processingInputs,
   ]);
   useEffect(() => post(messages.status), [pluginOrigin, run, activeStep, datasets, error]);
   useEffect(() => post(messages.results), [pluginOrigin, stepResults, summary]);
@@ -94,6 +96,15 @@ export function usePluginHostRequests() {
         case "pipeline.annotate":
           setAnnotations(annotationsFrom(data.nodes));
           return;
+        case "pipeline.set_plugin_data":
+          if (!pluginName) return;
+          editPipeline((p) => {
+            const plugins = { ...((p.ui?.plugins as Record<string, unknown>) ?? {}) };
+            if (data.data == null) delete plugins[pluginName];
+            else plugins[pluginName] = data.data;
+            return { ...p, ui: { ...p.ui, plugins } };
+          });
+          return;
         case "pipeline.select_node":
           setSelectedNodeId(typeof data.node === "string" ? data.node : null);
           return;
@@ -111,7 +122,7 @@ export function usePluginHostRequests() {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [pluginOrigin, selectPlugin, serverWS, setBrowseImagesEnabled, softwareBackend]);
+  }, [pluginOrigin, pluginName, selectPlugin, serverWS, setBrowseImagesEnabled, softwareBackend]);
 }
 
 function stringMap(value: unknown): Record<string, string> {

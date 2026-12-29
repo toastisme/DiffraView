@@ -23,6 +23,8 @@ import {
   serverMessage,
 } from '@/lib/protocol';
 
+export type AlgorithmView = "pipeline" | "details";
+
 interface RootContextType {
 	serverWS: React.MutableRefObject<WebSocket | null>;
 	currentFileKey: string;
@@ -56,6 +58,9 @@ interface RootContextType {
   setBackendArg: (step: StepName, key: string, value: string) => void
 	setActiveAlgorithmTab: React.Dispatch<React.SetStateAction<string>>;
   activeAlgorithmTab: string
+  // The algorithm panel shows the pipeline's tabs or each step's (AlgorithmViewToggle)
+  algorithmView: AlgorithmView
+  setAlgorithmView: (view: AlgorithmView) => void
   processingDir: string,
 	setProcessingDir: React.Dispatch<React.SetStateAction<string>>;
   setUserMessage: (msg: string) => void;
@@ -121,6 +126,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   const [activeStateTab, setActiveStateTab] = useState<ViewerName>("experiment_viewer");
   const [capabilities, setCapabilities] = useState<Capabilities>(DEFAULT_CAPABILITIES);
   const [activeAlgorithmTab, setActiveAlgorithmTab] = useState<string>("import");
+  const [algorithmView, setAlgorithmView] = useState<AlgorithmView>("pipeline");
   const [processingDir, setProcessingDir] = useState<string>("");
   const [stepBackends, setStepBackends] = useState<Partial<Record<StepName, string>>>({});
   const [backendArgs, setBackendArgs] = useState<Partial<Record<StepName, Record<string, string>>>>({});
@@ -522,6 +528,8 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   setBackendArg,
 	setActiveAlgorithmTab,
   activeAlgorithmTab,
+  algorithmView,
+  setAlgorithmView,
   processingDir,
   setProcessingDir,
   setUserMessage

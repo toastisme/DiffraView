@@ -1,5 +1,5 @@
 """
-The run record written into each processing folder (diffraview.pipeline.run_record):
+The run record written into each processing folder (diffraview.processing.manifest):
 DiffraView opens DiffraProc's folders from it. No DIALS needed.
 """
 
@@ -10,12 +10,12 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from diffralib import record as rec
 from diffralib.kinds import Stage, StepKind
-
 from diffraview.pipeline.pipeline_runner import chain_step_names
-from diffraview.pipeline.run_record import add_cohort_runs, write_record
 from diffraview.pipeline.step import StepResult
+from diffraview.processing.manifest import add_cohort_runs, write_record
+
+from diffralib import record as rec
 
 
 def _chain(**results):

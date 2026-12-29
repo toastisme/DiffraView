@@ -145,7 +145,9 @@ class FileHandlers:
             )
             raise
 
-    async def load_active_state(self):
+    async def load_active_state(self, restore_pipeline: bool = True):
+        """restore_pipeline False (a run being followed): the pipeline and the
+        tabs keep what is being edited, not the folder's recorded ones."""
 
         if self.file_manager.selected_file is None:
             return
@@ -155,7 +157,8 @@ class FileHandlers:
             "Setting up state from last successful step but step is None"
         )
         await self.notify(CAPABILITIES, **self.file_manager.get_capabilities())
-        await self.send_record_pipeline()
+        if restore_pipeline:
+            await self.send_record_pipeline()
 
         root_params = {}
         import_params = {}
@@ -194,7 +197,7 @@ class FileHandlers:
         find_spots_params.update(mode_params.get("find_spots", {}))
         integrate_params.update(mode_params.get("integrate", {}))
         # Then each tab as its step last ran (maybe in DiffraProc), e.g. its TOF range
-        tab_params = self.file_manager.get_restored_tab_params()
+        tab_params = self.file_manager.get_restored_tab_params() if restore_pipeline else {}
         find_spots_params.update(tab_params.get("find_spots", {}))
         index_params.update(tab_params.get("index", {}))
         refine_params.update(tab_params.get("refine", {}))

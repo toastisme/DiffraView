@@ -14,13 +14,13 @@ import unittest
 from types import SimpleNamespace
 
 import pytest
-from diffralib import record as rec
 from diffralib.xds.driver import xds_program
-
 from diffraview.pipeline.backend_step import BackendStep
 from diffraview.pipeline.graph_chain import chain_steps, log_filename
-from diffraview.pipeline.run_record import write_record
 from diffraview.pipeline.step import StepResult
+from diffraview.processing.manifest import write_record
+
+from diffralib import record as rec
 
 
 def _graph(*types):

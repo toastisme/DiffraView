@@ -114,7 +114,8 @@ export type StepName =
 // Viewer tabs a mode can provide (ExperimentMode.viewers)
 export type ViewerName =
   | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
-  | "pipeline_graph" | "pipeline_output"
+  // the graph, while a plugin's actions page fills the algorithm panel
+  | "pipeline_graph"
   // a plugin's viewer tab (manifest `viewerTabs`)
   | `plugin:${string}`;
 

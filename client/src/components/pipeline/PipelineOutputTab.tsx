@@ -160,7 +160,7 @@ export function PipelineOutputTrigger() {
 
 export function PipelineOutputPanel() {
   const { summary, running, exported } = usePipelineContext()
-  const { serverWS, setActiveAlgorithmTab } = useRootContext()
+  const { serverWS, setActiveAlgorithmTab, setAlgorithmView } = useRootContext()
   const { setBrowseImagesEnabled, softwareBackend } = useImportContext()
   const rows = summary?.rows ?? []
   const combinedGroups = summary?.combinedGroups ?? (summary?.combined ? [summary.combined] : [])
@@ -173,6 +173,7 @@ export function PipelineOutputPanel() {
   const openInDiffraView = (folder: string) => {
     setBrowseImagesEnabled(false)
     setActiveAlgorithmTab('import')
+    setAlgorithmView('details')
     serverWS.current?.send(
       serverMessage('file.open_processing_folder', { paths: [folder], backend: softwareBackend, args: {} })
     )

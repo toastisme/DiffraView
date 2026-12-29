@@ -21,10 +21,10 @@ from typing import Any
 
 from ..execution import slurm
 from ..execution.steps import executor_env
+from ..processing.manifest import node_id, pipeline_steps, step_name
 from .graph_chain import node_phil, step_logs
 from .pipeline_runner import plan_datasets, run_pipeline_datasets
 from .pipeline_summary import summarize_live_row, summarize_run, write_summary
-from .run_record import node_id, pipeline_steps, step_name
 from .run_spec import RunSpec, run_dir, status_path
 from .step import StepResult
 

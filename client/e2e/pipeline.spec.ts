@@ -42,8 +42,12 @@ async function sendToServer(page: Page, type: string, payload: Record<string, un
 
 const algorithmTab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 
+const view = (page: Page, name: "pipeline" | "details") => page.getByTestId(`algorithm-view-${name}`).click();
+
+// The Details view's step tabs
 async function tabNames(page: Page): Promise<string[]> {
-  const list = page.getByRole("tablist").filter({ has: algorithmTab(page, "Pipeline Setup") });
+  await view(page, "details");
+  const list = page.getByRole("tablist").filter({ has: algorithmTab(page, "Import") });
   const tabs = list.getByRole("tab");
   return (await tabs.allInnerTexts()).map((t) => t.trim());
 }
@@ -51,21 +55,27 @@ async function tabNames(page: Page): Promise<string[]> {
 test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline Output", async ({ page }) => {
   test.setTimeout(600_000);
   await page.goto(`/?port=${SERVER_PORT}`);
-  await expect(page.getByRole("button", { name: "Browse" })).toBeVisible();
+  await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
 
-  // Before import: Import and Pipeline Setup; the graph and output viewers
-  await expect(algorithmTab(page, "Import")).toBeVisible();
+  // The Pipeline view first: Pipeline Setup, the graph and the output
   await expect(algorithmTab(page, "Pipeline Setup")).toBeVisible();
   await expect(page.getByTestId("pipeline-graph-tab")).toBeVisible();
   await expect(page.getByTestId("pipeline-output-tab")).toBeVisible();
+  await expect(algorithmTab(page, "Import")).toHaveCount(0);
+  // Details before import: Import only
+  await view(page, "details");
+  await expect(algorithmTab(page, "Import")).toBeVisible();
+  await expect(algorithmTab(page, "Pipeline Setup")).toHaveCount(0);
   await expect(algorithmTab(page, "Find Spots")).toHaveCount(0);
 
+  await view(page, "pipeline");
   await algorithmTab(page, "Pipeline Setup").click();
   await page.getByTestId("new-pipeline").click();
   await page.getByTestId("pipeline-graph-tab").click();
   await expect(page.getByTestId("graph-node-find_spots")).toBeVisible();
 
   // Still no step tabs until data is imported
+  await view(page, "details");
   await expect(algorithmTab(page, "Find Spots")).toHaveCount(0);
 
   await page.waitForTimeout(2000);
@@ -75,6 +85,7 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await expect(algorithmTab(page, "Index")).toHaveCount(0);
 
   // Import shows the images; back to the graph. Drag from Find Spots' output to empty canvas, then pick Index
+  await view(page, "pipeline");
   await page.getByTestId("pipeline-graph-tab").click();
   const output = page.getByTestId("graph-node-output-find_spots");
   const box = (await output.boundingBox())!;
@@ -85,22 +96,25 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await page.getByTestId("node-picker").getByRole("button", { name: "Index (DIALS)" }).click();
   await expect(page.getByTestId("graph-node-index")).toBeVisible();
   await expect(page.getByTestId("graph-link-find_spots-index")).toHaveCount(1);
-  await expect(algorithmTab(page, "Index")).toBeVisible();
-  expect(await tabNames(page)).toEqual(["Import", "Pipeline Setup", "Find Spots", "Index"]);
+  expect(await tabNames(page)).toEqual(["Import", "Find Spots", "Index"]);
 
-  // Clicking a node opens its tab
+  // Clicking a node picks its tab
+  await view(page, "pipeline");
   await page.getByTestId("graph-node-index").locator("rect").nth(1).click();
+  await view(page, "details");
   await expect(algorithmTab(page, "Index")).toHaveAttribute("data-state", "active", { timeout: 10_000 });
 
   // Removing a node removes its tab
+  await view(page, "pipeline");
   await page.getByTestId("graph-node-delete-index").click({ timeout: 10_000 });
-  await expect(algorithmTab(page, "Index")).toHaveCount(0);
+  expect(await tabNames(page)).toEqual(["Import", "Find Spots"]);
+  await view(page, "pipeline");
   await output.hover();
   await page.mouse.down();
   await page.mouse.move(box.x - 100, box.y + 120, { steps: 5 });
   await page.mouse.up();
   await page.getByTestId("node-picker").getByRole("button", { name: "Index (DIALS)" }).click();
-  await expect(algorithmTab(page, "Index")).toBeVisible();
+  await expect(page.getByTestId("graph-node-index")).toBeVisible();
 
   // Run it
   await algorithmTab(page, "Pipeline Setup").click();
@@ -113,6 +127,10 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await expect(page.getByTestId("run-state")).toHaveCount(0);
   await page.getByTestId("run-pipeline").click();
   await expect(page.getByTestId("run-state")).toHaveText("Finished", { timeout: 300_000 });
+  // Its dataset was opened as it ran
+  expect(await tabNames(page)).toEqual(["Import", "Find Spots", "Index"]);
+  await expect(algorithmTab(page, "Index")).toBeEnabled({ timeout: 60_000 });
+  await view(page, "pipeline");
 
   // Open its dataset from Pipeline Output
   await page.getByTestId("pipeline-output-tab").click();
@@ -120,6 +138,7 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await expect(row).toBeVisible({ timeout: 60_000 });
   await row.click({ button: "right", position: { x: 20, y: 5 } });
   await page.getByTestId("open-dataset").click();
+  // Opening switches to the Details view
   await expect(algorithmTab(page, "Index")).toBeEnabled({ timeout: 120_000 });
-  expect(await tabNames(page)).toEqual(["Import", "Pipeline Setup", "Find Spots", "Index"]);
+  expect(await tabNames(page)).toEqual(["Import", "Find Spots", "Index"]);
 });

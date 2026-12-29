@@ -252,7 +252,7 @@ export formats), the processing report and summary table, and writes
   `check_pipeline` checks this and rebuilds the edges between processing
   nodes. Graphs saved by DiffraProc's flow graph (`{nodes, edges, groups}`)
   are still read (`from_legacy_graph`). Inside the engine, steps keep
-  DiffraProc's names (`spotfinder`, ...; `run_record.py` maps them), as do
+  DiffraProc's names (`spotfinder`, ...; `processing/manifest.py` maps them), as do
   the run's status file and DiffraProc's training code.
 - **A run is its own process:** `python -m diffraview.pipeline.run --spec
   spec.json`. The spec (`pipeline/run_spec.py`) holds the pipeline, the
@@ -324,17 +324,27 @@ export formats), the processing report and summary table, and writes
   argument per option, used by DiffraProc's remote runs.
 
 - **The GUI** (rotation data, mode feature `pipeline`; `components/pipeline/`,
-  `contexts/pipeline/PipelineContext.tsx`). The Pipeline viewer tab is the
-  graph (`GraphCanvas`): drag from a node's output to link it or to add a
-  node, right-click for menus (add node, group, remove a link). Pipeline
-  Setup (an algorithm tab) starts, loads and saves pipelines, picks the
-  host, folders and xia2 options, and runs and follows them. Pipeline
-  Output (a viewer tab, always shown) is the summary table and processing
-  report; right-click a row to open its dataset here.
-  - **Tabs follow the pipeline:** before import only Import and Pipeline
-    Setup are shown. Once data is imported and there is a pipeline, each of
-    its nodes adds its step tab, in pipeline order (a script node a Script
-    tab; `export_scaled` shares Scale's). Picking a node opens its tab.
+  `contexts/pipeline/PipelineContext.tsx`). The algorithm panel has two
+  views, picked beside the logo (`AlgorithmViewToggle`):
+  - **Pipeline** (`PipelineAlgorithmTabs`): Pipeline Setup starts, loads and
+    saves pipelines, picks the host, folders and xia2 options, and runs and
+    follows them. Pipeline is the graph (`GraphCanvas`): drag from a node's
+    output to link it or to add a node, right-click for menus (add node,
+    group, remove a link). Pipeline Output (shown in every mode) is the
+    summary table and processing report; right-click a row to open its
+    dataset here (switching to Details). Setup and the graph are shown
+    before import and in modes with pipelines.
+  - **Details**: Import and the step tabs. Once data is imported and there
+    is a pipeline, each of its nodes adds its step tab, in pipeline order (a
+    script node a Script tab; `export_scaled` shares Scale's). Picking a
+    node in the graph picks its tab.
+  - **A run shows its dataset as it goes:** after each step of a run on this
+    computer (import, find spots, ...), its folder is opened as the current
+    file, so the viewers show the images, then the spots, crystal and so on
+    (`RunWatcher.on_step` → `_show_run_step`; the run writes the dataset's
+    run record after every step). The pipeline being edited and the tabs'
+    params are kept, not replaced by the folder's (`load_active_state(
+    restore_pipeline=False)`). Opening another file stops this for the run.
   - **One set of params:** a step tab edits its node. A pipeline's node
     params fill the tabs first (`pipeline.apply_params`, sent again for each
     dataset); after that (`paramsApplied`) each tab value that differs from
@@ -453,9 +463,9 @@ pages, loaded from the Plugins menu or with `--plugin DIR`
 its pages in iframes. Manifest entries, all paths in the folder:
 
 - `name`; at least one of `viewerEntry`, `actionsEntry` and `viewerTabs`.
-- `actionsEntry`: replaces the algorithm tabs while the plugin is picked in
-  the Plugins menu. `viewerEntry` likewise replaces the viewer tabs; without
-  it DiffraView's viewers stay.
+- `actionsEntry`: replaces the algorithm panel while the plugin is picked in
+  the Plugins menu; the pipeline graph is then a viewer tab. `viewerEntry`
+  likewise replaces the viewer tabs; without it DiffraView's viewers stay.
 - `viewerTabs`: `[{"id", "label", "entry"}]`, tabs added after DiffraView's
   viewer tabs while the plugin is loaded (tab id `plugin:<id>`).
 - `logo`, `logoLight`, `server` and `paramsProviders`: see CLAUDE.md and
@@ -468,8 +478,9 @@ accepts messages only from the plugin's origin and posts only to its
 iframes.
 
 - To the plugin: `update_theme {theme}`; `pipeline.graph {pipeline,
-  selectedNode, nodeTypes, running, setup: {imageDirs, workDir, host,
-  processingInputs}}`, `pipeline.status {run, activeStep, datasets, error}`
+  pipelineLoads, selectedNode, nodeTypes, running, setup: {imageDirs,
+  workDir, host, processingInputs}}` (`pipelineLoads` counts the pipelines
+  loaded, made or reopened, not edits), `pipeline.status {run, activeStep, datasets, error}`
   and `pipeline.results {stepResults, summary}`, each sent when it changes.
 - From the plugin: `pipeline.hello` (send the three `pipeline.*` messages
   now; a page sends it once loaded), `pipeline.select_node {node}`,
@@ -477,6 +488,10 @@ iframes.
   [metric]}}}}` (drawn on the graph under each optimised node: its model,
   and dashed links to the nodes whose metrics it is scored on; replaced by
   each message, cleared when the pipeline is replaced),
+  `pipeline.set_plugin_data {data}` (kept in the pipeline as
+  `ui.plugins[<plugin name>]`, so saved and loaded with its file; `null`
+  removes it; a plugin restores its state from it when `pipelineLoads`
+  changes),
   `pipeline.run {models, predictSamples}` (runs the pipeline with Pipeline
   Setup's inputs and the plugin's model predictions), `pipeline.cancel` and
   `open_processing_folder {folder}` (switches back to DiffraView and opens

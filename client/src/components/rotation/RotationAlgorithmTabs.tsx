@@ -8,7 +8,6 @@ import { TabsTrigger } from "@/components/ui/tabs"
 import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
 import { ComponentType, useEffect } from "react"
 import { ImportTab } from "@/components/ImportTab"
-import { PipelineSetupTab, PipelineSetupTrigger } from "@/components/pipeline/PipelineSetupTab"
 import { ScriptTab } from "@/components/pipeline/ScriptTab"
 import { RotationPipelineSync } from "./RotationPipelineSync"
 import { nodeLabel, nodeTabValue } from "@/components/pipeline/nodeStyle"
@@ -46,7 +45,7 @@ type PipelineTab =
   | { kind: "step"; tab: (typeof STEP_TABS)[number] }
   | { kind: "script"; value: string; nodeId: string; label: string };
 
-const FIXED_TABS = ["import", "pipeline-setup"];
+const FIXED_TABS = ["import"];
 
 function triggerClassName(status: Status) {
   return status === Status.Loading ? "border border-foreground flex-1"
@@ -136,7 +135,6 @@ export function RotationAlgorithmTabs() {
           <TabLoadingIndicator loading={importStatus === Status.Loading} />
           <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
         </ProgressTabTrigger>
-        <PipelineSetupTrigger />
         {tabs.map((t) => t.kind === "script" ? (
           <TabsTrigger key={t.value} value={t.value} className="flex-1 min-w-fit">
             <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
@@ -151,9 +149,6 @@ export function RotationAlgorithmTabs() {
       <div className="pt-2 flex-1 min-h-0 grid grid-rows-1 grid-cols-1 min-w-0">
       <TabsContent className="mt-0 h-full" value="import" >
         <ImportTab/>
-      </TabsContent>
-      <TabsContent className="mt-0 h-full" value="pipeline-setup">
-        <PipelineSetupTab/>
       </TabsContent>
       {tabs.map((t) => (
         <TabsContent key={tabValue(t)} className="mt-0 h-full" value={tabValue(t)}>

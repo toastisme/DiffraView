@@ -130,6 +130,14 @@ class OpenFileManager:
         )
         self.selected_file = self.active_files[file_key]
 
+    def replace_active_processing_folder(
+        self, old_key: str | None, folder_path, software_backend, file_key=None
+    ) -> str:
+        """Opens folder_path in place of old_key's file; returns the new key."""
+        self.active_files.pop(old_key, None)
+        self.add_active_processing_folder(folder_path, software_backend, file_key)
+        return self.selected_file.file_key
+
     def remove_selected_file(self) -> None:
         for i in self.active_files:
             if self.active_files[i] == self.selected_file:

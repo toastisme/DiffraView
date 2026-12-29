@@ -14,13 +14,12 @@ import textwrap
 from pathlib import Path
 
 import pytest
-
 from diffraview.execution import runs, slurm
 from diffraview.execution.hosts import SSHHost
 from diffraview.execution.steps import ENV_VAR, run_argv
 from diffraview.pipeline.remote.remote_config import RemoteHost
-from diffraview.pipeline.run_record import build_pipeline
 from diffraview.pipeline.run_spec import RunSpec, run_dir, status_path
+from diffraview.processing.manifest import build_pipeline
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs bash")
 needs_dials = pytest.mark.skipif(not shutil.which("dials.import"), reason="needs DIALS")
