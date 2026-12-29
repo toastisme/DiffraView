@@ -57,6 +57,8 @@ const STEP_TAB_VALUES: Record<string, string> = {
   index: "index",
   refine: "refine",
   integrate: "integrate",
+  // Symmetry is run from the Integrate tab, export from the Scale tab
+  symmetry: "integrate",
   scale: "scale",
   export_scaled: "scale",
 }

@@ -334,10 +334,11 @@ export formats), the processing report and summary table, and writes
     summary table and processing report; right-click a row to open its
     dataset here (switching to Details). Setup and the graph are shown
     before import and in modes with pipelines.
-  - **Details**: Import and the step tabs. Once data is imported and there
-    is a pipeline, each of its nodes adds its step tab, in pipeline order (a
-    script node a Script tab; `export_scaled` shares Scale's). Picking a
-    node in the graph picks its tab.
+  - **Details**: Import and a tab for each pipeline node, in pipeline order,
+    as soon as a pipeline is loaded or a node added (before import too,
+    disabled until there is data). A script node has a Script tab;
+    `symmetry` shares Integrate's (where symmetry is run) and
+    `export_scaled` Scale's. Picking a node in the graph picks its tab.
   - **A run shows its dataset as it goes:** after each step of a run on this
     computer (import, find spots, ...), its folder is opened as the current
     file, so the viewers show the images, then the spots, crystal and so on

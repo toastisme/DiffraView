@@ -9,6 +9,7 @@ import { RotationAlgorithmTabs } from "@/components/rotation/RotationAlgorithmTa
 import { RotationReflectionTableSheet } from "@/components/rotation/RotationReflectionTable"
 import { RotationUtilsDialogs, RotationUtilsMenuItems } from "@/components/rotation/RotationUtilsMenu"
 import { PipelineAlgorithmTabs } from "@/components/pipeline/PipelineAlgorithmTabs"
+import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 
 interface ModeComponents {
   AlgorithmTabs: ComponentType;
@@ -44,8 +45,11 @@ const MODE_COMPONENTS: Record<ModeName, ModeComponents> = {
 
 function useModeComponents(): ModeComponents {
   const { capabilities } = useRootContext();
+  const { pipeline } = usePipelineContext();
   const mode = modeName(capabilities.experimentType);
-  return mode === null ? PRE_IMPORT : MODE_COMPONENTS[mode];
+  if (mode !== null) return MODE_COMPONENTS[mode];
+  // A pipeline's step tabs before import (pipelines are rotation's)
+  return pipeline ? { ...PRE_IMPORT, AlgorithmTabs: RotationAlgorithmTabs } : PRE_IMPORT;
 }
 
 // Both views stay mounted (the step tabs keep the pipeline in sync)

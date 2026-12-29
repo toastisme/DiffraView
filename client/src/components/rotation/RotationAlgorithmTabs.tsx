@@ -66,9 +66,10 @@ export function RotationAlgorithmTabs() {
     progress: importProgress,
   } = useImportContext();
   const { pipeline, scripts, selectedNodeId, setSelectedNodeId } = usePipelineContext();
-  // Tabs for the steps some backend can run (the Software menu picks which, per tab)
+  // Tabs for the steps some backend can run (the Software menu picks which,
+  // per tab); before import every node's, disabled until there is data
   const steps: string[] = Object.values(capabilities.backends).flat();
-  const shown = (step: string) => steps.includes(step);
+  const shown = (step: string) => capabilities.experimentType === null || steps.includes(step);
 
   // The pipeline's nodes' tabs, in its order (none without a pipeline)
   const nodes = new Map((pipeline?.nodes ?? []).map((n) => [n.id, n]));
@@ -114,7 +115,9 @@ export function RotationAlgorithmTabs() {
   useEffect(() => {
     const node = selectedNodeId ? nodes.get(selectedNodeId) : undefined;
     const value = node && nodeTabValue(node);
-    if (value && tabValues.has(value)) {
+    if (!node || !value || !tabValues.has(value)) return;
+    // A step tab only once there is data to run it on
+    if (capabilities.experimentType !== null || isScript(node) || value === "import") {
       setActiveTab(value);
     }
   }, [selectedNodeId]);

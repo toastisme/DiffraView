@@ -74,14 +74,14 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await page.getByTestId("pipeline-graph-tab").click();
   await expect(page.getByTestId("graph-node-find_spots")).toBeVisible();
 
-  // Still no step tabs until data is imported
-  await view(page, "details");
-  await expect(algorithmTab(page, "Find Spots")).toHaveCount(0);
+  // Each node has its tab at once, disabled until data is imported
+  expect(await tabNames(page)).toEqual(["Import", "Find Spots"]);
+  await expect(algorithmTab(page, "Find Spots")).toBeDisabled();
 
   await page.waitForTimeout(2000);
   const images = fs.readdirSync(imageDir).sort().map((n) => path.join(imageDir, n));
   await sendToServer(page, "workflow.run", { step: "import", filenames: images, backend: "DIALS" });
-  await expect(algorithmTab(page, "Find Spots")).toBeVisible({ timeout: 120_000 });
+  await expect(algorithmTab(page, "Find Spots")).toBeEnabled({ timeout: 120_000 });
   await expect(algorithmTab(page, "Index")).toHaveCount(0);
 
   // Import shows the images; back to the graph. Drag from Find Spots' output to empty canvas, then pick Index
