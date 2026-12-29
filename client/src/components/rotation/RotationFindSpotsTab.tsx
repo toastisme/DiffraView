@@ -28,7 +28,8 @@ import { useRotationScaleContext } from "@/contexts/rotation/RotationScaleContex
 import { useRootContext } from "@/contexts/RootContext"
 import { useExperimentViewerContext } from "@/contexts/ExperimentViewerContext"
 import { Status } from "@/types"
-import { advancedOptionsPhil, withAdvancedOptions } from "@/utils"
+import { advancedOptionsPhil } from "@/utils"
+import { findSpotsArgs } from "./rotationStepArgs"
 import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
 import { BackendParams, useStepBackend } from "@/components/BackendParams"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
@@ -95,24 +96,7 @@ export function RotationFindSpotsTab() {
       return;
     }
 
-    const args: Record<string, string> = { "threshold.algorithm": algorithm };
-    if (algorithm === "radial_profile") {
-      args["radial_profile.n_iqr"] = iQR || "6";
-      args["radial_profile.n_bins"] = nBins || "100";
-      if (blur !== "none") {
-        args["radial_profile.blur"] = blur;
-      }
-    } else {
-      args["gain"] = gain || "1.0";
-      args["sigma_strong"] = sigmaStrong || "3.0";
-      args["sigma_background"] = sigmaBackground || "6.0";
-      args["global_threshold"] = globalThreshold || "0.0";
-      args["kernel_size"] = kernelSize || "3,3";
-      args["min_local"] = minLocal || "2";
-    }
-
-
-    serverWS.current?.send(serverMessage("workflow.run", stepPayload("find_spots", { "args": withAdvancedOptions(args, advancedOptions), "use_mask": maskStored && useMask })));
+    serverWS.current?.send(serverMessage("workflow.run", stepPayload("find_spots", { "args": findSpotsArgs(findSpotsState), "use_mask": maskStored && useMask })));
   };
 
   const cancelFindSpots = (event: MouseEvent<HTMLButtonElement>) => {

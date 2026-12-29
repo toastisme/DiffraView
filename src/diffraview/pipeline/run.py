@@ -21,7 +21,7 @@ from typing import Any
 
 from ..execution import slurm
 from ..execution.steps import executor_env
-from .graph_chain import step_logs
+from .graph_chain import node_phil, step_logs
 from .pipeline_runner import plan_datasets, run_pipeline_datasets
 from .pipeline_summary import summarize_live_row, summarize_run, write_summary
 from .run_record import node_id, pipeline_steps, step_name
@@ -102,6 +102,16 @@ def by_step_name(by_node: dict[str, Any]) -> dict[str, Any]:
     return {step_name(node): value for node, value in by_node.items()}
 
 
+def phil_overrides(spec: RunSpec, pipeline) -> dict[str, str]:
+    """Each node's .phil: its params, then the spec's text for it (which wins)."""
+    result = dict(spec.phil_overrides)
+    for node in pipeline.nodes:
+        if node.params and not node.implementation.startswith("script:"):
+            text = node_phil(node)
+            result[node.id] = "\n".join(t for t in (text, result.get(node.id)) if t)
+    return result
+
+
 def execute(
     spec: RunSpec,
     status_file: str,
@@ -169,13 +179,14 @@ def execute(
             on_dataset_start=on_dataset_start,
             on_dataset_done=on_dataset_done,
             pipeline=pipeline,
-            phil_overrides=by_step_name(spec.phil_overrides),
+            phil_overrides=by_step_name(phil_overrides(spec, pipeline)),
             params_providers=providers() if providers else {},
             determine_symmetry=spec.determine_symmetry,
             resolution_cutoff=spec.resolution_cutoff,
             small_molecule=spec.small_molecule,
             sweep_prep=spec.sweep_prep_options(),
             inputs=inputs,
+            origin=spec.origin,
         )
         status["status"] = "finished" if result.ok else "failed"
         status["summary"] = summarize_run(spec.work_dir, per_image_result=result)

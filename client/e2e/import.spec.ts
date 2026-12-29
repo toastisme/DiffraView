@@ -7,6 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "data");
 const NXS_PATH = path.join(DATA_DIR, "sxd_nacl_run.nxs");
 const NXS_URL = "https://zenodo.org/records/4415768/files/sxd_nacl_run.nxs";
+const SERVER_PORT = process.env.DIFFRAVIEW_E2E_SERVER_PORT ?? "50010";
 
 test.beforeAll(async () => {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -19,7 +20,7 @@ test.beforeAll(async () => {
 test("import SXD NaCl: Browse button shows filename and log is populated", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto(`/?port=${SERVER_PORT}`);
 
   // Wait for the Import tab to render (Browse button starts enabled)
   await expect(page.getByRole("button", { name: "Browse" })).toBeVisible();
@@ -47,9 +48,9 @@ test("import SXD NaCl: Browse button shows filename and log is populated", async
   // the connection is open and the message has been sent. The server responds
   // to the registered gui connection, so React state updates and the UI
   // re-renders normally.
-  await page.evaluate((nxsPath: string) => {
+  await page.evaluate(({ nxsPath, port }) => {
     return new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket("ws://127.0.0.1:50010/");
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
       ws.onopen = () => {
         ws.send(
           JSON.stringify({
@@ -62,7 +63,7 @@ test("import SXD NaCl: Browse button shows filename and log is populated", async
       };
       ws.onerror = (e) => reject(new Error(`WebSocket error: ${e}`));
     });
-  }, NXS_PATH);
+  }, { nxsPath: NXS_PATH, port: SERVER_PORT });
 
   // After a successful import, currentFileKey is set to the filename and
   // replaces the "Browse" label on the button.

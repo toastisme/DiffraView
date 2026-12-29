@@ -2,6 +2,7 @@ import React, { ReactNode, createContext, useState, useContext } from 'react';
 import { BravaisLattice, Status, DefaultAlgorithmContextType, AdvancedOption, ParamDefinition } from '@/types'
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import { faCheck, faTimes } from '@fortawesome/free-solid-svg-icons';
+import { usePipelineContext } from '@/contexts/pipeline/PipelineContext';
 
 export interface RotationIndexContextType extends DefaultAlgorithmContextType {
   detectSymmetryEnabled: boolean;
@@ -64,8 +65,17 @@ export const RotationIndexProvider = ({ children }: { children: ReactNode }) => 
   const [detectSymmetryOpen, setDetectSymmetryOpen] = useState<boolean>(false);
   const [detectSymmetryEnabled, setDetectSymmetryEnabled] = useState<boolean>(false);
   const [crystalIDs, setCrystalIDs] = useState<number[]>([]);
-  const [initialUnitCell, setInitialUnitCell] = useState<string>("None");
-  const [initialSpacegroup, setInitialSpacegroup] = useState<string>("None");
+  // Pipeline Setup's (processingInputs, "" there for "None"); kept on reset
+  const { processingInputs, setProcessingInputs } = usePipelineContext();
+  const initialUnitCell = processingInputs.unitCell || "None";
+  const initialSpacegroup = processingInputs.spaceGroup || "None";
+  const sharedSetter = (key: "unitCell" | "spaceGroup", current: string) =>
+	(value: React.SetStateAction<string>) => {
+	  const next = typeof value === "function" ? value(current) : value;
+	  setProcessingInputs({ [key]: next === "None" ? "" : next });
+	};
+  const setInitialUnitCell = sharedSetter("unitCell", initialUnitCell);
+  const setInitialSpacegroup = sharedSetter("spaceGroup", initialSpacegroup);
   const [hKLTolerance, setHKLTolerance] = useState<string>("0.3");
   const [indexingMethod, setIndexingMethod] = useState<string>("fft3d");
   const [outlierAlgorithm, setOutlierAlgorithm] = useState<string>("auto");
@@ -106,8 +116,6 @@ export const RotationIndexProvider = ({ children }: { children: ReactNode }) => 
 	setDetectSymmetryOpen(false);
 	setDetectSymmetryEnabled(false);
 	setCrystalIDs([]);
-	setInitialUnitCell("None");
-	setInitialSpacegroup("None");
 	setHKLTolerance("0.3");
 	setIndexingMethod("fft3d");
 	setOutlierAlgorithm("auto");

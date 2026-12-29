@@ -5,6 +5,7 @@ import argparse
 import json
 import unittest
 
+from diffralib import record as rec
 from diffralib.kinds import StepKind
 from diffralib.pipeline import PARAMS_SLOT, Edge, Node, Pipeline
 
@@ -12,12 +13,15 @@ from diffraview.pipeline.graph_chain import (
     check_pipeline,
     from_legacy_graph,
     graph_pipeline,
+    node_phil,
     node_types,
+    pipeline_from_record,
     read_graph,
 )
 from diffraview.pipeline.remote.remote_runner import spec_from_args
-from diffraview.pipeline.run import by_step_name
+from diffraview.pipeline.run import by_step_name, phil_overrides
 from diffraview.pipeline.run_record import build_pipeline
+from diffraview.pipeline.run_spec import RunSpec
 
 LEGACY = {
     "nodes": [
@@ -183,3 +187,64 @@ class NodeIdKeysTest(unittest.TestCase):
             )
             spec = spec_from_args(args)
         self.assertEqual(spec.phil_overrides, {"find_spots": "x=1", "rd": "y=2"})
+
+
+def ran(node, kind, implementation="dials", **params):
+    return rec.Run(node=node, kind=StepKind(kind), implementation=implementation, params=params)
+
+
+class NodeParamsTest(unittest.TestCase):
+    def test_dials_params_as_phil(self):
+        node = Node(
+            id="find_spots",
+            kind=StepKind.FIND_SPOTS,
+            implementation="dials",
+            params={"gain": "1.5", "spotfinder.filter.ice_rings.width": "0.01\n0.02"},
+        )
+        self.assertEqual(
+            node_phil(node).splitlines(),
+            [
+                "spotfinder.threshold.dispersion.gain=1.5",
+                "spotfinder.filter.ice_rings.width=0.01",
+                "spotfinder.filter.ice_rings.width=0.02",
+            ],
+        )
+
+    def test_backend_params_as_keywords(self):
+        node = Node(id="index", kind=StepKind.INDEX, implementation="xds",
+                    params={"SPACE_GROUP_NUMBER": "19"})
+        self.assertEqual(node_phil(node), "SPACE_GROUP_NUMBER=19")
+
+    def test_spec_text_wins(self):
+        pipeline = chain("spotfinder", "indexer")
+        pipeline.node("find_spots").params = {"gain": "1.5"}
+        spec = RunSpec(run_id="r", work_dir="w", image_dirs=["i"], pipeline=pipeline.to_json(),
+                       phil_overrides={"find_spots": "spotfinder.threshold.dispersion.gain=2"})
+        self.assertEqual(
+            phil_overrides(spec, pipeline)["find_spots"],
+            "spotfinder.threshold.dispersion.gain=1.5\nspotfinder.threshold.dispersion.gain=2",
+        )
+        self.assertNotIn("index", phil_overrides(spec, pipeline))
+
+
+class RecordPipelineTest(unittest.TestCase):
+    def test_none_without_steps(self):
+        self.assertIsNone(pipeline_from_record(None))
+        self.assertIsNone(pipeline_from_record(rec.Record(runs={"import": ran("import", "import")})))
+
+    def test_steps_up_to_the_last_run(self):
+        record = rec.Record(runs={
+            "import": ran("import", "import"),
+            "find_spots": ran("find_spots", "find_spots", gain="1.5"),
+            "index": ran("index", "index", "xds", SPACE_GROUP_NUMBER="19"),
+            "integrate": ran("integrate", "integrate", **{"integration.profile.fitting": ["True"]}),
+        })
+        pipeline = pipeline_from_record(record)
+        self.assertEqual(
+            [n.id for n in pipeline.nodes], ["import", "find_spots", "index", "refine", "integrate"]
+        )
+        self.assertEqual(pipeline.node("find_spots").params, {"gain": "1.5"})
+        self.assertEqual(pipeline.node("index").implementation, "xds")
+        self.assertEqual(pipeline.node("refine").params, {})
+        self.assertEqual(pipeline.node("integrate").params, {"integration.profile.fitting": "True"})
+        check_pipeline(pipeline, check_installed=False)

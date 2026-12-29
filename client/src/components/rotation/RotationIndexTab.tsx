@@ -40,14 +40,14 @@ import { useRotationIntegrateContext } from "@/contexts/rotation/RotationIntegra
 import { useRotationScaleContext } from "@/contexts/rotation/RotationScaleContext"
 import { useRootContext } from "@/contexts/RootContext"
 import { Status } from "@/types"
-import { advancedOptionsPhil, withAdvancedOptions, isNumber } from "@/utils"
+import { advancedOptionsPhil, isNumber } from "@/utils"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
 import { BackendParams, useStepBackend } from "@/components/BackendParams"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
 import { ALGORITHM_SUCCESSORS } from "@/constants/algorithmSuccessors"
 
-const DEFAULT_UNIT_CELL = "None";
+import { DEFAULT_UNIT_CELL, indexArgs } from "./rotationStepArgs"
 const DEFAULT_HKL_TOLERANCE = "0.3";
 
 const REFINE_BRAVAIS_SETTINGS_ARGS = {
@@ -126,16 +126,9 @@ export function RotationIndexTab() {
       return;
     }
 
-    const args: Record<string, string> = {
-      "unit_cell": initialUnitCell || DEFAULT_UNIT_CELL,
-      "space_group": initialSpacegroup || "None",
-      "indexing.index_assignment.simple.hkl_tolerance": hKLTolerance,
-      "indexing.method": indexingMethod,
-      "refinement.reflections.outlier.algorithm": outlierAlgorithm,
-      "joint_indexing": jointIndexing ? "True" : "False",
-    };
-
-    serverWS.current?.send(serverMessage("workflow.run", stepPayload("index", { "args": withAdvancedOptions(args, advancedOptions) })));
+    serverWS.current?.send(serverMessage("workflow.run", stepPayload("index", { "args": indexArgs({
+      initialUnitCell, initialSpacegroup, hKLTolerance, indexingMethod, outlierAlgorithm, jointIndexing, advancedOptions,
+    }) })));
   };
 
   const cancelIndex = (event: MouseEvent<HTMLButtonElement>) => {

@@ -241,6 +241,16 @@ class ExperimentModel:
             results_table.append(result)
         return results_table
 
+    def _symmetry_json(self) -> str | None:
+        """dials.symmetry's json: DiffraView's name, or beside a pipeline's
+        <prefix>symmetrized.expt."""
+        names = ["dials.symmetry.json"]
+        expt = self.step_output(StepId.SYMMETRY, "expt")
+        if expt and expt.endswith("symmetrized.expt"):
+            names.insert(0, Path(expt).name.removesuffix("symmetrized.expt") + "symmetry.json")
+        paths = [join(self.processing_dir, name) for name in names]
+        return next((p for p in paths if isfile(p)), None)
+
     def _symmetry_candidates(self) -> list[dict]:
         """
         dials.symmetry's subgroups, best first, each with the change of basis
@@ -248,7 +258,10 @@ class ExperimentModel:
         """
         from cctbx import sgtbx, uctbx
 
-        with open(join(self.processing_dir, "dials.symmetry.json")) as f:
+        path = self._symmetry_json()
+        if path is None:
+            return []
+        with open(path) as f:
             result = json.load(f)
         cb_ops_inp_min = set(result["cb_op_inp_min"])
         min_cell = uctbx.unit_cell(result["min_cell_symmetry"]["unit_cell"])

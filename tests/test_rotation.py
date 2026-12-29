@@ -53,6 +53,7 @@ async def run_rotation_pipeline(images, work_dir):
         assert caps["features"] == [
             "beam_position_search",
             "param_search",
+            "pipeline",
             "reciprocal_space_mesh",
             "two_theta_refine",
         ]

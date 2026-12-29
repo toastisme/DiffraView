@@ -37,7 +37,8 @@ export type ServerRequestType =
   | "pipeline.run" | "pipeline.cancel" | "pipeline.list_runs" | "pipeline.attach"
   | "pipeline.detach" | "pipeline.forget" | "pipeline.list_hosts" | "pipeline.add_host"
   | "pipeline.list_scripts" | "pipeline.browse" | "pipeline.export_summary"
-  | "pipeline.node_types" | "pipeline.load_graph" | "pipeline.save_graph";
+  | "pipeline.node_types" | "pipeline.load_graph" | "pipeline.save_graph"
+  | "pipeline.apply_params";
 
 export function serverMessage(
   type: ServerRequestType,
@@ -94,6 +95,8 @@ export interface PipelineState {
   nodeTypes?: PipelineNodeType[];
   graph?: Pipeline;  // a loaded graph file
   graphPath?: string;
+  recordPipeline?: Pipeline;  // the opened folder's pipeline
+  paramsApplied?: number;  // pipeline.apply_params's seq, done
 }
 
 // pipeline.node_types: a node the engine can run
@@ -110,7 +113,8 @@ export type StepName =
 
 // Viewer tabs a mode can provide (ExperimentMode.viewers)
 export type ViewerName =
-  | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler";
+  | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
+  | "pipeline_graph" | "pipeline_output";
 
 // The app and pipeline that made an opened folder, if not DiffraView
 // (manifest.load_processed_by)

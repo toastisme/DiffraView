@@ -33,37 +33,12 @@ import { useRootContext } from "@/contexts/RootContext"
 import { useRotationIntegrateContext } from "@/contexts/rotation/RotationIntegrateContext"
 import { RotationScaleParams, SCALE_DEFAULTS, useRotationScaleContext } from "@/contexts/rotation/RotationScaleContext"
 import { Status } from "@/types"
-import { advancedOptionsPhil, advancedOptionsToPhil, withAdvancedOptions } from "@/utils"
+import { advancedOptionsPhil, advancedOptionsToPhil } from "@/utils"
+import { SCALE_PHIL_NAMES, scaleArgs, scalePhilValue, scaleSentParams } from "./rotationStepArgs"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 
 type TextParam = { [K in keyof RotationScaleParams]: RotationScaleParams[K] extends string ? K : never }[keyof RotationScaleParams];
 type BoolParam = { [K in keyof RotationScaleParams]: RotationScaleParams[K] extends boolean ? K : never }[keyof RotationScaleParams];
-
-// dials.scale Phil name of each param
-const PHIL_NAMES: Record<keyof RotationScaleParams, string> = {
-  model: "model",
-  anomalous: "anomalous",
-  overwriteExistingModels: "overwrite_existing_models",
-  reflectionSelectionMethod: "reflection_selection.method",
-  isigmaCutoff: "reflection_selection.random.multi_dataset.Isigma_cutoff",
-  bestUnitCell: "reflection_selection.best_unit_cell",
-  stillsMinIsigma: "weighting.error_model.basic.stills.min_Isigma",
-  stillsMinMultiplicity: "weighting.error_model.basic.stills.min_multiplicity",
-  resetErrorModel: "weighting.error_model.reset_error_model",
-  errorModelGroup: "weighting.error_model.error_model_group",
-  checkConsistentIndexing: "scaling_options.check_consistent_indexing",
-  filteringMethod: "filtering.method",
-  maxCycles: "filtering.deltacchalf.max_cycles",
-  maxPercentRemoved: "filtering.deltacchalf.max_percent_removed",
-  minCompleteness: "filtering.deltacchalf.min_completeness",
-  deltaCCHalfMode: "filtering.deltacchalf.mode",
-  groupSize: "filtering.deltacchalf.group_size",
-  stdCutoff: "filtering.deltacchalf.stdcutoff",
-};
-
-const FILTERING_PARAMS: (keyof RotationScaleParams)[] = [
-  "maxCycles", "maxPercentRemoved", "minCompleteness", "deltaCCHalfMode", "groupSize", "stdCutoff",
-];
 
 // Which values each text field accepts (lists may use commas or spaces)
 const NUMBER = /^-?\d*\.?\d+$/;
@@ -113,13 +88,7 @@ export function RotationScaleTab() {
   const cardContentRef = useRef<HTMLDivElement | null>(null);
   const symmetryApplied = "apply_symmetry" in exportSpaceGroups;
   const deltaCCHalf = params.filteringMethod === "deltacchalf";
-
-  // Params sent: those changed from DIALS' defaults, filtering only if used
-  const sentParams = (Object.keys(PHIL_NAMES) as (keyof RotationScaleParams)[]).filter((key) =>
-    params[key] !== SCALE_DEFAULTS[key]
-    && params[key] !== ""
-    && (deltaCCHalf || !FILTERING_PARAMS.includes(key))
-    && (key !== "groupSize" || params.deltaCCHalfMode === "image_group"));
+  const sentParams = scaleSentParams(params);
 
   const invalid = (key: TextParam) => {
     const value = params[key].trim();
@@ -128,25 +97,14 @@ export function RotationScaleTab() {
   };
   const anyInvalid = sentParams.some((key) => typeof params[key] === "string" && invalid(key as TextParam));
 
-  function philValue(key: keyof RotationScaleParams): string {
-    const value = params[key];
-    if (typeof value === "boolean") {
-      return value ? "True" : "False";
-    }
-    // Lists (unit cell, error model group) as DIALS writes them
-    return value.trim().split(/[\s,]+/).join(",");
-  }
+  const philValue = (key: keyof RotationScaleParams) => scalePhilValue(params, key);
 
   function getAlgorithmOptions(): Record<string, string | string[]> {
-    const args: Record<string, string> = {};
-    sentParams.forEach((key) => {
-      args[PHIL_NAMES[key]] = philValue(key);
-    });
-    return withAdvancedOptions(args, advancedOptions);
+    return scaleArgs(params, advancedOptions);
   }
 
   const buildPhilContent = (): string => {
-    const options = sentParams.map((key) => `${PHIL_NAMES[key]}=${philValue(key)}`).join(" ");
+    const options = sentParams.map((key) => `${SCALE_PHIL_NAMES[key]}=${philValue(key)}`).join(" ");
     return (advancedOptionsToPhil(options) + advancedOptionsPhil(advancedOptions)).trimStart();
   };
 

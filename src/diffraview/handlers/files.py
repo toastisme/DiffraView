@@ -155,6 +155,7 @@ class FileHandlers:
             "Setting up state from last successful step but step is None"
         )
         await self.notify(CAPABILITIES, **self.file_manager.get_capabilities())
+        await self.send_record_pipeline()
 
         root_params = {}
         import_params = {}

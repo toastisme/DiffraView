@@ -2,19 +2,19 @@ import { useEffect } from "react"
 import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs"
 import { useRootContext } from "@/contexts/RootContext"
 import { ViewerName } from "@/lib/protocol"
-import { VIEWER_TABS } from "./viewers/registry"
+import { showsViewer, VIEWER_TABS } from "./viewers/registry"
 
 // Viewer tabs. Which ones are shown depends on the loaded dataset's mode
-// (capabilities.viewers); see viewers/registry.ts to add one.
+// (showsViewer); see viewers/registry.ts to add one.
 export function StateTabs() {
 
   const { activeStateTab, setActiveStateTab, capabilities } = useRootContext();
 
-  const available = VIEWER_TABS.filter((tab) => capabilities.viewers.includes(tab.id));
+  const available = VIEWER_TABS.filter((tab) => showsViewer(tab.id, capabilities));
 
   // Fall back to the first viewer if the active one is no longer offered
   useEffect(() => {
-    if (!capabilities.viewers.includes(activeStateTab)) {
+    if (!showsViewer(activeStateTab, capabilities)) {
       setActiveStateTab(available[0]?.id ?? "experiment_viewer");
     }
   }, [capabilities]);

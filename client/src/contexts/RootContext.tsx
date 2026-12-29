@@ -5,6 +5,7 @@ import { useRLVContext } from './RLVContext';
 import { useExperimentPlannerContext } from './ExperimentPlannerContext';
 import { useIntegrationProfilerContext } from './IntegrationProfilerContext';
 import { usePluginContext } from './PluginContext';
+import { usePipelineContext } from './pipeline/PipelineContext';
 import { useUtilsContext } from './UtilsContext';
 import { ModeName, modeName } from '@/lib/modes';
 import { useToFLaueModeState } from './tof_laue/ToFLaueMode';
@@ -48,6 +49,7 @@ interface RootContextType {
   stepPayload: (step: StepName, payload?: Record<string, unknown>) => Record<string, unknown>
   // Backend chosen for each step in the Software menu (the import's by default)
   backendFor: (step: StepName) => string
+  stepBackends: Partial<Record<StepName, string>>
   setStepBackend: (step: StepName, backend: string) => void
   // Args of steps run by a backend with its own form (e.g. XDS), by step
   backendArgs: Partial<Record<StepName, Record<string, string>>>
@@ -60,12 +62,17 @@ interface RootContextType {
 }
 
 // Viewer whose sidebar the S key toggles for each state tab
-const SIDEBAR_VIEWERS: Record<ViewerName, string> = {
+const SIDEBAR_VIEWERS: Partial<Record<ViewerName, string>> = {
   experiment_viewer: "experiment_viewer",
   rlv: "rlv",
   experiment_planner: "experiment_planner",
   integration_profiler: "shoebox_viewer",
 };
+
+// What Pipeline Setup and the graph list, asked for on connecting
+const PIPELINE_LISTS = [
+  "pipeline.node_types", "pipeline.list_scripts", "pipeline.list_hosts", "pipeline.list_runs",
+] as const;
 
 const RootContext = createContext<RootContextType | undefined>(undefined);
 
@@ -169,6 +176,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
 	updateParams: updateIntegrationProfilerParams} = useIntegrationProfilerContext();
 
   const { updateParams: updatePluginParams } = usePluginContext();
+  const { updateParams: updatePipelineParams } = usePipelineContext();
 
   const { updateParams: updateUtilsParams, reset: utilsReset } = useUtilsContext();
 
@@ -261,9 +269,10 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
       return; 
     }
 
-    if ((event.key === 's' || event.key === 'S') && activeStateTabRef.current) {
+    const sidebarViewer = activeStateTabRef.current && SIDEBAR_VIEWERS[activeStateTabRef.current];
+    if ((event.key === 's' || event.key === 'S') && sidebarViewer) {
       serverWS.current?.send(serverMessage("viewer.toggle_sidebar", {
-        "viewer": SIDEBAR_VIEWERS[activeStateTabRef.current],
+        "viewer": sidebarViewer,
       }));
     }
   };
@@ -392,6 +401,9 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
         serverWS.current?.send(serverMessage("session.connect", {
           "id": "gui"
         }));
+        for (const request of PIPELINE_LISTS) {
+          serverWS.current?.send(serverMessage(request));
+        }
       }
       setAppLoading(false);
     };
@@ -429,6 +441,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
     integration_profiler: updateIntegrationProfilerParams,
     plugin: updatePluginParams,
     utils: updateUtilsParams,
+    pipeline: updatePipelineParams,
   };
 
   // Algorithm tab targets (find_spots, ...) go to the loaded mode's contexts
@@ -503,6 +516,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   capabilities,
   stepPayload,
   backendFor,
+  stepBackends,
   setStepBackend,
   backendArgs,
   setBackendArg,

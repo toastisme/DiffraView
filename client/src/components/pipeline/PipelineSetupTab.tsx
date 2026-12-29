@@ -1,0 +1,575 @@
+import { useEffect, useRef, useState } from "react"
+import { ChevronDown, Folder, FolderOpen, Play, Plug, Plus, Save, Server, Square, Unplug, Workflow, X } from "lucide-react"
+import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
+import { usePipelineContext, type BrowseField, type SweepPrep } from "@/contexts/pipeline/PipelineContext"
+import { useRootContext } from "@/contexts/RootContext"
+import type { Pipeline } from "@/lib/diffralib"
+import { serverMessage, type PipelineRun, type PipelineRunState } from "@/lib/protocol"
+import { addNode, connect, newPipeline, specLookup } from "@/lib/pipelineGraph"
+import { ProcessingInputsPanel } from "./ProcessingInputsPanel"
+
+const RUN_STATE_LABEL: Record<PipelineRunState, string> = {
+  running: "Running",
+  finished: "Finished",
+  failed: "Failed",
+  stopped: "Stopped",
+}
+
+const RUN_STATE_COLOR: Record<PipelineRunState, string> = {
+  running: "#f59e0b",
+  finished: "#10b981",
+  failed: "#ef4444",
+  stopped: "hsl(215, 16%, 65%)",
+}
+
+function AttachRunMenu({ runs, onAttach, onForget }: {
+  runs: PipelineRun[]
+  onAttach: (runId: string) => void
+  onForget: (runId: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onClickOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener("mousedown", onClickOutside)
+    return () => window.removeEventListener("mousedown", onClickOutside)
+  }, [open])
+
+  if (runs.length === 0) return null
+  return (
+    <div ref={ref} className="relative">
+      <Button variant="secondary" size="sm" onClick={() => setOpen((o) => !o)}>
+        <Plug className="mr-1.5" size={16} />
+        Attach
+        <ChevronDown className="ml-1.5" size={14} />
+      </Button>
+      {open && (
+        <div className="absolute z-50 mt-1 left-0 w-72 max-h-64 overflow-y-auto rounded-md border border-border bg-card shadow-xl py-1">
+          {runs.map((run) => (
+            <div key={run.runId} className="flex items-center hover:bg-muted transition-colors">
+              <button
+                type="button"
+                onClick={() => {
+                  onAttach(run.runId)
+                  setOpen(false)
+                }}
+                className="flex flex-1 min-w-0 flex-col items-start gap-0.5 px-3 py-1.5 text-left text-xs"
+              >
+                <span className="font-medium">Run on {run.host}</span>
+                <span className="text-muted-foreground truncate w-full" title={run.workDir}>{run.workDir}</span>
+                {run.startedAt && (
+                  <span className="text-muted-foreground">Started {new Date(run.startedAt * 1000).toLocaleString()}</span>
+                )}
+                <span style={{ color: RUN_STATE_COLOR[run.state] }}>
+                  {RUN_STATE_LABEL[run.state]}
+                  {run.state !== "running" && run.finishedAt ? ` ${new Date(run.finishedAt * 1000).toLocaleString()}` : ""}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onForget(run.runId)}
+                className="mr-2 flex-shrink-0 rounded p-1 text-muted-foreground hover:text-destructive"
+                title={run.state === "running"
+                  ? "Remove from this list; the run keeps going"
+                  : "Remove from this list; its output files are kept"}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function FolderList({ label, dirs, onChange, remote, onBrowse, disabled, hint }: {
+  label: string
+  dirs: string[]
+  onChange: (dirs: string[]) => void
+  remote: boolean
+  onBrowse: () => void
+  disabled: boolean
+  hint: string
+}) {
+  const [typed, setTyped] = useState("")
+  const addTyped = () => {
+    const path = typed.trim().replace(/\/+$/, "")
+    if (path && !dirs.includes(path)) onChange([...dirs, path])
+    setTyped("")
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs font-medium w-32 shrink-0" title={hint}>{label}</span>
+        {remote ? (
+          <>
+            <Input
+              className="h-8 w-64 text-xs"
+              placeholder="Folder path on the host"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addTyped()}
+              disabled={disabled}
+            />
+            <Button variant="secondary" size="sm" onClick={addTyped} disabled={disabled || !typed.trim()}>
+              <Plus className="mr-1.5" size={16} />
+              Add Folder
+            </Button>
+          </>
+        ) : (
+          <Button variant="secondary" size="sm" onClick={onBrowse} disabled={disabled} data-testid="add-image-folder">
+            <Plus className="mr-1.5" size={16} />
+            Add Folder
+          </Button>
+        )}
+      </div>
+      {dirs.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {dirs.map((dir) => (
+            <li key={dir} className="flex items-center gap-1 text-xs">
+              <Folder size={12} className="shrink-0 text-muted-foreground" />
+              <span className="truncate" title={dir}>{dir}</span>
+              <button
+                type="button"
+                onClick={() => onChange(dirs.filter((d) => d !== dir))}
+                disabled={disabled}
+                className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-destructive disabled:opacity-50"
+                title="Remove from the list (nothing on disk is touched)"
+              >
+                <X size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function DirField({ label, value, onChange, remote, onBrowse, disabled, title }: {
+  label: string
+  value: string
+  onChange: (path: string) => void
+  remote: boolean
+  onBrowse: () => void
+  disabled: boolean
+  title: string
+}) {
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      <span className="text-xs font-medium w-32 shrink-0" title={title}>{label}</span>
+      {remote ? (
+        <Input
+          className="h-8 w-64 text-xs"
+          placeholder="Folder path on the host"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          disabled={disabled}
+          title={title}
+        />
+      ) : (
+        <>
+          <Button variant="secondary" size="sm" onClick={onBrowse} disabled={disabled} title={title} data-testid="choose-work-dir">
+            <Folder className="mr-1.5" size={16} />
+            Choose…
+          </Button>
+          <span className="text-xs text-muted-foreground truncate" title={value}>{value || "Not set"}</span>
+        </>
+      )}
+    </div>
+  )
+}
+
+interface NewHost {
+  name: string
+  hostname: string
+  user: string
+  port: string
+  sshKeyPath: string
+  remotePython: string
+  remoteSetup: string
+}
+
+const EMPTY_HOST: NewHost = {
+  name: "", hostname: "", user: "", port: "", sshKeyPath: "", remotePython: "", remoteSetup: "",
+}
+
+// pipeline.add_host checks the SSH connection and the host's DIALS before saving it
+function AddHostForm({ onClose }: { onClose: () => void }) {
+  const { serverWS } = useRootContext()
+  const { hostAdded, error } = usePipelineContext()
+  const [host, setHost] = useState<NewHost>(EMPTY_HOST)
+  const [pending, setPending] = useState(false)
+
+  useEffect(() => {
+    if (pending && hostAdded === host.name.trim()) onClose()
+  }, [hostAdded])
+
+  useEffect(() => {
+    if (error) setPending(false)
+  }, [error])
+
+  const field = (key: keyof NewHost, label: string, placeholder: string, title?: string) => (
+    <label className="flex flex-col gap-0.5 text-xs" title={title}>
+      <span className="font-medium">{label}</span>
+      <Input
+        className="h-8 text-xs"
+        placeholder={placeholder}
+        value={host[key]}
+        onChange={(e) => setHost((prev) => ({ ...prev, [key]: e.target.value }))}
+        disabled={pending}
+      />
+    </label>
+  )
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+      <p className="text-xs text-muted-foreground">
+        Passwordless SSH must already work for this host. The connection is tested before it is saved.
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        {field("name", "Name *", "e.g. cluster", "How the host is listed")}
+        {field("hostname", "Hostname *", "cluster.example.org")}
+        {field("user", "User", "optional")}
+        {field("port", "Port", "22")}
+        {field("sshKeyPath", "SSH key", "optional")}
+        {field("remotePython", "Python", "python3", "A Python with DIALS and DiffraView on that host")}
+        {field("remoteSetup", "Setup command", "e.g. conda activate dials", "Run before every launch")}
+      </div>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          disabled={pending || !host.name.trim() || !host.hostname.trim()}
+          onClick={() => {
+            setPending(true)
+            serverWS.current?.send(serverMessage("pipeline.add_host", { ...host }))
+          }}
+        >
+          <Server className="mr-1.5" size={16} />
+          {pending ? "Testing connection…" : "Test and Add"}
+        </Button>
+        <Button variant="secondary" size="sm" onClick={onClose} disabled={pending}>Cancel</Button>
+      </div>
+    </div>
+  )
+}
+
+function Toggle({ id, label, title, checked, onChange, disabled }: {
+  id: string
+  label: string
+  title: string
+  checked: boolean
+  onChange: (value: boolean) => void
+  disabled: boolean
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
+      <label htmlFor={id} className="text-xs cursor-pointer" title={title}>{label}</label>
+    </div>
+  )
+}
+
+export function PipelineSetupTrigger() {
+  const { run, running, stepResults, datasets, pipeline } = usePipelineContext()
+  const total = (pipeline?.nodes.length ?? 1) * Math.max(1, datasets.count)
+  const progress = running ? Math.min(100, (stepResults.length / total) * 100) : 0
+  const failed = run?.state === "failed"
+  return (
+    <ProgressTabTrigger
+      value="pipeline-setup"
+      progress={progress}
+      className={running ? "border border-foreground flex-1" : failed ? "border border-red-500 flex-1" : "flex-1"}
+      data-testid="pipeline-setup-tab"
+    >
+      <Workflow className="size-4 mr-1.5" />
+      Pipeline Setup
+    </ProgressTabTrigger>
+  )
+}
+
+// Pipeline Setup: the pipeline file, where and on what it runs, and the run
+export function PipelineSetupTab() {
+  const { serverWS } = useRootContext()
+  const {
+    pipeline, setPipeline, graphPath, nodeTypes, scripts, run, runs, datasets, stepResults, log, error,
+    setError, hosts, running,
+    imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
+    determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
+    smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs,
+  } = usePipelineContext()
+  const [addingHost, setAddingHost] = useState(false)
+  const logRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
+  }, [log])
+
+  const send = (type: Parameters<typeof serverMessage>[0], payload: Record<string, unknown> = {}) => {
+    setError(null)
+    serverWS.current?.send(serverMessage(type, payload))
+  }
+  const browse = (field: BrowseField, title: string, directory: boolean, multiple = false) =>
+    send("pipeline.browse", { field, title, directory, multiple })
+
+  // Import then DIALS spot finding
+  const startPipeline = () => {
+    let started: Pipeline = newPipeline()
+    const findSpots = nodeTypes.find((t) => t.kind === "find_spots" && t.implementation === "dials")
+    if (findSpots) {
+      const node = {
+        id: findSpots.nodeId, kind: findSpots.kind, implementation: findSpots.implementation,
+        params: {}, label: "", ui: { x: 240, y: 0 },
+      }
+      started = connect(addNode(started, node), "import", node.id, specLookup(scripts)) ?? started
+    }
+    setPipeline(started)
+  }
+
+  const kinds = new Set(pipeline?.nodes.map((n) => n.kind) ?? [])
+  const hasSpotFinding = kinds.has("find_spots")
+  const hasIndexing = kinds.has("index")
+  const hasScaling = kinds.has("scale")
+  const remote = host !== "local"
+  const otherRuns = runs.filter((r) => !r.followed)
+  const canRun = !!pipeline && !running && kinds.size > 1 && imageDirs.length > 0 && !!workDir.trim()
+
+  const runPipeline = () => {
+    if (!canRun) return
+    send("pipeline.run", {
+      pipeline,
+      host,
+      imageDirs,
+      workDir: workDir.trim(),
+      determineSymmetry,
+      resolutionCutoff,
+      smallMolecule,
+      processingInputs,
+      ...sweepPrep,
+    })
+  }
+
+  const totalSteps = pipeline?.nodes.length ?? 1
+  const progressPct = !run ? 0 : run.state === "finished" ? 100
+    : Math.min(100, (stepResults.length / (totalSteps * Math.max(1, datasets.count))) * 100)
+  const sweep = (patch: Partial<SweepPrep>) => setSweepPrep(patch)
+
+  return (
+    <Card className="h-full overflow-y-auto" data-testid="pipeline-setup">
+      <CardContent className="pt-4 flex flex-col gap-3 text-sm">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="secondary" size="sm" onClick={startPipeline} disabled={running} data-testid="new-pipeline">
+            <Plus className="mr-1.5" size={16} />
+            New Pipeline
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => send("pipeline.load_graph")} disabled={running}>
+            <FolderOpen className="mr-1.5" size={16} />
+            Load Pipeline
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => send("pipeline.save_graph", { pipeline })}
+            disabled={!pipeline}
+          >
+            <Save className="mr-1.5" size={16} />
+            Save Pipeline
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground truncate" title={graphPath ?? undefined}>
+          {!pipeline
+            ? "No pipeline. Start a new one or load one; its steps then appear as tabs once data is imported."
+            : graphPath ? `Pipeline file: ${graphPath}` : "Not saved"}
+        </p>
+
+        <div className="flex items-center gap-2 flex-wrap border-t border-border pt-3">
+          <label className="flex items-center gap-2 text-xs">
+            <span className="font-medium">Run on</span>
+            <select
+              className="h-8 rounded-sm border border-input bg-background px-2 text-xs"
+              value={host}
+              onChange={(e) => {
+                setHost(e.target.value)
+                setImageDirs([])
+                setWorkDir("")
+              }}
+              disabled={running}
+            >
+              {hosts.map((h) => (
+                <option key={h.name} value={h.name}>
+                  {h.name === "local" ? "This computer" : h.name}{h.slurm ? " (Slurm)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button variant="secondary" size="sm" onClick={() => setAddingHost((a) => !a)} disabled={running}>
+            <Server className="mr-1.5" size={16} />
+            Add Host
+          </Button>
+          {run && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => send("pipeline.detach")}
+              title={running ? "Stop following this run; it keeps going" : "Clear this run from the panel"}
+            >
+              <Unplug className="mr-1.5" size={16} />
+              Detach
+            </Button>
+          )}
+          {!running && (
+            <AttachRunMenu
+              runs={otherRuns}
+              onAttach={(runId) => send("pipeline.attach", { runId })}
+              onForget={(runId) => send("pipeline.forget", { runId })}
+            />
+          )}
+        </div>
+        {addingHost && <AddHostForm onClose={() => setAddingHost(false)} />}
+
+        <FolderList
+          label="Image folders"
+          dirs={imageDirs}
+          onChange={setImageDirs}
+          remote={remote}
+          onBrowse={() => browse("imageDirs", "Select image folders", true, true)}
+          disabled={running}
+          hint="One or more folders. Images in the same folder are scaled together."
+        />
+        <DirField
+          label="Output folder"
+          value={workDir}
+          onChange={setWorkDir}
+          remote={remote}
+          onBrowse={() => browse("workDir", "Select the output folder", true)}
+          disabled={running}
+          title="Where results are written; each image folder gets its own subfolder"
+        />
+
+        <div className="flex items-center gap-4 flex-wrap">
+          {hasScaling && (
+            <Toggle
+              id="small-molecule" label="Small Molecule" checked={smallMolecule} disabled={running}
+              onChange={(v) => {
+                setSmallMolecule(v)
+                setResolutionCutoff(!v)
+              }}
+              title="xia2's small-molecule mode: no resolution cutoff, glide planes tested for the space group, SHELX output from export"
+            />
+          )}
+          {hasScaling && (
+            <Toggle
+              id="determine-symmetry" label="Determine Symmetry" checked={determineSymmetry} disabled={running}
+              onChange={setDetermineSymmetry}
+              title="Find the Laue group before scaling (dials.symmetry, or dials.cosym for several sweeps) and the space group after it"
+            />
+          )}
+          {hasScaling && (
+            <Toggle
+              id="resolution-cutoff" label="Apply Resolution Cutoff" checked={resolutionCutoff} disabled={running}
+              onChange={setResolutionCutoff}
+              title="After scaling, estimate the resolution limit (dials.estimate_resolution) and scale again to it, as xia2 does"
+            />
+          )}
+          {hasSpotFinding && (
+            <Toggle
+              id="estimate-gain" label="Estimate Gain" checked={sweepPrep.estimateGain} disabled={running}
+              onChange={(v) => sweep({ estimateGain: v })}
+              title="Estimate the detector gain (dials.estimate_gain) for spot finding"
+            />
+          )}
+          {hasSpotFinding && (
+            <Toggle
+              id="detect-blanks" label="Detect Blank Images" checked={sweepPrep.detectBlanks} disabled={running}
+              onChange={(v) => sweep(v ? { detectBlanks: true } : { detectBlanks: false, removeBlanks: false })}
+              title="After spot finding, flag images with few or no spots, as xia2 does"
+            />
+          )}
+          {hasIndexing && (
+            <Toggle
+              id="search-beam-centre" label="Search Beam Centre" checked={sweepPrep.searchBeamCentre} disabled={running}
+              onChange={(v) => sweep({ searchBeamCentre: v })}
+              title="Refine the beam centre from the strong spots (dials.search_beam_position) before indexing"
+            />
+          )}
+          {hasIndexing && (
+            <Toggle
+              id="check-indexing-symmetry" label="Check Indexing Offset" checked={sweepPrep.checkIndexingSymmetry}
+              disabled={running} onChange={(v) => sweep({ checkIndexingSymmetry: v })}
+              title="After indexing, test Miller index offsets (dials.check_indexing_symmetry) and reindex if one fits better"
+            />
+          )}
+          {hasSpotFinding && hasIndexing && sweepPrep.detectBlanks && (
+            <Toggle
+              id="remove-blanks" label="Remove Blank Images" checked={sweepPrep.removeBlanks} disabled={running}
+              onChange={(v) => sweep({ removeBlanks: v })}
+              title="Process only the longest stretch of each sweep without blank images (dials.slice_sequence)"
+            />
+          )}
+        </div>
+        <ProcessingInputsPanel
+          hasIndexing={hasIndexing}
+          hasScaling={hasScaling}
+          resolutionCutoff={resolutionCutoff}
+          determineSymmetry={determineSymmetry}
+          remote={remote}
+        />
+
+        <div className="flex items-center gap-2 border-t border-border pt-3">
+          {running ? (
+            <Button className="w-36 shrink-0" variant="secondary" onClick={() => send("pipeline.cancel")}>
+              <Square className="mr-1.5" size={16} />
+              Stop
+            </Button>
+          ) : (
+            <Button className="w-36 shrink-0" onClick={runPipeline} disabled={!canRun} data-testid="run-pipeline">
+              <Play className="mr-1.5" size={16} />
+              Run Pipeline
+            </Button>
+          )}
+          {run && (
+            <div
+              className="w-full h-2 rounded-full bg-muted overflow-hidden"
+              title={datasets.count > 1 ? `Dataset ${datasets.index + 1} of ${datasets.count}` : RUN_STATE_LABEL[run.state]}
+            >
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{ width: `${progressPct}%`, backgroundColor: RUN_STATE_COLOR[run.state] }}
+              />
+            </div>
+          )}
+          {run && (
+            <span className="text-xs shrink-0" style={{ color: RUN_STATE_COLOR[run.state] }} data-testid="run-state">
+              {RUN_STATE_LABEL[run.state]}
+            </span>
+          )}
+        </div>
+
+        {stepResults.filter((r) => !r.ok).map((r) => (
+          <p key={`${r.dataset}/${r.node}`} className="text-xs text-destructive">
+            {datasets.count > 1 ? `${r.dataset}: ${r.node} failed` : `${r.node} failed`}
+          </p>
+        ))}
+        {error && <p className="text-xs text-destructive whitespace-pre-wrap break-words" data-testid="pipeline-error">{error}</p>}
+        {log && (
+          <div
+            ref={logRef}
+            className="min-h-48 max-h-96 overflow-y-auto rounded-sm border border-border bg-background p-2 text-xs"
+            dangerouslySetInnerHTML={{ __html: log }}
+          />
+        )}
+      </CardContent>
+    </Card>
+  )
+}

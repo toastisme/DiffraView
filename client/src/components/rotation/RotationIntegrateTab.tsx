@@ -34,7 +34,8 @@ import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
 import { BackendParams, useStepBackend } from "@/components/BackendParams"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
 import { Status } from "@/types"
-import { isNumber, advancedOptionsPhil, withAdvancedOptions } from "@/utils"
+import { isNumber, advancedOptionsPhil } from "@/utils"
+import { integrateArgs } from "./rotationStepArgs"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 
 // File extension of each dials.export format
@@ -103,17 +104,7 @@ export function RotationIntegrateTab() {
   const cardContentRef = useRef<HTMLDivElement | null>(null);
 
   function getAlgorithmOptions(): Record<string, string | string[]> {
-    const args: Record<string, string> = {
-      "integration.profile.fitting": profileFitting ? "True" : "False",
-    };
-    // dials.integrate fails if Auto (its default) is given explicitly
-    if (backgroundAlgorithm !== "Auto") {
-      args["integration.background.algorithm"] = backgroundAlgorithm;
-    }
-    if (dmin !== "") {
-      args["prediction.d_min"] = dmin;
-    }
-    return withAdvancedOptions(args, advancedOptions);
+    return integrateArgs({ profileFitting, backgroundAlgorithm, dmin, advancedOptions });
   }
 
   const buildPhilContent = (): string => {

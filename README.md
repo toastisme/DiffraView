@@ -303,8 +303,37 @@ export formats), the processing report and summary table, and writes
 - `pipeline/remote/remote_runner.py` is the older command line, with one
   argument per option, used by DiffraProc's remote runs.
 
-The GUI for building and running pipelines is not in DiffraView yet; it is
-DiffraProc's flow graph plugin.
+- **The GUI** (rotation data, mode feature `pipeline`; `components/pipeline/`,
+  `contexts/pipeline/PipelineContext.tsx`). The Pipeline viewer tab is the
+  graph (`GraphCanvas`): drag from a node's output to link it or to add a
+  node, right-click for menus (add node, group, remove a link). Pipeline
+  Setup (an algorithm tab) starts, loads and saves pipelines, picks the
+  host, folders and xia2 options, and runs and follows them. Pipeline
+  Output (a viewer tab, always shown) is the summary table and processing
+  report; right-click a row to open its dataset here.
+  - **Tabs follow the pipeline:** before import only Import and Pipeline
+    Setup are shown. Once data is imported and there is a pipeline, each of
+    its nodes adds its step tab, in pipeline order (a script node a Script
+    tab; `export_scaled` shares Scale's). Picking a node opens its tab.
+  - **One set of params:** a step tab edits its node. A pipeline's node
+    params fill the tabs first (`pipeline.apply_params`, sent again for each
+    dataset); after that (`paramsApplied`) each tab value that differs from
+    what was filled is written to the node (`RotationPipelineSync`; values
+    with several items joined by newlines). For a non-DIALS node the
+    params are the tab's `backendArgs`. Unit cell and space group are Pipeline
+    Setup's processing inputs, which the Index tab shows (kept when a
+    dataset is reset). The Software menu sets a step node's program and a
+    node's program sets the menu.
+  - **Node params at run time:** `run.py` turns each node's params into
+    `.phil` lines (DIALS nodes: full paths, `node_phil`; XDS: keywords) put
+    before the spec's `philOverrides` for that node.
+  - **Reopening:** a folder whose record has steps after import sends its
+    pipeline (`recordPipeline`, `pipeline_from_record`: the engine's steps
+    up to the last that ran, with their params and programs, and the
+    record's script nodes), which replaces the one in the GUI. Runs started
+    from DiffraView record `origin.app` `diffraview`, so the Import tab shows
+    no other app's pipeline for them; DiffraProc's (and
+    `remote_runner.py`'s) record `diffraproc`.
 
 ### Message protocol
 The client and server exchange JSON over a WebSocket
@@ -341,14 +370,19 @@ The client and server exchange JSON over a WebSocket
     `pipeline.forget {runId}` list started runs, follow one, stop following,
     and remove one from the list.
   - `pipeline.list_hosts`, `pipeline.add_host {name, hostname, user, port,
-    sshKeyPath, remotePython, remoteSetup, slurm}`, `pipeline.list_scripts`,
-    `pipeline.browse {field, directory, multiple}` and
-    `pipeline.export_summary`.
+    sshKeyPath, remotePython, remoteSetup, slurm}`, `pipeline.list_scripts`
+    (each with its `spec`), `pipeline.browse {field, title, directory,
+    multiple}` and `pipeline.export_summary`. The client asks for node
+    types, scripts, hosts and runs on connecting.
+  - `pipeline.apply_params {pipeline, seq}` fills the step tabs from the
+    nodes' params (`state.update` per tab, `root` `backendArgs`), then
+    `paramsApplied: seq`.
   - The followed run's state is `{run, datasets, activeStep, stepResults,
     log, summary, error}` (steps named by `node`); an update carries only what changed, and a
     reconnecting client is sent all of it. Other updates are `runs`, `hosts`,
-    `hostAdded`, `scripts`, `nodeTypes`, `graph`, `graphPath`, `browsed` and
-    `exported`.
+    `hostAdded`, `scripts`, `nodeTypes`, `graph`, `graphPath`, `browsed`,
+    `exported`, `recordPipeline` (sent when a folder is opened) and
+    `paramsApplied`.
 - Each connection sends `session.connect {id}` (`gui` or the viewer's name).
   If another window connects with the same id, for example a second browser
   tab, the server sends to the new one and closes the old one with code 4001.

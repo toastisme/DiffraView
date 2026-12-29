@@ -174,7 +174,7 @@ def without_steps(pipeline: Pipeline, step_names: set[str]) -> Pipeline:
     return result
 
 
-def _add_script_nodes(target: Pipeline, source: Pipeline) -> None:
+def add_script_nodes(target: Pipeline, source: Pipeline) -> None:
     """Copies source's script nodes, and their edges to target's nodes, into target."""
     for node in source.nodes:
         if script_name(node.implementation) and not target.has_node(node.id):
@@ -259,6 +259,7 @@ def write_record(
     work_dir: str | None = None,
     implementations: dict[str, str] | None = None,
     pipeline: Pipeline | None = None,
+    origin: str = "diffraproc",
 ) -> str | None:
     """
     Writes `<folder>/diffraview_state.json` for a ChainResult whose outputs
@@ -287,10 +288,10 @@ def write_record(
     record = rec.Record(
         pipeline=build_pipeline(step_names, params, implementations),
         experiment_type=EXPERIMENT_TYPE,
-        origin=rec.Origin("diffraproc", dataset, work_dir),
+        origin=rec.Origin(origin, dataset, work_dir),
     )
     if pipeline is not None:
-        _add_script_nodes(record.pipeline, pipeline)
+        add_script_nodes(record.pipeline, pipeline)
     for run in runs:
         record.set_run(run)
     for node_id_, result in (getattr(chain, "script_results", None) or {}).items():
@@ -325,7 +326,7 @@ def add_cohort_runs(
     programs = {name: record.pipeline.node(node_id(name)).implementation for name in existing}
     previous = record.pipeline
     record.pipeline = build_pipeline(order, {**node_params, **params}, programs)
-    _add_script_nodes(record.pipeline, previous)
+    add_script_nodes(record.pipeline, previous)
     for name in names:
         record.set_run(make_run(name, results[name], folder, params.get(name), cohort))
     try:

@@ -57,6 +57,7 @@ class RotationMode(ExperimentMode):
             "beam_position_search",
             "param_search",
             "two_theta_refine",
+            "pipeline",
         }
     )
     viewers = ("experiment_viewer", "rlv")

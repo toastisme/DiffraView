@@ -4,16 +4,23 @@ import {
   TabsContent,
   TabsList,
 } from "@/components/ui/tabs"
+import { TabsTrigger } from "@/components/ui/tabs"
 import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
 import { ComponentType, useEffect } from "react"
 import { ImportTab } from "@/components/ImportTab"
+import { PipelineSetupTab, PipelineSetupTrigger } from "@/components/pipeline/PipelineSetupTab"
+import { ScriptTab } from "@/components/pipeline/ScriptTab"
+import { RotationPipelineSync } from "./RotationPipelineSync"
+import { nodeLabel, nodeTabValue } from "@/components/pipeline/nodeStyle"
+import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
+import { isScript, order } from "@/lib/pipelineGraph"
 import { RotationFindSpotsTab } from "@/components/rotation/RotationFindSpotsTab"
 import { RotationIndexTab } from "@/components/rotation/RotationIndexTab"
 import { RotationRefineTab } from "@/components/rotation/RotationRefineTab"
 import { RotationIntegrateTab } from "@/components/rotation/RotationIntegrateTab"
 import { RotationScaleTab } from "@/components/rotation/RotationScaleTab"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
-import { IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust, faScaleBalanced } from '@fortawesome/free-solid-svg-icons';
+import { IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust, faScaleBalanced, faCode } from '@fortawesome/free-solid-svg-icons';
 import { TabLoadingIndicator } from "@/components/ui/TabLoadingIndicator"
 import { useRootContext } from "@/contexts/RootContext"
 import { useImportContext } from "@/contexts/ImportContext";
@@ -26,7 +33,7 @@ import { Status, DefaultAlgorithmContextType } from "@/types";
 
 type StepTabName = "find_spots" | "index" | "refine" | "integrate" | "scale";
 
-// Tabs after Import, in order
+// Step tabs, shown in the pipeline's order (one per pipeline node)
 const STEP_TABS: { step: StepTabName; value: string; label: string; icon: IconDefinition; Tab: ComponentType }[] = [
   { step: "find_spots", value: "find-spots", label: "Find Spots", icon: faDotCircle, Tab: RotationFindSpotsTab },
   { step: "index", value: "index", label: "Index", icon: faTh, Tab: RotationIndexTab },
@@ -34,6 +41,12 @@ const STEP_TABS: { step: StepTabName; value: string; label: string; icon: IconDe
   { step: "integrate", value: "integrate", label: "Integrate", icon: faAreaChart, Tab: RotationIntegrateTab },
   { step: "scale", value: "scale", label: "Scale", icon: faScaleBalanced, Tab: RotationScaleTab },
 ];
+
+type PipelineTab =
+  | { kind: "step"; tab: (typeof STEP_TABS)[number] }
+  | { kind: "script"; value: string; nodeId: string; label: string };
+
+const FIXED_TABS = ["import", "pipeline-setup"];
 
 function triggerClassName(status: Status) {
   return status === Status.Loading ? "border border-foreground flex-1"
@@ -53,9 +66,31 @@ export function RotationAlgorithmTabs() {
     status: importStatus,
     progress: importProgress,
   } = useImportContext();
+  const { pipeline, scripts, selectedNodeId, setSelectedNodeId } = usePipelineContext();
   // Tabs for the steps some backend can run (the Software menu picks which, per tab)
   const steps: string[] = Object.values(capabilities.backends).flat();
   const shown = (step: string) => steps.includes(step);
+
+  // The pipeline's nodes' tabs, in its order (none without a pipeline)
+  const nodes = new Map((pipeline?.nodes ?? []).map((n) => [n.id, n]));
+  const tabs: PipelineTab[] = [];
+  const tabValues = new Set<string>(FIXED_TABS);
+  for (const id of pipeline ? order(pipeline) : []) {
+    const node = nodes.get(id)!;
+    const value = nodeTabValue(node);
+    if (value === null || tabValues.has(value)) continue;
+    if (isScript(node)) {
+      tabs.push({ kind: "script", value, nodeId: id, label: nodeLabel(node, scripts) });
+      tabValues.add(value);
+      continue;
+    }
+    const tab = STEP_TABS.find((t) => t.value === value);
+    if (tab !== undefined && shown(tab.step)) {
+      tabs.push({ kind: "step", tab });
+      tabValues.add(value);
+    }
+  }
+  const tabValue = (t: PipelineTab) => (t.kind === "step" ? t.tab.value : t.value);
 
   const cancelActiveTask = () => {
     serverWS.current?.send(serverMessage("session.cancel"));
@@ -69,26 +104,47 @@ export function RotationAlgorithmTabs() {
     scale: useRotationScaleContext(),
   };
 
-  // Back to Import if no backend can run the open tab's step
+  // Back to Import if the open tab's node went, or no backend can run its step
   useEffect(() => {
-    const tab = STEP_TABS.find(({ value }) => value === activeTab);
-    if (tab !== undefined && !shown(tab.step)) {
+    if (!tabValues.has(activeTab)) {
       setActiveTab("import");
     }
-  }, [capabilities]);
+  }, [capabilities, pipeline]);
+
+  // A node picked in the graph opens its tab, and a tab picks its node
+  useEffect(() => {
+    const node = selectedNodeId ? nodes.get(selectedNodeId) : undefined;
+    const value = node && nodeTabValue(node);
+    if (value && tabValues.has(value)) {
+      setActiveTab(value);
+    }
+  }, [selectedNodeId]);
+
+  useEffect(() => {
+    const selected = selectedNodeId ? nodes.get(selectedNodeId) : undefined;
+    if (selected && nodeTabValue(selected) === activeTab) return;
+    const node = pipeline?.nodes.find((n) => nodeTabValue(n) === activeTab);
+    if (node) setSelectedNodeId(node.id);
+  }, [activeTab]);
 
 
   return (
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
+      <RotationPipelineSync />
       <TabsList className="flex gap-2 xl:gap-10 w-full">
         <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(importStatus)}>
           <TabLoadingIndicator loading={importStatus === Status.Loading} />
           <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
         </ProgressTabTrigger>
-        {STEP_TABS.filter(({ step }) => shown(step)).map(({ step, value, label, icon }) => (
-          <ProgressTabTrigger key={value} value={value} progress={states[step].progress} disabled={!states[step].enabled} className={triggerClassName(states[step].status)}>
-            <TabLoadingIndicator loading={states[step].status === Status.Loading} onCancel={cancelActiveTask} />
-            <FontAwesomeIcon icon={icon} style={{ marginRight: '5px', marginTop: "0px" }} />{label}
+        <PipelineSetupTrigger />
+        {tabs.map((t) => t.kind === "script" ? (
+          <TabsTrigger key={t.value} value={t.value} className="flex-1 min-w-fit">
+            <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
+          </TabsTrigger>
+        ) : (
+          <ProgressTabTrigger key={t.tab.value} value={t.tab.value} progress={states[t.tab.step].progress} disabled={!states[t.tab.step].enabled} className={triggerClassName(states[t.tab.step].status)}>
+            <TabLoadingIndicator loading={states[t.tab.step].status === Status.Loading} onCancel={cancelActiveTask} />
+            <FontAwesomeIcon icon={t.tab.icon} style={{ marginRight: '5px', marginTop: "0px" }} />{t.tab.label}
           </ProgressTabTrigger>
         ))}
       </TabsList>
@@ -96,9 +152,12 @@ export function RotationAlgorithmTabs() {
       <TabsContent className="mt-0 h-full" value="import" >
         <ImportTab/>
       </TabsContent>
-      {STEP_TABS.filter(({ step }) => shown(step)).map(({ value, Tab }) => (
-        <TabsContent key={value} className="mt-0 h-full" value={value}>
-          <Tab/>
+      <TabsContent className="mt-0 h-full" value="pipeline-setup">
+        <PipelineSetupTab/>
+      </TabsContent>
+      {tabs.map((t) => (
+        <TabsContent key={tabValue(t)} className="mt-0 h-full" value={tabValue(t)}>
+          {t.kind === "step" ? <t.tab.Tab/> : <ScriptTab nodeId={t.nodeId}/>}
         </TabsContent>
       ))}
       </div>

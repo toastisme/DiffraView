@@ -32,6 +32,8 @@ class RunSpec:
     predict_samples: int = 1
     # None: steps run directly; else {"type": "slurm", ...SlurmOptions}
     step_executor: dict | None = None
+    # The app recorded as having made the folders
+    origin: str = "diffraview"
 
     def load_pipeline(self) -> Pipeline:
         return Pipeline.from_json(self.pipeline)

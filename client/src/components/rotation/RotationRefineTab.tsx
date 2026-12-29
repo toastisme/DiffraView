@@ -24,7 +24,8 @@ import { useRotationIntegrateContext } from "@/contexts/rotation/RotationIntegra
 import { useRotationScaleContext } from "@/contexts/rotation/RotationScaleContext"
 import { useRootContext } from "@/contexts/RootContext"
 import { Status } from "@/types"
-import { advancedOptionsPhil, withAdvancedOptions } from "@/utils"
+import { advancedOptionsPhil } from "@/utils"
+import { refineArgs } from "./rotationStepArgs"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
@@ -71,15 +72,7 @@ export function RotationRefineTab() {
   const [pendingRun, setPendingRun] = useState(false);
 
   function getAlgorithmOptions(): Record<string, string | string[]> {
-    const args: Record<string, string> = {
-      "refinement.parameterisation.beam.fix": beamFix,
-      "refinement.parameterisation.crystal.fix": crystalFix,
-      "refinement.parameterisation.detector.fix": detectorFix,
-      "refinement.parameterisation.goniometer.fix": goniometerFix,
-      "refinement.reflections.outlier.algorithm": outlierAlgorithm,
-    };
-
-    return withAdvancedOptions(args, advancedOptions);
+    return refineArgs({ beamFix, crystalFix, detectorFix, goniometerFix, outlierAlgorithm, advancedOptions });
   }
 
   const buildPhilContent = (): string => {

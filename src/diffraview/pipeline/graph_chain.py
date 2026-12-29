@@ -14,6 +14,7 @@ from itertools import pairwise
 from typing import Any
 
 from diffralib import catalogue, scripts
+from diffralib import record as rec
 from diffralib.kinds import StepKind
 from diffralib.pipeline import PARAMS_SLOT, Node, Pipeline, PipelineError, is_data_edge
 from diffralib.registry import default_registry
@@ -21,6 +22,7 @@ from diffralib.registry import default_registry
 from .run_record import (
     DIALS,
     EXPERIMENT_TYPE,
+    add_script_nodes,
     build_pipeline,
     node_id,
     pipeline_implementations,
@@ -77,8 +79,11 @@ def get_backend(implementation: str) -> Any:
 
 
 def list_scripts() -> list[dict]:
-    """The scripts custom nodes can run, as their declarations."""
-    return [d.to_json() for d in scripts.find_scripts(SCRIPTS_DIR).values()]
+    """The scripts custom nodes can run: their declarations, with their spec."""
+    return [
+        {**d.to_json(), "spec": scripts.spec(d).to_json()}
+        for d in scripts.find_scripts(SCRIPTS_DIR).values()
+    ]
 
 
 def node_types(check_installed: bool = True) -> list[dict]:
@@ -221,6 +226,54 @@ def _add_script_node(result: Pipeline, graph: Pipeline, node: Node, registry) ->
         if order.index(target.id) <= order.index(source):
             raise ValueError(f"{label} can only set params of a step after the one it reads.")
         result.connect(node.id, PARAMS_SLOT, target.id, PARAMS_SLOT)
+
+
+def _param_value(value: Any) -> str:
+    return "\n".join(str(v) for v in value) if isinstance(value, list) else str(value)
+
+
+def pipeline_from_record(record: rec.Record | None) -> Pipeline | None:
+    """
+    The pipeline of a processing folder for the graph: the engine's steps up
+    to the last one that ran, each with the params and program it ran with,
+    and the record's script nodes. None if no step after import ran.
+    """
+    if record is None:
+        return None
+    ran = [step for step in CHAIN_STEPS if record.run(node_id(step)) is not None]
+    if not ran:
+        return None
+    steps = CHAIN_STEPS[: CHAIN_STEPS.index(ran[-1]) + 1]
+    params, implementations = {}, {}
+    for step in steps:
+        run = record.run(node_id(step))
+        if run is None:
+            continue
+        params[step] = {k: _param_value(v) for k, v in run.params.items()}
+        if run.implementation != DIALS:
+            implementations[step] = run.implementation
+    pipeline = build_pipeline([IMPORT, *steps], params, implementations)
+    if record.pipeline is not None:
+        add_script_nodes(pipeline, record.pipeline)
+    return pipeline
+
+
+def node_phil(node: Node) -> str:
+    """A processing node's params as .phil lines (full DIALS paths for
+    DIALS nodes; a value with several lines is repeated)."""
+    program = None
+    if node.implementation == DIALS:
+        spec = default_registry().find(node.kind, DIALS, EXPERIMENT_TYPE)
+        program = spec.program if spec is not None else None
+    lines = []
+    for key, value in node.params.items():
+        path = key
+        if program:
+            from diffralib.dials.params import full_path
+
+            path = full_path(program, key) or key
+        lines += [f"{path}={item}" for item in str(value).split("\n")]
+    return "\n".join(lines)
 
 
 def is_legacy_graph(data: dict) -> bool:

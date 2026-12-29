@@ -7,6 +7,9 @@ import contextlib
 import json
 import subprocess
 
+from diffralib import record as lib_record
+
+from ..backends.dials.phil import PHIL_TABS, params_from_args
 from ..dialogs import select_paths, select_save_path
 from ..execution import runs
 from ..execution.hosts import LOCAL, LocalHost, get_host
@@ -15,6 +18,7 @@ from ..pipeline.graph_chain import (
     graph_pipeline,
     list_scripts,
     node_types,
+    pipeline_from_record,
     read_graph,
 )
 from ..pipeline.processing_inputs import ProcessingInputs
@@ -281,6 +285,46 @@ class PipelineHandlers:
             await self._pipeline_error(f"Could not save {path}: {e}")
             return
         await self._pipeline_state({"graphPath": path})
+
+    @command("pipeline.apply_params", requires="pipeline", optional=True)
+    async def apply_pipeline_params(self, msg):
+        """Fills the step tabs from a pipeline's node params; then
+        `paramsApplied` (msg's seq), after which the tabs edit the nodes."""
+        try:
+            pipeline = read_graph(msg.get("pipeline") or {})
+        except ValueError as e:
+            await self._pipeline_error(str(e))
+            return
+        selected = self.file_manager.selected_file
+        backend_args = dict(selected.backend_args() or {})
+        experiment_type = self.file_manager.get_experiment_type()
+        for node in pipeline.nodes:
+            if node.id not in PHIL_TABS or not node.params:
+                continue
+            args = {k: v.split("\n") if "\n" in v else v for k, v in node.params.items()}
+            if node.implementation != "dials":
+                backend_args[node.id] = dict(node.params)
+                continue
+            try:
+                params = params_from_args(node.id, args, self.file_manager, experiment_type)
+            except KeyError:
+                continue
+            await self.update_state(node.id, params)
+        await self.update_state("root", {"backendArgs": backend_args})
+        await self._pipeline_state({"paramsApplied": msg.get("seq")})
+
+    async def send_record_pipeline(self) -> None:
+        """The opened folder's pipeline, for the graph and step tabs (modes
+        with pipelines, folders where a step after import ran)."""
+        selected = self.file_manager.selected_file
+        if selected is None or "pipeline" not in selected.mode.features:
+            return
+        record = await asyncio.get_running_loop().run_in_executor(
+            None, lib_record.load, selected.processing_dir
+        )
+        pipeline = pipeline_from_record(record)
+        if pipeline is not None:
+            await self._pipeline_state({"recordPipeline": pipeline.to_json()})
 
     @command("pipeline.browse", run=Run.TASK, status=PIPELINE)
     async def browse_for_pipeline(self, msg):

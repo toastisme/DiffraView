@@ -162,9 +162,11 @@ def run_import_find_index_chain(
     inputs: ProcessingInputs | None = None,
     implementations: dict[str, str] | None = None,
     pipeline: Pipeline | None = None,
+    origin: str = "diffraproc",
 ) -> ChainResult:
     """
-    Runs the chain (see _run_chain), then writes the run record into
+    Runs the chain (see _run_chain), then writes the run record (origin: the
+    app that ran it) into
     work_dir so Pipeline Output's "Open in DiffraView" can open the folder
     -- including a chain that stopped early, which is when looking at the
     logs matters most. pipeline (graph_chain.graph_pipeline) is what runs;
@@ -205,6 +207,7 @@ def run_import_find_index_chain(
         work_dir,
         pipeline_implementations(pipeline),
         pipeline,
+        origin,
     )
     return result
 

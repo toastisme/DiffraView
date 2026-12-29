@@ -71,6 +71,7 @@ def spec_from_args(args: argparse.Namespace) -> RunSpec:
             "check_indexing_symmetry": args.check_indexing_symmetry,
         },
         inputs=json.loads(args.inputs_json) if args.inputs_json else None,
+        origin="diffraproc",
     )
 
 

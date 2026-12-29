@@ -10,7 +10,8 @@ import shutil
 from pathlib import Path
 
 import pytest
-from test_pipeline import connected_client, gui_key
+from diffralib import record as lib_record
+from test_pipeline import connected_client, gui_key, state_seen
 
 from diffraview.execution.hosts import LocalHost
 from diffraview.pipeline.run_spec import run_dir, status_path
@@ -84,6 +85,8 @@ async def save_and_open_graph(c, folder):
 async def run_local_pipeline(image_folder, work_dir):
     async with connected_client() as c:
         pipeline = await save_and_open_graph(c, work_dir.parent)
+        by_id = {n["id"]: n for n in pipeline["nodes"]}
+        by_id["find_spots"]["params"] = {"sigma_strong": "4.0"}
         msgs, _ = await c.run_until_quiet(
             "pipeline.run",
             timeout=900,
@@ -115,6 +118,7 @@ async def run_local_pipeline(image_folder, work_dir):
         again = pipeline_state(msgs)
         assert again["run"]["runId"] == state["run"]["runId"]
         assert again["scripts"][0]["name"] == "radiation_damage"
+        assert again["scripts"][0]["spec"]["kind"] == "analysis"
         types = (await c.request("pipeline.node_types", "pipeline"))["nodeTypes"]
         dials = {t["kind"]: t for t in types if t["implementation"] == "dials"}
         assert dials["find_spots"]["nodeId"] == "find_spots" and dials["find_spots"]["available"]
@@ -124,7 +128,43 @@ async def run_local_pipeline(image_folder, work_dir):
     # One folder is processed in the output folder itself
     steps = manifest.load(str(work_dir))
     assert {StepId.IMPORT, StepId.FIND_SPOTS, StepId.SCALE} <= set(steps)
+    record = lib_record.load(str(work_dir))
+    assert record.origin.app == "diffraview"
+    await reopen_run_folder(work_dir)
     return state["run"]["runId"]
+
+
+async def reopen_run_folder(work_dir):
+    """The folder reopens with its pipeline, whose node params fill the step tabs."""
+    async with connected_client() as c:
+        msgs, _ = await c.run_until_quiet(
+            "file.open_processing_folder",
+            until=state_seen("pipeline", has="recordPipeline"),
+            paths=[str(work_dir)],
+        )
+        pipeline = pipeline_state(msgs)["recordPipeline"]
+        by_id = {n["id"]: n for n in pipeline["nodes"]}
+        assert list(by_id)[:6] == ["import", "find_spots", "index", "refine", "integrate", "scale"]
+        assert by_id["find_spots"]["params"] == {"spotfinder.threshold.dispersion.sigma_strong": "4"}
+
+        by_id["find_spots"]["params"] = {"sigma_strong": "5.0"}
+        by_id["index"] = {**by_id["index"], "implementation": "xds", "params": {"MINIMUM_FRACTION_OF_INDEXED_SPOTS": "0.3"}}
+        pipeline["nodes"] = list(by_id.values())
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.apply_params",
+            until=state_seen("pipeline", paramsApplied=7),
+            pipeline=pipeline,
+            seq=7,
+        )
+        find_spots = {}
+        root = {}
+        for msg in msgs:
+            if gui_key(msg) == "find_spots":
+                find_spots.update(msg["params"])
+            if gui_key(msg) == "root":
+                root.update(msg["params"])
+        assert find_spots["sigmaStrong"] == "5.0"
+        assert root["backendArgs"]["index"] == {"MINIMUM_FRACTION_OF_INDEXED_SPOTS": "0.3"}
 
 
 def test_local_pipeline_run(server, image_folder, tmp_path):

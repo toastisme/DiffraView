@@ -9,6 +9,7 @@ import { PluginProvider } from './PluginContext';
 import { UtilsProvider } from './UtilsContext';
 import { ToFLaueProviders } from './tof_laue/ToFLaueMode';
 import { RotationProviders } from './rotation/RotationMode';
+import { PipelineProvider } from './pipeline/PipelineContext';
 
 
 interface AppProviderProps {
@@ -19,6 +20,7 @@ interface AppProviderProps {
 
 const AppProviders: React.FC<AppProviderProps> = ({ children, setAppLoading, setUserMessage }) => {
   return (
+	<PipelineProvider>
 	<RotationProviders>
 	<ToFLaueProviders>
 		<ImportProvider>
@@ -38,6 +40,7 @@ const AppProviders: React.FC<AppProviderProps> = ({ children, setAppLoading, set
 		</ImportProvider>
 	</ToFLaueProviders>
 	</RotationProviders>
+	</PipelineProvider>
   );
 };
 
