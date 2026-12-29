@@ -9,10 +9,10 @@ import functools
 import importlib.util
 import os
 import re
-import shutil
-import subprocess
 import sys
 from typing import Any
+
+from ..execution.steps import run_argv
 
 # DIALS command-line programs often exit 0 even on failure (e.g. a "Sorry: "
 # or "No suitable lattice could be found" message on stderr), so success
@@ -158,13 +158,11 @@ def run_dials_command(args: list[str], cwd: str) -> tuple[bool, str, str]:
 
     Returns (success, stdout, stderr).
     """
-    program = shutil.which(args[0]) or args[0]
-    result = subprocess.run([program, *args[1:]], cwd=cwd, capture_output=True, text=True)
-    stdout, stderr = result.stdout, result.stderr
+    returncode, stdout, stderr = run_argv(args, cwd)
 
     if args[0].startswith("dials_gpu.") and is_gpu_oom(stderr + stdout):
         return run_dials_command([cpu_fallback(args[0]), *args[1:]], cwd)
-    if result.returncode != 0 or any(msg in stderr for msg in _FAILURE_MESSAGES):
+    if returncode != 0 or any(msg in stderr for msg in _FAILURE_MESSAGES):
         return False, stdout, stderr
     return True, stdout, stderr
 

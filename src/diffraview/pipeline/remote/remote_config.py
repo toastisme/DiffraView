@@ -1,6 +1,7 @@
 """
-Configuration for remote DIALS pipeline/training hosts, read from
-~/.diffraview/remote_hosts.json (or $DIFFRAVIEW_REMOTE_HOSTS).
+Configuration for the hosts pipelines run on, read from
+<DiffraView home>/remote_hosts.json (`diffraview_home()`: $DIFFRAVIEW_HOME,
+default ~/.diffraview).
 
 No secrets live here beyond an optional path to an already-working SSH
 private key -- authentication itself is whatever the user's own SSH setup
@@ -18,9 +19,15 @@ import json
 import os
 from dataclasses import asdict, dataclass, field
 
-_DEFAULT_HOSTS_PATH = os.environ.get(
-    "DIFFRAVIEW_REMOTE_HOSTS", os.path.expanduser("~/.diffraview/remote_hosts.json")
-)
+
+
+def diffraview_home() -> str:
+    """Where DiffraView keeps its own settings and run list."""
+    return os.environ.get("DIFFRAVIEW_HOME") or os.path.expanduser("~/.diffraview")
+
+
+def default_hosts_path() -> str:
+    return os.path.join(diffraview_home(), "remote_hosts.json")
 
 
 @dataclass
@@ -39,6 +46,10 @@ class RemoteHost:
     # particular) need their activation script sourced first for `python`
     # to find its own dynamic libraries/site-packages, not just for PATH.
     remote_setup: str | None = None
+    # Run on this machine without ssh (e.g. a Slurm submit host DiffraView runs on)
+    local: bool = False
+    # Submit each processing step to Slurm (execution/slurm.py's SlurmOptions fields)
+    slurm: dict | None = None
     # Absolute path to this repo's checkout on the remote host (its parent
     # directory is what needs to be on sys.path for `python -m
     # diffraview.pipeline.remote.remote_runner` to resolve -- see
@@ -92,7 +103,7 @@ def load_hosts(path: str | None = None) -> dict[str, RemoteHost]:
     Returns {} if the file doesn't exist -- remote execution is simply
     unavailable (no hosts to pick from), not an error.
     """
-    path = path or _DEFAULT_HOSTS_PATH
+    path = path or default_hosts_path()
     if not os.path.exists(path):
         return {}
     with open(path) as f:
@@ -112,7 +123,7 @@ def add_host(host: RemoteHost, path: str | None = None) -> None:
     Raises ValueError if a host with the same name already exists -- adding
     is never a silent overwrite of a hand-edited entry.
     """
-    path = path or _DEFAULT_HOSTS_PATH
+    path = path or default_hosts_path()
     data: dict = {"hosts": []}
     if os.path.exists(path):
         with open(path) as f:

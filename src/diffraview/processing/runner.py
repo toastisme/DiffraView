@@ -12,6 +12,8 @@ import subprocess
 import sys
 from typing import Callable
 
+from ..execution.steps import run_argv_async
+
 
 async def run_command(
     argv: list[str], cwd: str, on_stdout: Callable[[str], None] | None = None
@@ -19,8 +21,12 @@ async def run_command(
     """
     Run argv in cwd and return (stdout, stderr). If the calling task is
     cancelled the process and its children are killed before re-raising.
-    on_stdout is passed stdout as it is written (Python unbuffered).
+    on_stdout is passed stdout as it is written (Python unbuffered). With a
+    Slurm step executor (execution/steps.py) argv runs as a Slurm job.
     """
+    submitted = await run_argv_async(argv, cwd, on_stdout)
+    if submitted is not None:
+        return submitted
     if sys.platform == "win32":
         # No console window per command when run from pythonw
         group_kwargs = {

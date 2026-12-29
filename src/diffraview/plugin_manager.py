@@ -38,6 +38,7 @@ class PluginManager:
         self.logo = None
         self.logo_light = None
         self.server = None
+        self.params_provider = None
         self._server_proc = None
         # Clients connecting together each call start_server
         self._server_lock = threading.Lock()
@@ -98,6 +99,15 @@ class PluginManager:
 
         server = self._parse_server(manifest.get("server"), folder)
 
+        # "module:function" building model predictions for pipeline runs
+        params_provider = manifest.get("paramsProviders")
+        if params_provider is not None and (
+            not isinstance(params_provider, str) or ":" not in params_provider
+        ):
+            raise PluginLoadError(
+                f"{self.MANIFEST_FILENAME}'s 'paramsProviders' must be 'module:function'"
+            )
+
         self.unload()
 
         self.root_dir = folder
@@ -107,6 +117,7 @@ class PluginManager:
         self.logo = logo
         self.logo_light = logo_light
         self.server = server
+        self.params_provider = params_provider
 
         self._start_static_server()
         return self.info()
@@ -228,3 +239,4 @@ class PluginManager:
         self.logo = None
         self.logo_light = None
         self.server = None
+        self.params_provider = None

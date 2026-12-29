@@ -11,6 +11,7 @@ from .viewers import ViewerHandlers
 from .utils import UtilsHandlers
 from .beam_position import BeamPositionHandlers
 from .two_theta_refine import TwoThetaRefineHandlers
+from .pipeline import PipelineHandlers
 
 __all__ = [
     "FileHandlers",
@@ -24,4 +25,5 @@ __all__ = [
     "UtilsHandlers",
     "BeamPositionHandlers",
     "TwoThetaRefineHandlers",
+    "PipelineHandlers",
 ]

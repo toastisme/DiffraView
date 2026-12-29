@@ -11,13 +11,13 @@ Torch-free.
 from __future__ import annotations
 
 import os
-import subprocess
 from concurrent.futures import Future, ProcessPoolExecutor
 from typing import Any
 
 from diffralib.backend import StepInputs, run
 from diffralib.kinds import StepKind
 
+from ..execution.steps import run_argv
 from .dataset_discovery import dataset_output_dir
 from .graph_chain import get_backend
 from .run_record import EXPERIMENT_TYPE
@@ -44,8 +44,8 @@ STEPS: dict[str, tuple[StepKind, dict[str, str], dict[str, str]]] = {
 
 
 def _execute(argv: list[str], cwd: str) -> tuple[str, str]:
-    proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True)
-    return proc.stdout, proc.stderr
+    _, stdout, stderr = run_argv(argv, cwd)
+    return stdout, stderr
 
 
 def _run_backend_step(

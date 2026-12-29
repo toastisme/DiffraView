@@ -1,0 +1,159 @@
+"""
+Pipeline runs through the server (`pipeline.*`): a DIALS pipeline on
+centroid_test_data run as its own process and followed to the end, and
+cancelling a run.
+"""
+
+import asyncio
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from test_pipeline import connected_client, gui_key
+
+from diffraview.execution.hosts import LocalHost
+from diffraview.pipeline.run_spec import run_dir, status_path
+from diffraview.processing import manifest
+from diffraview.processing.steps import StepId
+
+pytestmark = pytest.mark.skipif(not shutil.which("dials.import"), reason="needs DIALS")
+
+CHAIN = [
+    "dials-spot-finding",
+    "dials-indexing",
+    "dials-refinement",
+    "dials-integration",
+    "dials-scaling",
+]
+
+
+def graph(types):
+    nodes = [{"id": f"n{i}", "type": t} for i, t in enumerate(types)]
+    edges = [{"fromNodeId": f"n{i}", "toNodeId": f"n{i + 1}"} for i in range(len(types) - 1)]
+    return {"nodes": nodes, "edges": edges}
+
+
+def pipeline_state(gui_msgs):
+    """The `pipeline` state after these updates."""
+    state = {}
+    for msg in gui_msgs:
+        if gui_key(msg) == "pipeline":
+            state.update(msg["params"])
+    return state
+
+
+def run_state(*states):
+    def check(gui_msgs, _viewer_msgs):
+        run = pipeline_state(gui_msgs).get("run") or {}
+        return run.get("state") in states
+
+    return check
+
+
+def step_running(step):
+    def check(gui_msgs, _viewer_msgs):
+        active = pipeline_state(gui_msgs).get("activeStep") or {}
+        return active.get("node") == step
+
+    return check
+
+
+@pytest.fixture
+def image_folder(centroid_images, tmp_path):
+    folder = tmp_path / "images"
+    folder.mkdir()
+    for image in centroid_images:
+        shutil.copy(image, folder)
+    return folder
+
+
+async def run_local_pipeline(image_folder, work_dir):
+    async with connected_client() as c:
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run",
+            timeout=900,
+            until=run_state("finished", "failed"),
+            imageDirs=[str(image_folder)],
+            workDir=str(work_dir),
+            **graph(CHAIN),
+        )
+        state = pipeline_state(msgs)
+        assert state["run"]["state"] == "finished", state.get("error")
+        assert state["activeStep"] is None
+        results = {r["node"]: r for r in state["stepResults"]}
+        assert results["find_spots"]["output_metrics"]["num_spots"] > 50
+        assert results["integrate"]["output_metrics"]["num_integrated"] > 100
+        assert "scale" in results
+        assert "log_text" not in results["find_spots"]
+        assert "<b>find_spots</b>" in state["log"]
+        (row,) = state["summary"]["rows"]
+        assert state["summary"]["host"] == "local"
+        assert Path(state["summary"]["csvPath"]).is_file()
+
+        listed = (await c.request("pipeline.list_runs", "pipeline"))["runs"]
+        (run,) = [r for r in listed if r["runId"] == state["run"]["runId"]]
+        assert run["state"] == "finished" and run["followed"]
+
+        # A reconnecting client is sent the run again
+    async with connected_client() as c:
+        msgs, _ = await c.run_until_quiet("pipeline.list_scripts", quiet=1)
+        again = pipeline_state(msgs)
+        assert again["run"]["runId"] == state["run"]["runId"]
+        assert again["scripts"][0]["name"] == "radiation_damage"
+        await c.run_until_quiet("pipeline.detach", quiet=1)
+
+    # One folder is processed in the output folder itself
+    steps = manifest.load(str(work_dir))
+    assert {StepId.IMPORT, StepId.FIND_SPOTS, StepId.SCALE} <= set(steps)
+    return state["run"]["runId"]
+
+
+def test_local_pipeline_run(server, image_folder, tmp_path):
+    asyncio.run(run_local_pipeline(image_folder, tmp_path / "work"))
+
+
+async def cancel_pipeline_run(image_folder, work_dir):
+    async with connected_client() as c:
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run",
+            timeout=300,
+            until=step_running("index"),
+            imageDirs=[str(image_folder)],
+            workDir=str(work_dir),
+            **graph(CHAIN),
+        )
+        run_id = pipeline_state(msgs)["run"]["runId"]
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.cancel", timeout=60, until=run_state("stopped", "failed")
+        )
+        assert pipeline_state(msgs)["run"]["state"] == "stopped"
+        await c.run_until_quiet("pipeline.detach", quiet=1)
+    status = json.loads(Path(status_path(run_dir(str(work_dir), run_id))).read_text())
+    assert status["status"] == "stopped"
+    host = LocalHost()
+    for _ in range(20):
+        if not host.is_running(status["pid"]):
+            break
+        await asyncio.sleep(0.5)
+    assert not host.is_running(status["pid"])
+
+
+def test_cancel_pipeline_run(server, image_folder, tmp_path):
+    asyncio.run(cancel_pipeline_run(image_folder, tmp_path / "work"))
+
+
+async def bad_run_reported(tmp_path):
+    async with connected_client() as c:
+        reply = await c.request(
+            "pipeline.run",
+            "pipeline",
+            imageDirs=[str(tmp_path / "missing")],
+            workDir=str(tmp_path / "work"),
+            **graph(CHAIN),
+        )
+        assert "does not exist" in reply["error"]
+
+
+def test_bad_run_reported(server, tmp_path):
+    asyncio.run(bad_run_reported(tmp_path))

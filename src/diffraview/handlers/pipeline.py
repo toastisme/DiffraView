@@ -1,0 +1,301 @@
+"""Pipeline runs (state target `pipeline`; README "Pipelines")."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import subprocess
+
+from diffralib.pipeline import Pipeline
+
+from ..dialogs import select_paths, select_save_path
+from ..execution import runs
+from ..execution.hosts import LOCAL, LocalHost, get_host
+from ..pipeline.graph_chain import graph_pipeline, list_scripts
+from ..pipeline.processing_inputs import ProcessingInputs
+from ..pipeline.remote import remote_config, ssh_executor
+from ..pipeline.run_record import pipeline_steps
+from ..pipeline.run_spec import RunSpec
+from ..router import Run, command
+
+PIPELINE = "pipeline"
+
+# Pipeline Setup's switches (SweepPrepOptions fields, wire name -> field)
+SWEEP_PREP_FIELDS = {
+    "detectBlanks": "detect_blanks",
+    "removeBlanks": "remove_blanks",
+    "estimateGain": "estimate_gain",
+    "searchBeamCentre": "search_beam_centre",
+    "checkIndexingSymmetry": "check_indexing_symmetry",
+}
+
+
+def spec_from_payload(msg: dict, run_id: str, local: bool, params_provider: str | None) -> RunSpec:
+    """The RunSpec of a pipeline.run payload. ValueError, for the user, if it
+    can't run."""
+    if msg.get("pipeline"):
+        pipeline = Pipeline.from_json(msg["pipeline"])
+    else:
+        pipeline = graph_pipeline(
+            msg.get("nodes") or [], msg.get("edges") or [], check_installed=local
+        )
+    image_dirs = [d for d in (msg.get("imageDirs") or []) if d]
+    if not image_dirs:
+        raise ValueError("No image folders to process.")
+    work_dir = msg.get("workDir")
+    if not work_dir:
+        raise ValueError("No output folder.")
+    inputs, problems = ProcessingInputs.from_wire(msg.get("processingInputs")).validate(
+        check_files=local
+    )
+    if problems:
+        raise ValueError("\n".join(problems))
+    steps = pipeline_steps(pipeline)
+    models = {step: path for step, path in (msg.get("models") or {}).items() if step in steps}
+    if models and not params_provider:
+        raise ValueError("Model predictions need a plugin that provides them.")
+    sweep_prep = {
+        name: bool(msg[key]) for key, name in SWEEP_PREP_FIELDS.items() if key in msg
+    }
+    return RunSpec(
+        run_id=run_id,
+        work_dir=work_dir,
+        image_dirs=image_dirs,
+        pipeline=pipeline.to_json(),
+        phil_overrides=dict(msg.get("philOverrides") or {}),
+        determine_symmetry=msg.get("determineSymmetry") is not False,
+        resolution_cutoff=msg.get("resolutionCutoff") is not False,
+        small_molecule=bool(msg.get("smallMolecule")),
+        sweep_prep=sweep_prep,
+        inputs=None if inputs.is_default else inputs.to_wire(),
+        models=models,
+        params_provider=params_provider if models else None,
+        predict_samples=max(1, int(msg.get("predictSamples") or 1)),
+    )
+
+
+def _empty_state() -> dict:
+    return {
+        "run": None,
+        "datasets": {"index": 0, "count": 1, "name": None},
+        "activeStep": None,
+        "stepResults": [],
+        "log": "",
+        "summary": None,
+        "error": None,
+    }
+
+
+class PipelineHandlers:
+    _pipeline_watcher: runs.RunWatcher | None = None
+    _pipeline_watch_task: asyncio.Task | None = None
+
+    async def _pipeline_state(self, params: dict) -> None:
+        await self.update_state(PIPELINE, params)
+
+    async def _pipeline_error(self, error: str) -> None:
+        await self._pipeline_state({"error": error})
+
+    def resend_pipeline_state(self) -> None:
+        """A reconnected client gets the followed run's state again."""
+        if self._pipeline_watcher is not None:
+            self.run_in_background(self._pipeline_state(dict(self._pipeline_watcher.state)))
+
+    def _follow(self, host, entry: dict) -> None:
+        self._stop_following()
+        watcher = runs.RunWatcher(host, entry, self._pipeline_state)
+        self._pipeline_watcher = watcher
+        self._pipeline_watch_task = asyncio.create_task(self._watch(watcher))
+
+    async def _watch(self, watcher: runs.RunWatcher) -> None:
+        try:
+            await watcher.watch()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - e.g. ssh failing mid-run
+            await self._pipeline_error(f"Lost track of the run: {e}")
+        await self._send_runs()
+
+    def _stop_following(self) -> None:
+        if self._pipeline_watch_task is not None:
+            self._pipeline_watch_task.cancel()
+        self._pipeline_watch_task = None
+        self._pipeline_watcher = None
+
+    def _followed_run_id(self) -> str | None:
+        watcher = self._pipeline_watcher
+        return watcher.entry["runId"] if watcher is not None else None
+
+    async def _send_runs(self) -> None:
+        listed = [runs.run_summary(e) for e in runs.load_runs().values()]
+        followed = self._followed_run_id()
+        for run in listed:
+            run["followed"] = run["runId"] == followed
+        listed.sort(key=lambda r: r.get("startedAt") or 0, reverse=True)
+        await self._pipeline_state({"runs": listed})
+
+    @command("pipeline.run")
+    async def run_pipeline(self, msg):
+        loop = asyncio.get_running_loop()
+        try:
+            host = get_host(msg.get("host"))
+            local = isinstance(host, LocalHost)
+            spec = spec_from_payload(
+                msg, runs.new_run_id(), local, self.plugin_manager.params_provider
+            )
+            graph = None
+            if "nodes" in msg:
+                graph = {"nodes": msg["nodes"], "edges": msg.get("edges", [])}
+            entry = await loop.run_in_executor(None, runs.launch, host, spec, graph)
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as e:
+            await self._pipeline_error(str(e))
+            return
+        self._follow(host, entry)
+        await self._send_runs()
+
+    @command("pipeline.cancel", run=Run.INLINE)
+    async def cancel_pipeline(self, msg):
+        run_id = msg.get("runId") or self._followed_run_id()
+        entry = runs.load_runs().get(run_id or "")
+        if entry is None:
+            return
+        host = get_host(entry["host"])
+        stopped = await asyncio.get_running_loop().run_in_executor(None, runs.stop, host, entry)
+        watcher = self._pipeline_watcher
+        if watcher is not None and watcher.entry["runId"] == run_id:
+            watcher.stopped = True
+        elif stopped or entry.get("state") == runs.RUNNING:
+            runs.update_run(run_id, state=runs.STOPPED)
+            await self._send_runs()
+
+    @command("pipeline.list_runs")
+    async def list_pipeline_runs(self, msg):
+        await asyncio.get_running_loop().run_in_executor(None, _refresh_local_runs)
+        await self._send_runs()
+
+    @command("pipeline.attach")
+    async def attach_pipeline_run(self, msg):
+        entry = runs.load_runs().get(msg.get("runId", ""))
+        if entry is None:
+            await self._pipeline_error(f"No run {msg.get('runId')!r}.")
+            return
+        try:
+            host = get_host(entry["host"])
+        except ValueError as e:
+            await self._pipeline_error(str(e))
+            return
+        self._follow(host, entry)
+        await self._send_runs()
+
+    @command("pipeline.detach", run=Run.INLINE)
+    async def detach_pipeline_run(self, msg):
+        self._stop_following()
+        await self._pipeline_state(_empty_state())
+        await self._send_runs()
+
+    @command("pipeline.forget")
+    async def forget_pipeline_run(self, msg):
+        run_id = msg.get("runId")
+        if run_id and run_id == self._followed_run_id():
+            self._stop_following()
+            await self._pipeline_state(_empty_state())
+        runs.forget_run(run_id)
+        await self._send_runs()
+
+    @command("pipeline.list_hosts")
+    async def list_pipeline_hosts(self, msg):
+        await self._send_hosts()
+
+    async def _send_hosts(self) -> None:
+        hosts = [{"name": LOCAL, "slurm": False}] + [
+            {"name": h.name, "slurm": bool(h.slurm)} for h in remote_config.load_hosts().values()
+        ]
+        await self._pipeline_state({"hosts": hosts})
+
+    @command("pipeline.add_host")
+    async def add_pipeline_host(self, msg):
+        name = (msg.get("name") or "").strip()
+        hostname = (msg.get("hostname") or "").strip()
+        try:
+            if not name or not hostname or name == LOCAL:
+                raise ValueError("A host needs a name (not 'local') and a hostname.")
+            host = remote_config.RemoteHost(
+                name=name,
+                hostname=hostname,
+                user=msg.get("user") or None,
+                port=int(msg["port"]) if msg.get("port") else None,
+                ssh_key_path=msg.get("sshKeyPath") or None,
+                remote_python=msg.get("remotePython") or "python3",
+                remote_setup=msg.get("remoteSetup") or None,
+                slurm=msg.get("slurm") or None,
+            )
+            await asyncio.get_running_loop().run_in_executor(None, _check_host, host)
+            remote_config.add_host(host)
+        except (ValueError, RuntimeError, OSError) as e:
+            await self._pipeline_error(str(e))
+            return
+        await self._send_hosts()
+        await self._pipeline_state({"hostAdded": name})
+
+    @command("pipeline.list_scripts")
+    async def list_pipeline_scripts(self, msg):
+        await self._pipeline_state({"scripts": list_scripts()})
+
+    @command("pipeline.browse", run=Run.TASK, status=PIPELINE)
+    async def browse_for_pipeline(self, msg):
+        paths = select_paths(
+            msg,
+            msg.get("title") or "Select",
+            directory=bool(msg.get("directory")),
+            multiple=bool(msg.get("multiple")),
+        )
+        await self._pipeline_state({"browsed": {"field": msg.get("field"), "paths": paths}})
+
+    @command("pipeline.export_summary", run=Run.TASK, status=PIPELINE)
+    async def export_pipeline_summary(self, msg):
+        watcher = self._pipeline_watcher
+        summary = (watcher.state.get("summary") if watcher else None) or {}
+        csv_path = summary.get("csvPath")
+        if not csv_path:
+            await self._pipeline_error("No summary to export.")
+            return
+        text = await asyncio.get_running_loop().run_in_executor(
+            None, watcher.host.read_file, csv_path
+        )
+        if text is None:
+            await self._pipeline_error(f"Could not read {csv_path}.")
+            return
+        path = select_save_path(msg, "Export Pipeline Output", "pipeline_summary.csv")
+        if path is None:
+            return
+        with open(path, "w") as f:
+            f.write(text)
+        await self._pipeline_state({"exported": path})
+
+
+def _check_host(host: remote_config.RemoteHost) -> None:
+    if host.local:
+        return
+    ssh_executor.check_connection(host)
+    ssh_executor.check_remote_env(host)
+
+
+def _refresh_local_runs() -> None:
+    """Runs on this machine listed as running whose process has ended."""
+    for run_id, entry in runs.load_runs().items():
+        if entry.get("state") != runs.RUNNING:
+            continue
+        with contextlib.suppress(ValueError):
+            host = get_host(entry["host"])
+            if not isinstance(host, LocalHost):
+                continue
+            status = runs.read_status(host, entry)
+            if status is None:
+                continue
+            if status["status"] != runs.RUNNING:
+                state = {"finished": runs.FINISHED, "stopped": runs.STOPPED}.get(
+                    status["status"], runs.FAILED
+                )
+                runs.update_run(run_id, state=state)
+            elif not host.is_running(int(status.get("pid") or 0)):
+                runs.update_run(run_id, state=runs.FAILED)

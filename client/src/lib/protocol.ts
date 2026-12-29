@@ -32,7 +32,10 @@ export type ServerRequestType =
   | "viewer.toggle_debug" | "viewer.set_debug_view" | "viewer.toggle_sidebar"
   | "rlv.set_view" | "rlv.mesh.update" | "rlv.mesh.show" | "rlv.mesh.hide"
   | "rlv.mesh.cancel" | "rlv.mesh.ready" | "rlv.mesh.error"
-  | "mask.set_active" | "mask.update" | "mask.store" | "mask.clear";
+  | "mask.set_active" | "mask.update" | "mask.store" | "mask.clear"
+  | "pipeline.run" | "pipeline.cancel" | "pipeline.list_runs" | "pipeline.attach"
+  | "pipeline.detach" | "pipeline.forget" | "pipeline.list_hosts" | "pipeline.add_host"
+  | "pipeline.list_scripts" | "pipeline.browse" | "pipeline.export_summary";
 
 export function serverMessage(
   type: ServerRequestType,
@@ -45,7 +48,49 @@ export function serverMessage(
 export type StateTarget =
   | "root" | "import" | "find_spots" | "index" | "refine" | "integrate"
   | "scale" | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
-  | "plugin" | "utils" | "beam_position" | "two_theta_refine";
+  | "plugin" | "utils" | "beam_position" | "two_theta_refine" | "pipeline";
+
+// The `pipeline` state target (handlers/pipeline.py, execution/runs.py).
+// Updates carry only the keys that changed.
+export type PipelineRunState = "running" | "finished" | "failed" | "stopped";
+
+export interface PipelineRun {
+  runId: string;
+  host: string;
+  workDir: string;
+  imageDirs: string[];
+  startedAt: number | null;
+  state: PipelineRunState;
+  finishedAt: number | null;
+  followed?: boolean;
+}
+
+export interface PipelineStepResult {
+  step: string;  // engine step name ("spotfinder")
+  node: string;  // pipeline node id ("find_spots")
+  dataset: string;
+  output_files: Record<string, string>;
+  output_metrics: Record<string, number>;
+  ok: boolean;
+  series?: Record<string, unknown>;  // script nodes
+  adjusted?: Record<string, unknown>;
+}
+
+export interface PipelineState {
+  run: PipelineRun | null;  // the run followed
+  datasets: { index: number; count: number; name: string | null };
+  activeStep: { step: string; node: string; dataset: string | null } | null;
+  stepResults: PipelineStepResult[];
+  log: string;
+  summary: { rows: Record<string, unknown>[]; csvPath: string | null; host: string } | null;
+  error: string | null;
+  runs?: PipelineRun[];
+  hosts?: { name: string; slurm: boolean }[];
+  hostAdded?: string;
+  scripts?: Record<string, unknown>[];
+  browsed?: { field: string; paths: string[] };
+  exported?: string;
+}
 
 // Steps a backend can run (StepId in processing/steps.py)
 export type StepName =

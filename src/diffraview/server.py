@@ -16,6 +16,7 @@ from .handlers import (
     BeamPositionHandlers,
     FileHandlers,
     MaskHandlers,
+    PipelineHandlers,
     PlannerHandlers,
     PluginHandlers,
     ReflectionHandlers,
@@ -52,6 +53,7 @@ class DiffraViewServer(
     UtilsHandlers,
     BeamPositionHandlers,
     TwoThetaRefineHandlers,
+    PipelineHandlers,
 ):
     """
     Owns the client connections and the active task. Commands are handled by
@@ -233,6 +235,8 @@ class DiffraViewServer(
                 old_ws.close(REPLACED_CLOSE_CODE, "Opened in another window")
             )
         print(f"Connection established with {conn_id}")
+        if conn_id == "gui":
+            self.resend_pipeline_state()
         if self.all_connections_established():
             self.loaded = True
             if self.initial_plugin_dir:

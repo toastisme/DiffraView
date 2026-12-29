@@ -45,8 +45,16 @@ def _download(url, dest, attempts=5):
             time.sleep(10 * attempt)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def diffraview_home(tmp_path_factory):
+    """Hosts and the pipeline run list for the tests, not the user's."""
+    home = tmp_path_factory.mktemp("diffraview_home")
+    os.environ["DIFFRAVIEW_HOME"] = str(home)
+    return home
+
+
 @pytest.fixture(scope="session")
-def server():
+def server(diffraview_home):
     """Start the WebSocket server for the duration of the test session."""
     proc = subprocess.Popen(
         [sys.executable, "-m", "diffraview.server", "127.0.0.1", str(SERVER_PORT)],

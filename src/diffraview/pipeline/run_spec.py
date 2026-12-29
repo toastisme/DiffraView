@@ -1,0 +1,74 @@
+"""A pipeline run: what the run process (run.py) is given, as one JSON file."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from diffralib.pipeline import Pipeline
+
+from .processing_inputs import ProcessingInputs
+from .sweep_prep import SweepPrepOptions
+
+
+@dataclass
+class RunSpec:
+    run_id: str
+    work_dir: str
+    image_dirs: list[str]
+    pipeline: dict  # Pipeline.to_json()
+    # Step name -> .phil text
+    phil_overrides: dict[str, str] = field(default_factory=dict)
+    determine_symmetry: bool = True
+    resolution_cutoff: bool = True
+    small_molecule: bool = False
+    sweep_prep: dict = field(default_factory=dict)  # SweepPrepOptions fields
+    inputs: dict | None = None  # ProcessingInputs.to_wire()
+    # Step name -> model file, predicted by params_provider ("module:function")
+    models: dict[str, str] = field(default_factory=dict)
+    params_provider: str | None = None
+    predict_samples: int = 1
+    # None: steps run directly; else {"type": "slurm", ...SlurmOptions}
+    step_executor: dict | None = None
+
+    def load_pipeline(self) -> Pipeline:
+        return Pipeline.from_json(self.pipeline)
+
+    def sweep_prep_options(self) -> SweepPrepOptions:
+        return SweepPrepOptions(**self.sweep_prep)
+
+    def processing_inputs(self) -> ProcessingInputs:
+        return ProcessingInputs.from_wire(self.inputs)
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, data: dict) -> RunSpec:
+        known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        return cls(**known)
+
+    @classmethod
+    def read(cls, path: str) -> RunSpec:
+        with open(path) as f:
+            return cls.from_json(json.load(f))
+
+
+def run_dir(work_dir: str, run_id: str, paths=os.path) -> str:
+    """Where a run's spec, status and launch log are kept (paths: posixpath
+    for another host)."""
+    return paths.join(work_dir, ".diffraview", run_id)
+
+
+def spec_path(folder: str, paths=os.path) -> str:
+    return paths.join(folder, "spec.json")
+
+
+def status_path(folder: str, paths=os.path) -> str:
+    return paths.join(folder, "status.json")
+
+
+def launch_log_path(folder: str, paths=os.path) -> str:
+    return paths.join(folder, "launch.log")

@@ -240,18 +240,53 @@ extras (sweep preparation, beam centre checks, symmetry, resolution cutoff,
 export formats), the processing report and summary table, and writes
 `diffraview_state.json`, so DiffraView opens the folders it makes.
 
+- **A run is its own process:** `python -m diffraview.pipeline.run --spec
+  spec.json`. The spec (`pipeline/run_spec.py`) holds the pipeline, the
+  image folders, the output folder and the options. The process writes
+  `.diffraview/<run id>/status.json` in the output folder after each step,
+  and touches a heartbeat file beside it every 30 s. It keeps going if
+  DiffraView closes. SIGTERM stops it and its steps (and cancels their Slurm
+  jobs) and records it as stopped.
+- **The server** (`handlers/pipeline.py`, `execution/runs.py`) starts runs
+  and follows one at a time by reading its status file, step logs and
+  heartbeat (state target `pipeline`, see "Message protocol"). A run with no
+  status file after 30 s failed to start (its output is shown), and one whose
+  heartbeat is older than 3 min died. Started runs are listed in
+  `pipeline_runs.json` in DiffraView's folder (`$DIFFRAVIEW_HOME`, default
+  `~/.diffraview`), so a run can be followed again after a restart.
+- **Hosts** (`execution/hosts.py`): a run starts on this machine, or on
+  another over SSH, which needs passwordless login (a key, agent or
+  `~/.ssh/config`) and DiffraView installed in a DIALS environment there.
+  Hosts are listed in `remote_hosts.json` in DiffraView's folder
+  (`pipeline/remote/remote_config.py`), e.g.
+  ```json
+  {"hosts": [
+    {"name": "cluster", "hostname": "login.example.org", "user": "me",
+     "remote_python": "/opt/dials/conda_base/bin/python",
+     "slurm": {"partition": "short", "time": "01:00:00", "mem": "8G"}},
+    {"name": "here-on-slurm", "hostname": "localhost", "local": true,
+     "slurm": {"partition": "short"}}
+  ]}
+  ```
+  `remote_setup` is a command run first (e.g. activating a conda
+  environment). Paths are the host's own; nothing is copied there.
+- **Slurm:** a host with `slurm` options submits each processing command
+  (each DIALS or XDS program) as a Slurm job with `sbatch --wait`
+  (`execution/slurm.py`; `partition`, `account`, `time`, `cpus_per_task`,
+  `mem`, `extra_args`), while the run process itself stays on the host. It
+  is set for the run process and its steps by `$DIFFRAVIEW_STEP_EXECUTOR`
+  (`{"type": "slurm", ...}`; `execution/steps.py`). Setting that for the
+  server submits the interactive tabs' commands too (`processing/runner.py`).
+  Cancelling cancels the job (`scancel`).
 - **Script nodes** run a script from `custom_scripts/` (DiffraLib README,
   "Scripts") on an earlier step's files. They report metrics and plots, and
   can set later steps' params. Scripts are added by pull request.
-- **Running on another host:** `python -m diffraview.pipeline.remote.remote_runner
-  run-pipeline ...` runs a pipeline where it is started and reports through a
-  status file and a heartbeat file, so a run started over SSH
-  (`remote/ssh_executor.py`) keeps going if the connection closes. The host
-  needs DiffraView installed in a DIALS environment. Hosts are listed in
-  `~/.diffraview/remote_hosts.json` (`$DIFFRAVIEW_REMOTE_HOSTS`;
-  `remote/remote_config.py`).
-- **DiffraProc** (machine learning) uses the engine for training and for
-  model predictions of step params.
+- **Model predictions:** a plugin's manifest can name a `paramsProviders`
+  function (`"module:function"`). With `models` (step name: model file) in
+  `pipeline.run`, the run process calls it with (models, output folder,
+  samples) to get the steps' params (DiffraProc, machine learning).
+- `pipeline/remote/remote_runner.py` is the older command line, with one
+  argument per option, used by DiffraProc's remote runs.
 
 The GUI for building and running pipelines is not in DiffraView yet; it is
 DiffraProc's flow graph plugin.
@@ -276,6 +311,25 @@ The client and server exchange JSON over a WebSocket
   messages, and the server sends them `{"channel": "<viewer>", "type", "payload"}`
   (`send_viewer`), or msgpack `{"type", "payload"}` for image and mesh data
   (`send_binary`).
+- Pipeline runs use `pipeline.*` and the `pipeline` state target
+  (`handlers/pipeline.py`, `PipelineState` in `protocol.ts`):
+  - `pipeline.run {nodes, edges | pipeline, imageDirs, workDir, host,
+    philOverrides, processingInputs, determineSymmetry, resolutionCutoff,
+    smallMolecule, detectBlanks, removeBlanks, estimateGain,
+    searchBeamCentre, checkIndexingSymmetry, models, predictSamples}` starts
+    a run and follows it. `pipeline.cancel {runId}` stops it (default: the
+    followed run).
+  - `pipeline.list_runs`, `pipeline.attach {runId}`, `pipeline.detach` and
+    `pipeline.forget {runId}` list started runs, follow one, stop following,
+    and remove one from the list.
+  - `pipeline.list_hosts`, `pipeline.add_host {name, hostname, user, port,
+    sshKeyPath, remotePython, remoteSetup, slurm}`, `pipeline.list_scripts`,
+    `pipeline.browse {field, directory, multiple}` and
+    `pipeline.export_summary`.
+  - The followed run's state is `{run, datasets, activeStep, stepResults,
+    log, summary, error}`; an update carries only what changed, and a
+    reconnecting client is sent all of it. Other updates are `runs`, `hosts`,
+    `hostAdded`, `scripts`, `browsed` and `exported`.
 - Each connection sends `session.connect {id}` (`gui` or the viewer's name).
   If another window connects with the same id, for example a second browser
   tab, the server sends to the new one and closes the old one with code 4001.
