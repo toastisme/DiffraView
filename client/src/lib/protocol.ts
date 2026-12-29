@@ -114,7 +114,9 @@ export type StepName =
 // Viewer tabs a mode can provide (ExperimentMode.viewers)
 export type ViewerName =
   | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
-  | "pipeline_graph" | "pipeline_output";
+  | "pipeline_graph" | "pipeline_output"
+  // a plugin's viewer tab (manifest `viewerTabs`)
+  | `plugin:${string}`;
 
 // The app and pipeline that made an opened folder, if not DiffraView
 // (manifest.load_processed_by)

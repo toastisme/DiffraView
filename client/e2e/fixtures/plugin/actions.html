@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+  <body>
+    <p id="nodes"></p>
+    <p id="error"></p>
+    <button id="run">Run</button>
+    <script>
+      // A plugin's actions page for e2e/plugin.spec.ts
+      const post = (command, body = {}) =>
+        window.parent.postMessage({ channel: "diffraview_plugin", command, ...body }, "*");
+      window.addEventListener("message", (event) => {
+        const msg = event.data;
+        if (event.source !== window.parent || msg?.channel !== "diffraview_plugin") return;
+        if (msg.command === "pipeline.graph") {
+          const ids = (msg.pipeline?.nodes ?? []).map((n) => n.id);
+          document.getElementById("nodes").textContent = "nodes: " + ids.join(",");
+          if (ids.includes("find_spots")) {
+            post("pipeline.annotate", {
+              nodes: { find_spots: { optimised: true, model: "FakeModel", metricLinks: { find_spots: ["f1"] } } },
+            });
+          }
+        } else if (msg.command === "pipeline.status") {
+          document.getElementById("error").textContent = msg.error ? "error: " + msg.error : "";
+        }
+      });
+      document.getElementById("run").onclick = () =>
+        post("pipeline.run", { models: { find_spots: "/no/model.pt" }, predictSamples: 1 });
+      post("pipeline.hello");
+    </script>
+  </body>
+</html>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+  <body>
+    <p id="selected">selected: none</p>
+    <script>
+      // A plugin viewer tab for e2e/plugin.spec.ts
+      window.addEventListener("message", (event) => {
+        const msg = event.data;
+        if (event.source !== window.parent || msg?.channel !== "diffraview_plugin") return;
+        if (msg.command === "pipeline.graph") {
+          document.getElementById("selected").textContent = "pipeline: " + (msg.pipeline ? "yes" : "no");
+        }
+      });
+      window.parent.postMessage({ channel: "diffraview_plugin", command: "pipeline.hello" }, "*");
+    </script>
+  </body>
+</html>

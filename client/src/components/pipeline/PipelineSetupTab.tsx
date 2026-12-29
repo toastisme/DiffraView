@@ -307,7 +307,7 @@ export function PipelineSetupTab() {
     setError, hosts, running,
     imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
     determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
-    smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs,
+    smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, runPayload,
   } = usePipelineContext()
   const [addingHost, setAddingHost] = useState(false)
   const logRef = useRef<HTMLDivElement | null>(null)
@@ -347,17 +347,7 @@ export function PipelineSetupTab() {
 
   const runPipeline = () => {
     if (!canRun) return
-    send("pipeline.run", {
-      pipeline,
-      host,
-      imageDirs,
-      workDir: workDir.trim(),
-      determineSymmetry,
-      resolutionCutoff,
-      smallMolecule,
-      processingInputs,
-      ...sweepPrep,
-    })
+    send("pipeline.run", runPayload())
   }
 
   const totalSteps = pipeline?.nodes.length ?? 1

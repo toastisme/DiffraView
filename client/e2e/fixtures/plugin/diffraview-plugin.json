@@ -1,0 +1,5 @@
+{
+  "name": "Fake Plugin",
+  "actionsEntry": "actions.html",
+  "viewerTabs": [{"id": "fake", "label": "Fake Tab", "entry": "tab.html"}]
+}

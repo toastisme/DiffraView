@@ -1,5 +1,12 @@
 import { ReactNode, createContext, useState, useContext } from 'react';
 
+// A tab a plugin adds to DiffraView's viewers (manifest `viewerTabs`)
+export interface PluginViewerTab {
+  id: string;
+  label: string;
+  url: string;
+}
+
 export interface PluginContextType {
   // Set from the backend (see update_plugin_params in server.py) once a
   // plugin's diffraview-plugin.json manifest has been loaded; null when no
@@ -7,6 +14,9 @@ export interface PluginContextType {
   pluginName: string | null;
   pluginViewerUrl: string | null;
   pluginActionsUrl: string | null;
+  pluginViewerTabs: PluginViewerTab[];
+  // Origin of the plugin's pages, to accept and post messages
+  pluginOrigin: string | null;
   pluginLogoUrl: string | null;
   // Optional light-theme logo (manifest `logoLight`), padded like
   // logo_light.png; pluginLogoUrl is used in both themes without it.
@@ -28,6 +38,7 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
   const [pluginName, setPluginName] = useState<string | null>(null);
   const [pluginViewerUrl, setPluginViewerUrl] = useState<string | null>(null);
   const [pluginActionsUrl, setPluginActionsUrl] = useState<string | null>(null);
+  const [pluginViewerTabs, setPluginViewerTabs] = useState<PluginViewerTab[]>([]);
   const [pluginLogoUrl, setPluginLogoUrl] = useState<string | null>(null);
   const [pluginLogoLightUrl, setPluginLogoLightUrl] = useState<string | null>(null);
   // Which loaded plugin (if any) is currently shown in place of the normal
@@ -46,6 +57,7 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
     "name": setPluginNameAndActivate,
     "viewerUrl": setPluginViewerUrl,
     "actionsUrl": setPluginActionsUrl,
+    "viewerTabs": (tabs: PluginViewerTab[] | null) => setPluginViewerTabs(tabs ?? []),
     "logoUrl": setPluginLogoUrl,
     "logoLightUrl": setPluginLogoLightUrl,
   };
@@ -58,10 +70,14 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
     setPluginName(null);
     setPluginViewerUrl(null);
     setPluginActionsUrl(null);
+    setPluginViewerTabs([]);
     setPluginLogoUrl(null);
     setPluginLogoLightUrl(null);
     setActivePlugin(null);
   };
+
+  const anyUrl = pluginViewerUrl ?? pluginActionsUrl ?? pluginViewerTabs[0]?.url ?? null;
+  const pluginOrigin = anyUrl ? new URL(anyUrl).origin : null;
 
   const updateParams = (params: Record<string, any>) => {
     Object.entries(params).forEach(([key, value]) => {
@@ -79,6 +95,8 @@ export const PluginProvider = ({ children }: { children: ReactNode }) => {
         pluginName,
         pluginViewerUrl,
         pluginActionsUrl,
+        pluginViewerTabs,
+        pluginOrigin,
         pluginLogoUrl,
         pluginLogoLightUrl,
         activePlugin,

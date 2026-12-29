@@ -72,7 +72,7 @@ class DiffraViewServer(
         self.server_addr = server_addr
         self.server_port = server_port
         self.file_manager = OpenFileManager()
-        self.plugin_manager = PluginManager()
+        self.plugin_manager = PluginManager(int(os.environ.get("DIFFRAVIEW_PLUGIN_PORT", "50030")))
         self.connections = {}
         self.cancel_log_stream = True
         self.active_task = None

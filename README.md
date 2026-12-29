@@ -295,6 +295,26 @@ export formats), the processing report and summary table, and writes
 - **Script nodes** run a script from `custom_scripts/` (DiffraLib README,
   "Scripts") on an earlier step's files. They report metrics and plots, and
   can set later steps' params. Scripts are added by pull request.
+  - Link a processing node to the script node: the script reads that node's
+    files and any earlier ones. A script node passes no data on, so it is a
+    side branch. Link it to a later processing node (a params link) to let
+    it set that step's params (only those it declares under `ADJUSTS`);
+    without the link it only reports.
+  - A step's PHIL, lowest to highest precedence: Pipeline Setup's processing
+    inputs, params set by scripts, the node's params. A model prediction
+    replaces the last two. A script value isn't used if the node sets the
+    same parameter, a model predicts the step, or the step isn't run by
+    DIALS; the step's log says which values were used and why others
+    weren't. If the script fails the step runs with its params unchanged.
+  - Each script node writes `script_<node id>/` in the dataset folder (its
+    log, request and result) and is recorded in `diffraview_state.json`.
+  - `radiation_damage.py` looks for radiation damage through the scan: per
+    image it counts strong spots, high-resolution spots (d* above the
+    median) or the summed intensity of all spots, smooths it, and reports
+    each image's value relative to the start. If that falls below
+    `threshold` it asks scaling to exclude the images from there on
+    (`exclude_images`), unless fewer than `min_kept` of the scan would be
+    left.
 - **Model predictions:** a plugin's manifest can name a `paramsProviders`
   function (`"module:function"`). With `models` (node id: model file) in
   `pipeline.run`, the run process calls it with (models by step name,
@@ -425,6 +445,42 @@ Options are a list of `{path, value}`, so repeatable parameters can be added
 more than once; Run sends a repeated path as a list, Save writes each as a
 `path = value` line, and Load returns them as the same list (unknown keys are
 kept and shown as invalid).
+
+### Plugins
+A plugin is a folder with a `diffraview-plugin.json` manifest and built web
+pages, loaded from the Plugins menu or with `--plugin DIR`
+(`plugin_manager.py`). DiffraView serves the folder on port 50030 and shows
+its pages in iframes. Manifest entries, all paths in the folder:
+
+- `name`; at least one of `viewerEntry`, `actionsEntry` and `viewerTabs`.
+- `actionsEntry`: replaces the algorithm tabs while the plugin is picked in
+  the Plugins menu. `viewerEntry` likewise replaces the viewer tabs; without
+  it DiffraView's viewers stay.
+- `viewerTabs`: `[{"id", "label", "entry"}]`, tabs added after DiffraView's
+  viewer tabs while the plugin is loaded (tab id `plugin:<id>`).
+- `logo`, `logoLight`, `server` and `paramsProviders`: see CLAUDE.md and
+  "Pipelines" (model predictions).
+
+Plugin pages can't reach DiffraView's WebSocket; they and DiffraView
+exchange `{"channel": "diffraview_plugin", "command", ...}` by `postMessage`
+(`hooks/usePluginHostRequests.ts`, `usePluginIframeTheme.ts`). DiffraView
+accepts messages only from the plugin's origin and posts only to its
+iframes.
+
+- To the plugin: `update_theme {theme}`; `pipeline.graph {pipeline,
+  selectedNode, nodeTypes, running, setup: {imageDirs, workDir, host,
+  processingInputs}}`, `pipeline.status {run, activeStep, datasets, error}`
+  and `pipeline.results {stepResults, summary}`, each sent when it changes.
+- From the plugin: `pipeline.hello` (send the three `pipeline.*` messages
+  now; a page sends it once loaded), `pipeline.select_node {node}`,
+  `pipeline.annotate {nodes: {id: {optimised, model, metricLinks: {node:
+  [metric]}}}}` (drawn on the graph under each optimised node: its model,
+  and dashed links to the nodes whose metrics it is scored on; replaced by
+  each message, cleared when the pipeline is replaced),
+  `pipeline.run {models, predictSamples}` (runs the pipeline with Pipeline
+  Setup's inputs and the plugin's model predictions), `pipeline.cancel` and
+  `open_processing_folder {folder}` (switches back to DiffraView and opens
+  the folder).
 
 ### Adding a viewer, mode or backend
 - **Viewer tab**: add a `Trigger` and `Panel` in

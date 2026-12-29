@@ -20,7 +20,7 @@ class PluginManager:
     Loads third-party DiffraView plugins.
 
     A plugin is any folder containing a `diffraview-plugin.json` manifest
-    (name, viewerEntry, optional actionsEntry, optional logo) plus pre-built
+    (name; optional viewerEntry, actionsEntry, viewerTabs, logo) plus pre-built
     static web assets. The manifest's entries are served over a small stdlib
     HTTP server so the client can load them in an iframe regardless of where
     the client is running relative to the server.
@@ -35,6 +35,7 @@ class PluginManager:
         self.name = None
         self.viewer_entry = None
         self.actions_entry = None
+        self.viewer_tabs = []
         self.logo = None
         self.logo_light = None
         self.server = None
@@ -67,10 +68,14 @@ class PluginManager:
 
         if not name or not isinstance(name, str):
             raise PluginLoadError(f"{self.MANIFEST_FILENAME} is missing a valid 'name'")
-        if not viewer_entry or not isinstance(viewer_entry, str):
-            raise PluginLoadError(f"{self.MANIFEST_FILENAME} is missing a valid 'viewerEntry'")
-        if not os.path.isfile(os.path.join(folder, viewer_entry)):
-            raise PluginLoadError(f"viewerEntry '{viewer_entry}' not found in {folder}")
+        if viewer_entry is not None:
+            if not isinstance(viewer_entry, str):
+                raise PluginLoadError(
+                    f"{self.MANIFEST_FILENAME}'s 'viewerEntry' must be a string or null"
+                )
+            if not os.path.isfile(os.path.join(folder, viewer_entry)):
+                raise PluginLoadError(f"viewerEntry '{viewer_entry}' not found in {folder}")
+        viewer_tabs = self._parse_viewer_tabs(manifest.get("viewerTabs"), folder)
 
         if actions_entry is not None:
             if not isinstance(actions_entry, str):
@@ -79,6 +84,11 @@ class PluginManager:
                 )
             if not os.path.isfile(os.path.join(folder, actions_entry)):
                 raise PluginLoadError(f"actionsEntry '{actions_entry}' not found in {folder}")
+
+        if not (viewer_entry or actions_entry or viewer_tabs):
+            raise PluginLoadError(
+                f"{self.MANIFEST_FILENAME} needs a 'viewerEntry', 'actionsEntry' or 'viewerTabs'"
+            )
 
         if logo is not None:
             if not isinstance(logo, str):
@@ -114,6 +124,7 @@ class PluginManager:
         self.name = name
         self.viewer_entry = viewer_entry
         self.actions_entry = actions_entry
+        self.viewer_tabs = viewer_tabs
         self.logo = logo
         self.logo_light = logo_light
         self.server = server
@@ -127,8 +138,12 @@ class PluginManager:
         base_url = f"http://127.0.0.1:{self.port}/"
         return {
             "name": self.name,
-            "viewerUrl": base_url + self.viewer_entry,
+            "viewerUrl": (base_url + self.viewer_entry) if self.viewer_entry else None,
             "actionsUrl": (base_url + self.actions_entry) if self.actions_entry else None,
+            "viewerTabs": [
+                {"id": t["id"], "label": t["label"], "url": base_url + t["entry"]}
+                for t in self.viewer_tabs
+            ],
             # Replaces DiffraView's own top-right logo while this plugin is
             # active (see App.tsx) -- optional so a plugin without a `logo`
             # entry just keeps DiffraView's default.
@@ -152,6 +167,27 @@ class PluginManager:
         self._httpd = ThreadingHTTPServer(("127.0.0.1", self.port), handler)
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
+
+    def _parse_viewer_tabs(self, tabs, folder):
+        """Tabs added to DiffraView's viewers: [{"id", "label", "entry"}]."""
+        if tabs is None:
+            return []
+        name = self.MANIFEST_FILENAME
+        if not isinstance(tabs, list):
+            raise PluginLoadError(f"{name}'s 'viewerTabs' must be a list")
+        result, ids = [], set()
+        for tab in tabs:
+            if not isinstance(tab, dict) or not all(
+                isinstance(tab.get(k), str) and tab.get(k) for k in ("id", "label", "entry")
+            ):
+                raise PluginLoadError(f"{name}'s 'viewerTabs' need an 'id', 'label' and 'entry'")
+            if tab["id"] in ids:
+                raise PluginLoadError(f"{name}'s viewer tab id '{tab['id']}' is repeated")
+            if not os.path.isfile(os.path.join(folder, tab["entry"])):
+                raise PluginLoadError(f"viewer tab entry '{tab['entry']}' not found in {folder}")
+            ids.add(tab["id"])
+            result.append({k: tab[k] for k in ("id", "label", "entry")})
+        return result
 
     def _parse_server(self, server, folder):
         """
@@ -236,6 +272,7 @@ class PluginManager:
         self.name = None
         self.viewer_entry = None
         self.actions_entry = None
+        self.viewer_tabs = []
         self.logo = None
         self.logo_light = None
         self.server = None

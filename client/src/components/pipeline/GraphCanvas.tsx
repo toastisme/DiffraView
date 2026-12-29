@@ -4,6 +4,7 @@ import {
   addNode, connect, groups as pipelineGroups, IMPORT, isScript, links, moveNodes, newPipeline, position,
   removeLink, removeNode, SCRIPT_PREFIX, setGroups, specLookup, updateNode, uniqueId,
 } from "@/lib/pipelineGraph"
+import { AnnotationOverlay } from "./AnnotationOverlay"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { Button } from "@/components/ui/button"
 import { GraphNode } from "./GraphNode"
@@ -36,7 +37,7 @@ const itemClass =
 export function GraphCanvas() {
   const {
     pipeline, setPipeline, editPipeline, nodeTypes, scripts, selectedNodeId, setSelectedNodeId,
-    activeStep, running,
+    activeStep, running, annotations,
   } = usePipelineContext()
 
   const containerRef = useRef<HTMLDivElement>(null)
@@ -285,6 +286,7 @@ export function GraphCanvas() {
               setLinkMenu({ ...toMenu(x, y), source, target })
             }}
           />
+          <AnnotationOverlay nodes={nodes} annotations={annotations} />
           {nodes.map((node) => (
             <GraphNode
               key={node.id}

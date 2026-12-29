@@ -66,6 +66,14 @@ export interface PipelineSummary {
 
 export type BrowseField = "imageDirs" | "workDir" | "reference"
 
+// A plugin's note on a node (pipeline.annotate), drawn on the graph
+export interface NodeAnnotation {
+  optimised?: boolean
+  model?: string
+  // node id -> metrics of that node the model is scored on
+  metricLinks?: Record<string, string[]>
+}
+
 interface PipelineContextType {
   // null until one is loaded or made
   pipeline: Pipeline | null
@@ -119,6 +127,11 @@ interface PipelineContextType {
   // Fill the step tabs from the pipeline again (a new dataset's tabs)
   requestApply: () => void
 
+  annotations: Record<string, NodeAnnotation>
+  setAnnotations: (annotations: Record<string, NodeAnnotation>) => void
+  // pipeline.run's payload for the current setup
+  runPayload: () => Record<string, unknown>
+
   updateParams: (params: Record<string, any>) => void
 }
 
@@ -154,6 +167,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [applyRequest, setApplyRequest] = useState(0)
   const applySent = useRef(0)
   const [paramsApplied, setParamsApplied] = useState(false)
+  const [annotations, setAnnotations] = useState<Record<string, NodeAnnotation>>({})
 
   const setSweepPrep = (patch: Partial<SweepPrep>) => setSweepPrepState((prev) => ({ ...prev, ...patch }))
   const setProcessingInputs = (patch: Partial<ProcessingInputs>) =>
@@ -168,12 +182,25 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const setPipeline = (value: Pipeline | null) => {
     setPipelineState(value && layout(value))
     setSelectedNodeId(null)
+    setAnnotations({})
     requestApply()
   }
 
   const editPipeline = (edit: (pipeline: Pipeline) => Pipeline | null) => {
     setPipelineState((prev) => (prev === null ? prev : edit(prev) ?? prev))
   }
+
+  const runPayload = () => ({
+    pipeline,
+    host,
+    imageDirs,
+    workDir: workDir.trim(),
+    determineSymmetry,
+    resolutionCutoff,
+    smallMolecule,
+    processingInputs,
+    ...sweepPrep,
+  })
 
   const onBrowsed = ({ field, paths }: { field: BrowseField; paths: string[] }) => {
     if (!paths.length) return
@@ -230,6 +257,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
         smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,
         applyRequest, applySent, paramsApplied, requestApply,
+        annotations, setAnnotations, runPayload,
         updateParams,
       }}
     >

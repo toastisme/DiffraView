@@ -28,6 +28,7 @@ class PluginHandlers:
                 "name": None,
                 "viewerUrl": None,
                 "actionsUrl": None,
+                "viewerTabs": [],
                 "logoUrl": None,
                 "logoLightUrl": None,
             },
