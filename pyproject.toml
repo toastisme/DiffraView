@@ -37,9 +37,10 @@ diffraview-server = "diffraview.server:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# The built web client, copied in by `npm run build:web` in client/.
+# The built web client (copied in by `npm run build:web` in client/) and the
+# scripts custom pipeline nodes can run.
 [tool.setuptools.package-data]
-diffraview = ["web/**/*"]
+diffraview = ["web/**/*", "custom_scripts/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

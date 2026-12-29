@@ -231,6 +231,31 @@ produced them, so each processing step can be run by a different program.
   Clear removes the polygons and any stored mask.
 - Reciprocal space mesh draws image data as an isosurface
 
+### Pipelines
+`diffraview.pipeline` runs a whole pipeline on folders of images, without
+the GUI: each step a DIALS or XDS step class (`*_step.py`, `backend_step.py`),
+walked in pipeline order (`pipeline_walker.py`, `pipeline_runner.py`). Each
+folder's images are imported together and processed jointly. It adds xia2's
+extras (sweep preparation, beam centre checks, symmetry, resolution cutoff,
+export formats), the processing report and summary table, and writes
+`diffraview_state.json`, so DiffraView opens the folders it makes.
+
+- **Script nodes** run a script from `custom_scripts/` (DiffraLib README,
+  "Scripts") on an earlier step's files. They report metrics and plots, and
+  can set later steps' params. Scripts are added by pull request.
+- **Running on another host:** `python -m diffraview.pipeline.remote.remote_runner
+  run-pipeline ...` runs a pipeline where it is started and reports through a
+  status file and a heartbeat file, so a run started over SSH
+  (`remote/ssh_executor.py`) keeps going if the connection closes. The host
+  needs DiffraView installed in a DIALS environment. Hosts are listed in
+  `~/.diffraview/remote_hosts.json` (`$DIFFRAVIEW_REMOTE_HOSTS`;
+  `remote/remote_config.py`).
+- **DiffraProc** (machine learning) uses the engine for training and for
+  model predictions of step params.
+
+The GUI for building and running pipelines is not in DiffraView yet; it is
+DiffraProc's flow graph plugin.
+
 ### Message protocol
 The client and server exchange JSON over a WebSocket
 (`src/diffraview/protocol.py`, `client/src/lib/protocol.ts`).

@@ -50,10 +50,13 @@ test:
   imports:
     - diffraview.launcher
     - diffraview.static_files
+    - diffraview.pipeline.pipeline_runner
+    - diffraview.pipeline.remote.remote_runner
   commands:
     - test -f $PREFIX/Menu/diffraview.json
     - diffraview --help
     - python -c "from diffraview.static_files import web_client_available; assert web_client_available()"
+    - python -c "from diffraview.pipeline.graph_chain import list_scripts; assert list_scripts()"
 
 about:
   home: https://github.com/toastisme/diffraview
