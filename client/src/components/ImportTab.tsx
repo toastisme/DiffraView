@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import { faFileText, faFolder, faFolderOpen } from '@fortawesome/free-solid-svg-icons';
 import { faFileImage } from '@fortawesome/free-solid-svg-icons';
-import { useImportContext } from "@/contexts/ImportContext";
+import { importArgs, useImportContext } from "@/contexts/ImportContext";
+import { usePipelineContext } from "@/contexts/pipeline/PipelineContext";
 import { useRootContext } from "@/contexts/RootContext"
 import { Status } from "../types"
 import {
@@ -44,44 +45,22 @@ export function ImportTab() {
     processedBy,
    } = useImportContext();
 
-  function getAlgorithmOptions() {
-
-    const algorithmOptions: Record<string, string> = {}
-
-    const keyValuePairs = advancedOptions.split(" ");
-
-    keyValuePairs.forEach((pair) => {
-      const [key, value] = pair.split("=");
-      if (key != "" && value != undefined) {
-        algorithmOptions[key] = value;
-      }
-    });
-
-    return algorithmOptions;
-  }
+  const { imageDirs } = usePipelineContext();
+  const getAlgorithmOptions = () => importArgs(advancedOptions);
+  const waitingForFolder = processingDir === "" && imageDirs.length > 0;
 
   function getReducedProcessingDir(dirPath: string){
     const parts = dirPath.split(/[\\/]/);
     return parts.pop();
   }
 
-  async function browseImagesForImport() {
-      const algorithmOptions = getAlgorithmOptions();
-        setBrowseImagesEnabled(false);
-        serverWS.current?.send(await withSelectedPaths("file.import_images", {
-          "backend" : softwareBackend,
-          "args": algorithmOptions
-        }, { title: "Select files", multiple: true }));
-
-  }
-
-  // Each folder is imported as its own file (a dataset, as in a pipeline)
-  async function browseFoldersForImport() {
-      setBrowseImagesEnabled(false);
-      serverWS.current?.send(await withSelectedPaths("file.import_folders", {
-        "backend" : softwareBackend,
-        "args": getAlgorithmOptions()
-      }, { title: "Select image folders", directory: true, multiple: true }));
+  // Picks the images (Pipeline Setup's too); useImportOnInputs imports them once
+  // a processing folder is set. Each folder is imported as its own file.
+  async function browseForImport(directory: boolean) {
+      const title = directory ? "Select image folders" : "Select files";
+      serverWS.current?.send(await withSelectedPaths("pipeline.browse", {
+        field: "importImages", title, directory, multiple: true,
+      }, { title, directory, multiple: true }));
   }
 
   async function browseToSetProcessingFolder() {
@@ -101,7 +80,8 @@ export function ImportTab() {
     <div className="flex items-center w-full gap-4">
         <Button
           disabled={!browseImagesEnabled}
-          onClick={browseImagesForImport}
+          onClick={() => browseForImport(false)}
+          data-testid="import-images"
         >
           <FontAwesomeIcon
             icon={faFileImage}
@@ -112,7 +92,7 @@ export function ImportTab() {
         <Button
           variant={"secondary"}
           disabled={!browseImagesEnabled}
-          onClick={browseFoldersForImport}
+          onClick={() => browseForImport(true)}
           data-testid="import-folders"
           title="Import every image in one or more folders; each folder is one dataset"
         >
@@ -140,7 +120,7 @@ export function ImportTab() {
               <p>
                 Set the folder where processing files are stored (also Pipeline Setup's). <br/>
                 Each import and pipeline run makes its own dv_&lt;time&gt; folder in it.<br/>
-                If none is set they go in the same folder as the images.<br/>
+                Images are imported once it is set.<br/>
                 Current directory: {processingDir === "" ? "None"  : processingDir}
               </p>
             </TooltipContent>
@@ -169,6 +149,11 @@ export function ImportTab() {
         placeholder="See Documentation for full list of options"
       />
     </div>
+    {waitingForFolder && (
+      <p className="text-xs text-amber-500" data-testid="import-needs-folder">
+        Choose a processing folder to import {imageDirs.length === 1 ? "the image" : "the images"}.
+      </p>
+    )}
     {processedBy && <ProcessedByPanel processedBy={processedBy} />}
   </CardHeader>
 

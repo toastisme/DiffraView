@@ -64,7 +64,8 @@ export interface PipelineSummary {
   reportPath?: string | null
 }
 
-export type BrowseField = "imageDirs" | "workDir" | "reference"
+// importImages: the Import tab's pick, which replaces the images
+export type BrowseField = "imageDirs" | "importImages" | "workDir" | "reference"
 
 // A plugin's note on a node (pipeline.annotate), drawn on the graph
 export interface NodeAnnotation {
@@ -108,6 +109,8 @@ interface PipelineContextType {
   // The processing folder, shared with Import; blank: beside the images
   workDir: string
   setWorkDir: (dir: string) => void
+  // The images last imported (imageInputs); others are imported once workDir is set
+  importedInputs: string[]
   host: string
   setHost: (host: string) => void
   determineSymmetry: boolean
@@ -164,6 +167,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [exported, setExported] = useState<string | null>(null)
   const [imageDirs, setImageDirs] = useState<string[]>([])
   const [workDir, setWorkDir] = useState("")
+  const [importedInputs, setImportedInputs] = useState<string[]>([])
   const [host, setHost] = useState("local")
   const [determineSymmetry, setDetermineSymmetry] = useState(true)
   const [resolutionCutoff, setResolutionCutoff] = useState(true)
@@ -214,6 +218,8 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     if (!paths.length) return
     if (field === "imageDirs") {
       setImageDirs((prev) => [...prev, ...paths.filter((p) => !prev.includes(p))])
+    } else if (field === "importImages") {
+      setImageDirs(paths)
     } else if (field === "workDir") {
       setWorkDir(paths[0])
     } else if (field === "reference") {
@@ -240,7 +246,10 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     graphPath: setGraphPath,
     browsed: onBrowsed,
     // What Import last imported: the images a run processes
-    imageInputs: (paths: string[]) => setImageDirs(paths),
+    imageInputs: (paths: string[]) => {
+      setImageDirs(paths)
+      setImportedInputs(paths)
+    },
     exported: setExported,
     paramsApplied: (seq: number) => {
       if (seq === applySent.current) setParamsApplied(true)
@@ -264,7 +273,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         nodeTypes, templates, scripts,
         run, datasets, activeStep, stepResults, log, summary, error, setError, runs, hosts, hostAdded,
         exported, running: run?.state === "running",
-        imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
+        imageDirs, setImageDirs, workDir, setWorkDir, importedInputs, host, setHost,
         determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
         smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,
         applyRequest, applySent, paramsApplied, requestApply,

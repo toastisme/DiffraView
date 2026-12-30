@@ -1,6 +1,7 @@
 """Opening image files and processing folders."""
 
 import asyncio
+import os
 from os.path import basename
 
 from ..processing.steps import StepId
@@ -47,6 +48,42 @@ class FileHandlers:
             await self.update_state("pipeline", {"imageInputs": imported})
         else:
             await self.update_state("import", {"browseImagesEnabled": True})
+
+    @command("file.import_inputs", run=Run.TASK, status="import")
+    async def import_inputs(self, msg):
+        """
+        Pipeline Setup's Images (files and/or folders) imported into processingDir,
+        once both are set: one file per folder, as a run's datasets.
+        """
+        self.processing_dir = (msg.get("processingDir") or "").strip() or self.processing_dir
+        if not self.processing_dir:
+            await self.update_state(
+                "import",
+                {"status": Status.Failed.value, "log": "Choose a processing folder to import."},
+            )
+            return
+        paths = list(msg.get("paths") or [])
+        groups: dict[str, list[str]] = {}
+        for path in paths:
+            if os.path.isdir(path):
+                groups[path] = await asyncio.to_thread(image_files, path)
+            else:
+                groups.setdefault(os.path.dirname(path), []).append(path)
+        imported = False
+        self._announce_import_inputs = False
+        try:
+            for folder, filenames in groups.items():
+                if not filenames:
+                    await self.update_state(
+                        "import", {"status": Status.Failed.value, "log": f"No images in {folder}"}
+                    )
+                    continue
+                if await self.execute_step(StepId.IMPORT, {**msg, "filenames": filenames}):
+                    imported = True
+        finally:
+            self._announce_import_inputs = True
+        if imported:
+            await self.update_state("pipeline", {"imageInputs": paths})
 
     @command("file.set_processing_dir", run=Run.INLINE)
     async def set_processing_dir(self, msg):

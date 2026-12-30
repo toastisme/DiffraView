@@ -16,6 +16,16 @@ export interface ImportContextType extends DefaultAlgorithmContextType {
 	processedBy: ProcessedBy | null;
 }
 
+// The Advanced Options text ("key=value ...") as import args
+export function importArgs(advancedOptions: string): Record<string, string> {
+  const args: Record<string, string> = {}
+  for (const pair of advancedOptions.split(" ")) {
+    const [key, value] = pair.split("=")
+    if (key !== "" && value !== undefined) args[key] = value
+  }
+  return args
+}
+
 const ImportContext = createContext<ImportContextType | undefined>(undefined);
 
 export const ImportProvider = ({ children }: { children: ReactNode }) => {

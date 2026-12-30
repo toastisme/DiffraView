@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { usePipelineContext, type BrowseField, type SweepPrep } from "@/contexts/pipeline/PipelineContext"
 import { useRootContext } from "@/contexts/RootContext"
+import { useImportContext } from "@/contexts/ImportContext"
+import { Status } from "@/types"
 import type { Pipeline } from "@/lib/diffralib"
 import { serverMessage, type PipelineRun, type PipelineRunState, type PipelineTemplate } from "@/lib/protocol"
 import { addNode, connect, newPipeline, specLookup } from "@/lib/pipelineGraph"
@@ -282,7 +284,7 @@ function DirField({ label, value, onChange, remote, onBrowse, disabled, title, p
               onClick={() => onChange("")}
               disabled={disabled}
               className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-destructive disabled:opacity-50"
-              title="Use the default"
+              title="Clear"
               data-testid="clear-work-dir"
             >
               <X size={12} />
@@ -412,6 +414,7 @@ export function PipelineSetupTab() {
     determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
     smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, runPayload,
   } = usePipelineContext()
+  const { status: importStatus } = useImportContext()
   const [addingHost, setAddingHost] = useState(false)
   const logRef = useRef<HTMLDivElement | null>(null)
 
@@ -445,8 +448,9 @@ export function PipelineSetupTab() {
   const hasIndexing = kinds.has("index")
   const hasScaling = kinds.has("scale")
   const remote = host !== "local"
+  const importing = importStatus === Status.Loading
   const otherRuns = runs.filter((r) => !r.followed)
-  const canRun = !!pipeline && !running && kinds.size > 1 && imageDirs.length > 0 && (!remote || !!workDir.trim())
+  const canRun = !!pipeline && !running && kinds.size > 1 && imageDirs.length > 0 && !!workDir.trim() && !importing
 
   const runPipeline = () => {
     if (!canRun) return
@@ -553,8 +557,8 @@ export function PipelineSetupTab() {
           remote={remote}
           onBrowse={() => browse("workDir", "Select the processing folder", true)}
           disabled={running}
-          placeholder={remote ? "" : "Beside the images"}
-          title="Shared with Import. Each run makes its own dv_<time> folder here; several image folders each get a subfolder of that"
+          placeholder={remote ? "" : "Required: the images are imported once it is set"}
+          title="Shared with Import. Each import and run makes its own dv_<time> folder here; several image folders each get a subfolder of that"
         />
 
         <div className="flex items-center gap-4 flex-wrap">

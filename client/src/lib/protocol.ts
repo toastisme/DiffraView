@@ -38,7 +38,7 @@ export type ServerRequestType =
   | "pipeline.run" | "pipeline.cancel" | "pipeline.list_runs" | "pipeline.attach"
   | "pipeline.detach" | "pipeline.forget" | "pipeline.list_hosts" | "pipeline.add_host"
   | "pipeline.list_scripts" | "pipeline.browse" | "pipeline.export_summary"
-  | "pipeline.node_types" | "pipeline.load_template" | "pipeline.load_graph" | "pipeline.save_graph"
+  | "file.import_inputs" | "pipeline.node_types" | "pipeline.load_template" | "pipeline.load_graph" | "pipeline.save_graph"
   | "pipeline.apply_params";
 
 export function serverMessage(

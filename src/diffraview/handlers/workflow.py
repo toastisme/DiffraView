@@ -151,6 +151,7 @@ class WorkflowHandlers:
             await after(output_params, args)
 
         self.clean_up_after_task()
+        return finished
 
     async def _send_reflection_table(self, output_params, calculated=False):
         """Send the reflection table in output_params to the viewers."""
@@ -199,11 +200,15 @@ class WorkflowHandlers:
         if finished:
             await self.notify(CAPABILITIES, **self.file_manager.get_capabilities())
 
+    # file.import_inputs sends its inputs itself, after all its imports
+    _announce_import_inputs = True
+
     async def _after_import(self, output_params, args):
         # The images to run a pipeline on (a folder import sends its folders after)
-        await self.update_state(
-            "pipeline", {"imageInputs": self.file_manager.selected_file.file_paths}
-        )
+        if self._announce_import_inputs:
+            await self.update_state(
+                "pipeline", {"imageInputs": self.file_manager.selected_file.file_paths}
+            )
         await self.update_state("experiment_viewer", {"status": "Loading"})
 
         # First send experiment details

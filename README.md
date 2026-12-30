@@ -349,11 +349,21 @@ export formats), the processing report and summary table, and writes
     folders of `file.import_folders`, which imports each folder's images,
     as dxtbx recognises them, as its own file). The processing folder is
     one setting for both views (Import's Processing Folder, Pipeline Setup's
-    field; `file.set_processing_dir`, `processing_dir` on the server).
-    Blank, processing goes beside the (first) images. Each import and each
-    run makes its own `dv_<date>_<time>` folder in it
-    (`processing/folders.py`), so a run never writes into an import's
-    folder. A remote run needs the folder set.
+    field; `file.set_processing_dir`, `processing_dir` on the server), and
+    the client asks for it before anything is imported or run. Import's
+    Browse and Folders only pick the images (`pipeline.browse` field
+    `importImages`, which replaces Pipeline Setup's; its Add Images/Add
+    Folder add to them). Once images and the folder are both set, in either
+    view, `useImportOnInputs` imports them (`file.import_inputs {paths,
+    processingDir}`: one file per folder, picked images grouped by theirs;
+    `imageInputs` sent once, after all of them), so the experiment type, and
+    the Details view's tabs, are known before a run. Changing the images
+    imports again; changing only the folder doesn't. Not for remote runs,
+    whose folder is on the host. The server still accepts a blank folder
+    (processing beside the first images) from older clients and scripts.
+    Each import and each run makes its own `dv_<date>_<time>` folder in it
+    (`processing/folders.py`, made with its parents), so a run never writes
+    into an import's folder.
   - **A run shows its dataset as it goes:** after each step of a run on this
     computer (import, find spots, ...), its folder is opened as the current
     file, so the viewers show the images, then the spots, crystal and so on

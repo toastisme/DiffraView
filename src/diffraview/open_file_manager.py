@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 from io import FileIO
-from os import mkdir, rmdir
+from os import makedirs, mkdir, rmdir
 from os.path import isdir, join, splitext, dirname, basename
 
 from typing import Tuple, Dict, Union
@@ -73,7 +73,7 @@ class OpenFileManager:
 
     def create_processing_dir(self, file_dir: str):
         processing_dir = new_processing_dir(file_dir)
-        mkdir(processing_dir)
+        makedirs(processing_dir)
         return processing_dir
 
     def add_active_file(self, msg, user_processing_dir=None) -> None:

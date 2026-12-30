@@ -126,6 +126,11 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await sendToServer(page, "pipeline.browse", { field: "imageDirs", paths: [imageDir] });
   await sendToServer(page, "pipeline.browse", { field: "workDir", paths: [workDir] });
   await expect(page.getByText(workDir)).toBeVisible();
+  // With both set the images are imported, so the tabs know the experiment type
+  await view(page, "details");
+  await expect(algorithmTab(page, "Find Spots")).toBeEnabled({ timeout: 120_000 });
+  await view(page, "pipeline");
+  await expect(page.getByTestId("run-pipeline")).toBeEnabled({ timeout: 60_000 });
   // A server that ran pipelines before still follows its last run
   const detach = page.getByRole("button", { name: "Detach" });
   if (await detach.isVisible()) await detach.click();
@@ -163,4 +168,25 @@ test("Load Pipeline offers xia2 templates, then a file", async ({ page }) => {
   for (const node of ["find_spots", "index", "refine", "integrate", "scale", "export_scaled"]) {
     await expect(page.getByTestId(`graph-node-${node}`)).toBeVisible();
   }
+});
+
+test("Import waits for a processing folder, then imports", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.goto(`/?port=${SERVER_PORT}`);
+  await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
+  await page.waitForTimeout(2000); // the viewers connect
+  await view(page, "details");
+  const image = path.join(imageDir, fs.readdirSync(imageDir).filter((n) => n.endsWith(".cbf")).sort()[0]);
+  await sendToServer(page, "file.set_processing_dir", { path: "" });
+  await sendToServer(page, "pipeline.browse", { field: "importImages", paths: [image] });
+  await expect(page.getByTestId("import-needs-folder")).toBeVisible();
+  const folder = path.join(workDir, "import");
+  fs.mkdirSync(folder, { recursive: true });
+  await sendToServer(page, "file.set_processing_root", { paths: [folder] });
+  await expect(page.getByTestId("import-needs-folder")).toHaveCount(0);
+  await expect.poll(() => fs.readdirSync(folder).filter((n) => n.startsWith("dv_")).length, { timeout: 60_000 }).toBe(1);
+  await expect(page.getByTestId("import-images")).toContainText(path.basename(image), { timeout: 120_000 });
+  // Pipeline Setup shows what was imported
+  await view(page, "pipeline");
+  await expect(page.getByTestId("image-inputs")).toContainText(path.basename(image));
 });

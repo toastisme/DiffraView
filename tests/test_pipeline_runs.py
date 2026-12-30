@@ -322,3 +322,45 @@ async def mask_kept_in_rerun(image_folder):
 
 def test_mask_kept_in_rerun(server, image_folder):
     asyncio.run(mask_kept_in_rerun(image_folder))
+
+
+async def import_inputs(image_folder, tmp_path):
+    """Pipeline Setup's Images: nothing without a processing folder; then one
+    file per folder (picked images grouped by theirs), announced once."""
+    other = tmp_path / "other"
+    other.mkdir()
+    (moved,) = sorted(image_folder.glob("*.cbf"))[-1:]
+    shutil.move(moved, other / moved.name)
+    paths = [str(image_folder), str(other / moved.name)]
+    async with connected_client() as c:
+        await c.run_until_quiet("file.set_processing_dir", quiet=0.5, path="")
+        msgs, _ = await c.run_until_quiet(
+            "file.import_inputs",
+            until=state_seen("import", status="Failed"),
+            paths=paths,
+            processingDir="",
+            backend="DIALS",
+            args={},
+        )
+        assert "processing folder" in [m for m in msgs if gui_key(m) == "import"][-1]["params"]["log"]
+
+        root = tmp_path / "processing" / "new"
+        msgs, _ = await c.run_until_quiet(
+            "file.import_inputs",
+            timeout=300,
+            until=state_seen("pipeline", has="imageInputs"),
+            paths=paths,
+            processingDir=str(root),
+            backend="DIALS",
+            args={},
+        )
+        announced = [m["params"]["imageInputs"] for m in msgs if gui_key(m) == "pipeline"
+                     and "imageInputs" in m["params"]]
+        assert announced == [paths]
+        made = [p for p in root.iterdir() if p.name.startswith("dv_")]
+        assert len(made) == 2 and all((p / "imported.expt").is_file() for p in made)
+        await c.run_until_quiet("file.set_processing_dir", quiet=0.5, path="")
+
+
+def test_import_inputs(server, image_folder, tmp_path):
+    asyncio.run(import_inputs(image_folder, tmp_path))
