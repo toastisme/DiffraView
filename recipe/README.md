@@ -43,17 +43,15 @@ line on Linux, so the shortcut has no icon there
 2.5.2). Installers built with constructor are not affected: the shortcut from
 a Linux installer built with conda-standalone 26.5.2 has its icon.
 
-DiffraView depends on `diffralib` (noarch, `recipe/` in the diffralib repo).
-Until that is on the anaconda channel, CI (`conda-packages.yml`) builds it
-from the diffralib repo (branch or tag in the `DIFFRALIB_REF` repository
-variable, default `main`) before DiffraView, and publishes it with
-DiffraView's packages. `build-desktop.yml` checks it out too, as the AppImage
-and `.dmg` bundle its source with the server's.
+DiffraView depends on `diffralib` (noarch, `diffralib/recipe/` in this
+repository). CI (`conda-packages.yml`) builds it before DiffraView and
+publishes it with DiffraView's packages; the AppImage and `.dmg` bundle its
+source with the server's.
 
 Build locally (both recipes build the checkout they are in):
 
 ```bash
-conda build ../diffralib/recipe -c conda-forge --output-folder dist
+conda build diffralib/recipe -c conda-forge --output-folder dist
 conda build recipe/ -c "file://$PWD/dist" -c <channel>/label/dials-main -c conda-forge
 ```
 
@@ -125,7 +123,7 @@ npm run dist
 ```
 
 `npm run dist` builds the client, stages the server source and DiffraLib's
-(from `$DIFFRALIB_DIR`, else `../diffralib`) into `client/build-server/`
+(`diffralib/`) into `client/build-server/`
 (bundled as `resources/server`), and runs
 `electron-builder` for the platform it runs on: on Linux it makes
 `release/DiffraView-<version>-x86_64.AppImage`, on macOS

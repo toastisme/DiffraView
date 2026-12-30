@@ -1,7 +1,7 @@
 name: Conda packages
 
 # Builds the diffraview (noarch) and diffraview-desktop (Linux, Windows) conda
-# packages from the commit being tested (and diffralib from its repo), installs them into a fresh
+# packages from the commit being tested (and diffralib from diffralib/), installs them into a fresh
 # environment with DIALS and runs the tests, then publishes them to
 # anaconda.org for version tags, or when run manually with "publish" ticked.
 #
@@ -18,6 +18,7 @@ on:
       - "v*"
     paths:
       - src/**
+      - diffralib/**
       - client/**
       - recipe/**
       - recipe-desktop/**
@@ -28,6 +29,7 @@ on:
   pull_request:
     paths:
       - src/**
+      - diffralib/**
       - client/**
       - recipe/**
       - recipe-desktop/**
@@ -98,15 +100,7 @@ jobs:
       - name: Install conda-build
         run: conda install -y -n base conda-build
 
-      # Until diffralib is on the anaconda channel: built from its repo here,
-      # and its package published with DiffraView's
-      - name: Checkout DiffraLib
-        uses: actions/checkout@v7
-        with:
-          repository: toastisme/diffralib
-          ref: ${{ vars.DIFFRALIB_REF || 'main' }}
-          path: diffralib
-
+      # diffralib (diffralib/recipe) is built here and published with DiffraView's packages
       - name: Build
         run: |
           conda build diffralib/recipe -c conda-forge --override-channels --output-folder dist

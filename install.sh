@@ -28,18 +28,9 @@ if [ ! -x "$PYTHON" ]; then
   exit 1
 fi
 
-# DiffraLib (shared with DiffraProc): $DIFFRALIB if set (a folder or pip
-# requirement), else a diffralib checkout next to this one, else GitHub
-DIFFRALIB="${DIFFRALIB:-}"
-if [ -z "$DIFFRALIB" ]; then
-  if [ -f "$SCRIPT_DIR/../diffralib/pyproject.toml" ]; then
-    DIFFRALIB="$SCRIPT_DIR/../diffralib"
-  else
-    DIFFRALIB="git+https://github.com/toastisme/diffralib.git"
-  fi
-fi
-echo "Installing DiffraLib from $DIFFRALIB..."
-"$PYTHON" -m pip install "$DIFFRALIB"
+# DiffraLib (shared with DiffraProc), from diffralib/ in this checkout
+echo "Installing DiffraLib..."
+"$PYTHON" -m pip install "$SCRIPT_DIR/diffralib"
 
 "$PYTHON" -m pip install "$SCRIPT_DIR"
 echo "Python dependencies installed."

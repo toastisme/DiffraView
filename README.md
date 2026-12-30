@@ -88,10 +88,9 @@ cd diffraview
 ./install.sh /path/to/dials/conda_base
 ```
 
-`install.sh` first installs [DiffraLib](https://github.com/toastisme/diffralib)
-from `$DIFFRALIB` (a folder or pip requirement) if set, else from a
-`diffralib` checkout next to `diffraview`, else from GitHub. For
-development, `pip install -e ../diffralib` instead keeps it editable.
+`install.sh` first installs [DiffraLib](diffralib/README.md) from
+`diffralib/`, its own package in this repository. For development,
+`pip install -e diffralib` keeps it editable.
 
 This adds `diffraview` (desktop app) and `diffraview-browser` to
 `~/.local/bin`.
@@ -106,7 +105,7 @@ Data are always held as DIALS `.expt`/`.refl` files, whichever program
 produced them, so each processing step can be run by a different program.
 
 - **Backends** run steps (import, find spots, index, ...) with a processing
-  program. Each is a [DiffraLib](../diffralib) backend (for DIALS
+  program. Each is a [DiffraLib](diffralib/README.md) backend (for DIALS
   `diffralib.dials.backend`), which builds the step's commands and reads back
   what they wrote; DiffraView runs the commands (`processing/backend.py`,
   `processing/runner.py`) and `backends/` picks the backend. A backend other
@@ -174,7 +173,7 @@ produced them, so each processing step can be run by a different program.
   read Scale's files and keep the Scale log in the tab.
 - Each processing folder records which program ran each step, with what
   arguments, and the files it produced, in `diffraview_state.json`: the run
-  record of [DiffraLib](../diffralib) (version 2; version 1 files are still
+  record of [DiffraLib](diffralib/README.md) (version 2; version 1 files are still
   read), shared with DiffraProc. It also holds the pipeline the folder follows
   (DiffraView's workflow for its experiment type, or the pipeline of the
   DiffraProc run that made it). Another app's origin and runs are kept as

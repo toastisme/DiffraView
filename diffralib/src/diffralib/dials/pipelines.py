@@ -1,0 +1,156 @@
+"""
+DiffraView's step-by-step workflow as a pipeline. Node ids are DiffraView's
+step ids. Any node can be given another implementation (e.g. XDS spot
+finding) whose spec has the same inputs and outputs.
+"""
+
+from __future__ import annotations
+
+from ..pipeline import Node, Pipeline
+from ..registry import default_registry
+from ..spec import SpecRegistry
+from ..kinds import ExperimentType, StepKind
+from .specs import DIALS
+
+IMPORT = "import"
+FIND_SPOTS = "find_spots"
+INDEX = "index"
+REFINE_BRAVAIS_SETTINGS = "refine_bravais_settings"
+REINDEX = "reindex"
+REFINE = "refine"
+INTEGRATE = "integrate"
+SYMMETRY = "symmetry"
+APPLY_SYMMETRY = "apply_symmetry"
+SCALE = "scale"
+EXPORT_SCALED = "export_scaled"
+MERGE = "merge"
+EXPORT = "export"
+
+_NODES = [
+    (IMPORT, StepKind.IMPORT),
+    (FIND_SPOTS, StepKind.FIND_SPOTS),
+    (INDEX, StepKind.INDEX),
+    (REFINE_BRAVAIS_SETTINGS, StepKind.REFINE_BRAVAIS_SETTINGS),
+    (REINDEX, StepKind.REINDEX),
+    (REFINE, StepKind.REFINE),
+    (INTEGRATE, StepKind.INTEGRATE),
+    (SYMMETRY, StepKind.SYMMETRY),
+    (APPLY_SYMMETRY, StepKind.APPLY_SYMMETRY),
+    (SCALE, StepKind.SCALE),
+    (EXPORT_SCALED, StepKind.EXPORT),
+    (MERGE, StepKind.MERGE),
+    (EXPORT, StepKind.EXPORT),
+]
+
+_PAIR = ("experiments", "reflections")
+
+# Steps the step-by-step TOF/Laue workflow has no tab for (pipelines run them)
+_NOT_STEP_BY_STEP = {
+    ExperimentType.TOF: {SCALE},
+    ExperimentType.LAUE: {SCALE},
+}
+
+# (source, target, slots); several sources of one slot are alternatives, first is the default
+_EDGES = [
+    (IMPORT, FIND_SPOTS, ("experiments",)),
+    (FIND_SPOTS, INDEX, _PAIR),
+    (INDEX, REFINE_BRAVAIS_SETTINGS, _PAIR),
+    (INDEX, REINDEX, _PAIR),
+    (REFINE_BRAVAIS_SETTINGS, REINDEX, ("solutions",)),
+    (INDEX, REFINE, _PAIR),
+    (REINDEX, REFINE, _PAIR),
+    (REFINE, INTEGRATE, _PAIR),
+    (INTEGRATE, SYMMETRY, _PAIR),
+    (INTEGRATE, APPLY_SYMMETRY, _PAIR),
+    (SYMMETRY, APPLY_SYMMETRY, ("solutions",)),
+    (INTEGRATE, SCALE, _PAIR),
+    (APPLY_SYMMETRY, SCALE, _PAIR),
+    (SCALE, EXPORT_SCALED, _PAIR),
+    (SCALE, MERGE, _PAIR),
+    (INTEGRATE, EXPORT, _PAIR),
+    (APPLY_SYMMETRY, EXPORT, _PAIR),
+]
+
+
+def default_pipeline(
+    experiment_type: ExperimentType,
+    implementations: dict[str, str] | None = None,
+    registry: SpecRegistry | None = None,
+) -> Pipeline:
+    """
+    The workflow for experiment_type, without nodes no implementation can
+    run for it. implementations: {node id: implementation} replacing DIALS.
+    """
+    registry = registry or default_registry()
+    implementations = implementations or {}
+    pipeline = Pipeline(name=f"DiffraView {experiment_type.value.lower()}")
+    for node_id, kind in _NODES:
+        if node_id in _NOT_STEP_BY_STEP.get(experiment_type, ()):
+            continue
+        if node_id in implementations:
+            registry.get(kind, implementations[node_id], experiment_type)
+            pipeline.add(Node(node_id, kind, implementations[node_id]))
+        elif registry.find(kind, DIALS, experiment_type) is not None:
+            pipeline.add(Node(node_id, kind, DIALS))
+    for source, target, slots in _EDGES:
+        if pipeline.has_node(source) and pipeline.has_node(target):
+            for slot in slots:
+                pipeline.connect(source, slot, target, slot)
+    _drop_unfed(pipeline, registry, experiment_type)
+    pipeline.check(registry, experiment_type)
+    return pipeline
+
+
+def _drop_unfed(pipeline: Pipeline, registry: SpecRegistry, experiment_type) -> None:
+    """Remove nodes whose only sources were removed (e.g. export_scaled without scale)."""
+    while True:
+        unfed = [
+            node.id
+            for node in pipeline.nodes
+            if node.id != IMPORT
+            and any(
+                not pipeline.sources(node.id, slot)
+                for slot in registry.get(node.kind, node.implementation, experiment_type)
+                .required_inputs()
+            )
+        ]
+        if not unfed:
+            return
+        for node_id in unfed:
+            pipeline.remove(node_id)
+
+
+def primary_source(pipeline: Pipeline, node_id: str) -> str | None:
+    """Node whose outputs node_id reads by default (its first input's first source)."""
+    for edge in pipeline.inputs_of(node_id):
+        return edge.source
+    return None
+
+
+def input_options(pipeline: Pipeline, node_id: str) -> list[str]:
+    """Nodes node_id can read its experiments and reflections from, default first."""
+    return [edge.source for edge in pipeline.sources(node_id, "reflections")] or [
+        edge.source for edge in pipeline.sources(node_id, "experiments")
+    ]
+
+
+def add_default_node(pipeline: Pipeline, node_id: str, implementation: str = DIALS) -> Node:
+    """
+    Add one of the workflow's nodes to pipeline (e.g. one made by another
+    app), after the workflow nodes before it, connected as in the workflow.
+    """
+    if pipeline.has_node(node_id):
+        return pipeline.node(node_id)
+    ids = [n for n, _kind in _NODES]
+    kind = dict(_NODES)[node_id]
+    before = set(ids[: ids.index(node_id)])
+    position = max(
+        (i + 1 for i, node in enumerate(pipeline.nodes) if node.id in before), default=0
+    )
+    node = Node(node_id, kind, implementation)
+    pipeline.nodes.insert(position, node)
+    for source, target, slots in _EDGES:
+        if node_id in (source, target) and pipeline.has_node(source) and pipeline.has_node(target):
+            for slot in slots:
+                pipeline.connect(source, slot, target, slot)
+    return node

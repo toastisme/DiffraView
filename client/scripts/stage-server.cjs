@@ -1,5 +1,5 @@
-// Copies the server's Python source, and DiffraLib's (from $DIFFRALIB_DIR or a
-// diffralib checkout next to this one), into build-server/, which
+// Copies the server's Python source, and DiffraLib's (diffralib/ in this
+// checkout), into build-server/, which
 // electron-builder bundles as resources/server (see "extraResources" in
 // package.json). The built web client and Python caches are left out.
 //
@@ -11,13 +11,7 @@ const path = require('path');
 const src = path.resolve(__dirname, '..', '..', 'src', 'diffraview');
 const dest = path.resolve(__dirname, '..', 'build-server');
 
-const diffralibDir = process.env.DIFFRALIB_DIR
-  || path.resolve(__dirname, '..', '..', '..', 'diffralib');
-const diffralib = path.join(diffralibDir, 'src', 'diffralib');
-if (!fs.existsSync(diffralib)) {
-  console.error(`DiffraLib not found at ${diffralib}; set DIFFRALIB_DIR to a diffralib checkout`);
-  process.exit(1);
-}
+const diffralib = path.resolve(__dirname, '..', '..', 'diffralib', 'src', 'diffralib');
 
 function copy(from, to, skipWeb) {
   fs.cpSync(from, to, {
