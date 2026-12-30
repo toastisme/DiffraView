@@ -269,6 +269,13 @@ export formats), the processing report and summary table, and writes
   and touches a heartbeat file beside it every 30 s. It keeps going if
   DiffraView closes. SIGTERM stops it and its steps (and cancels their Slurm
   jobs) and records it as stopped.
+- **Images already imported:** a run on this computer doesn't import a
+  dataset again when an open file has imported exactly its images (as
+  choosing the images and processing folder does): the file's
+  `imported.expt` and `dials.import.log` are copied into the dataset's
+  folder and its import passed on as done (`handlers/pipeline.py`
+  `reuse_imports`, the spec's `resume`), so the run also has the Import
+  tab's options.
 - **Resuming a run:** Run Pipeline after a failed or stopped run, with the
   same images, processing folder and host, asks whether to start from the
   beginning (a new `dv_` folder) or resume from the first step that did not

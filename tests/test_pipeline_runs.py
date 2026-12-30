@@ -271,6 +271,42 @@ def test_resume_failed_run(server, image_folder, tmp_path):
     asyncio.run(resume_failed_run(image_folder, work_dir))
 
 
+async def run_reuses_import(image_folder, work_dir):
+    """A run over images already imported starts from that import."""
+    async with connected_client() as c:
+        await c.run_until_quiet(
+            "file.import_inputs",
+            timeout=300,
+            until=state_seen("pipeline", has="imageInputs"),
+            paths=[str(image_folder)],
+            processingDir=str(work_dir),
+            backend="DIALS",
+            args={},
+        )
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run",
+            timeout=600,
+            until=run_state("finished", "failed"),
+            imageDirs=[str(image_folder)],
+            workDir=str(work_dir),
+            **graph(CHAIN[:1]),
+        )
+        state = pipeline_state(msgs)
+        assert state["run"]["state"] == "finished", state.get("error")
+        folder = Path(state["run"]["workDir"])
+        status = json.loads(Path(status_path(run_dir(str(folder), state["run"]["runId"]))).read_text())
+        assert status["steps"]["dataset/import"]["log_text"].startswith("Imported in ")
+        assert (folder / "dataset_imported.expt").is_file()
+        assert lib_record.load(str(folder)).run("import").succeeded
+        await c.run_until_quiet("pipeline.detach", quiet=1)
+
+
+def test_run_reuses_import(server, image_folder, tmp_path):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    asyncio.run(run_reuses_import(image_folder, work_dir))
+
+
 async def bad_run_reported(tmp_path):
     async with connected_client() as c:
         reply = await c.request(

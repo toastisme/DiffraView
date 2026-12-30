@@ -37,8 +37,8 @@ class RunSpec:
     origin: str = "diffraview"
     # The images' (ROTATION or TOF), which decides how the steps run
     experiment_type: str = ExperimentType.ROTATION.value
-    # Resuming a run in work_dir: dataset name -> node id -> its status entry
-    # (run.step_result_json), for the nodes not run again
+    # Nodes not run again (a resumed run's, or an import already done):
+    # dataset name -> node id -> its status entry (run.step_result_json)
     resume: dict[str, dict[str, dict]] = field(default_factory=dict)
 
     def load_pipeline(self) -> Pipeline:

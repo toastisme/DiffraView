@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import posixpath
+import shutil
 import subprocess
 
 from diffralib import record as lib_record
@@ -27,6 +28,8 @@ from ..pipeline.graph_chain import (
     pipeline_templates,
     read_graph,
 )
+from ..pipeline.import_step import imported_expt_path
+from ..pipeline.pipeline_runner import plan_datasets
 from ..pipeline.processing_inputs import ProcessingInputs
 from ..pipeline.remote import remote_config, ssh_executor
 from ..pipeline.run_spec import RunSpec, resume_entries, spec_path
@@ -153,6 +156,52 @@ def resume_spec(host, spec: RunSpec, run_id: str) -> None:
     spec.resume = resume_entries(old, status, spec.load_pipeline(), spec.phil_overrides)
 
 
+def reuse_imports(file_manager, spec: RunSpec) -> None:
+    """Datasets whose images an open file has imported start from a copy of
+    its imported.expt (spec.resume), so the run doesn't import them again."""
+    pipeline = spec.load_pipeline()
+    if not pipeline.has_node("import") or pipeline.node("import").implementation != "dials":
+        return
+    imported = {}
+    for active_file in file_manager.active_files.values():
+        expt = active_file.step_output(StepId.IMPORT, "expt")
+        if expt and os.path.isfile(expt):
+            imported[frozenset(map(os.path.abspath, active_file.file_paths))] = active_file
+    if not imported:
+        return
+    for plan in plan_datasets(spec.image_dirs, spec.work_dir):
+        if "import" in spec.resume.get(plan.name, {}):
+            continue
+        images = []
+        for path in plan.image_paths:
+            folder = os.path.dirname(path)
+            if path.endswith("*") and os.path.isdir(folder):
+                images += image_files(folder)
+            else:
+                images.append(path)
+        active_file = imported.get(frozenset(map(os.path.abspath, images)))
+        if active_file is None:
+            continue
+        os.makedirs(plan.output_dir, exist_ok=True)
+        target = imported_expt_path(plan.output_dir, plan.name)
+        shutil.copyfile(active_file.step_output(StepId.IMPORT, "expt"), target)
+        log_path = os.path.join(active_file.processing_dir, "dials.import.log")
+        log = ""
+        if os.path.isfile(log_path):
+            with open(log_path, errors="replace") as f:
+                log = f.read()
+            shutil.copyfile(log_path, os.path.join(plan.output_dir, "dials.import.log"))
+        spec.resume.setdefault(plan.name, {})["import"] = {
+            "step": "import",
+            "node": "import",
+            "dataset": plan.name,
+            "output_files": {"imported.expt": target},
+            "output_metrics": {},
+            "log_text": f"Imported in {active_file.processing_dir}; not imported again.\n\n{log}",
+            "ok": True,
+        }
+
+
 def _empty_state() -> dict:
     return {
         "run": None,
@@ -277,6 +326,8 @@ class PipelineHandlers:
             )
             if msg.get("resumeRun"):
                 await loop.run_in_executor(None, resume_spec, host, spec, msg["resumeRun"])
+            if local:
+                await loop.run_in_executor(None, reuse_imports, self.file_manager, spec)
             graph = None
             if "nodes" in msg:
                 graph = {"nodes": msg["nodes"], "edges": msg.get("edges", [])}
