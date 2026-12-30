@@ -37,6 +37,9 @@ class RunSpec:
     origin: str = "diffraview"
     # The images' (ROTATION or TOF), which decides how the steps run
     experiment_type: str = ExperimentType.ROTATION.value
+    # Resuming a run in work_dir: dataset name -> node id -> its status entry
+    # (run.step_result_json), for the nodes not run again
+    resume: dict[str, dict[str, dict]] = field(default_factory=dict)
 
     def load_pipeline(self) -> Pipeline:
         return Pipeline.from_json(self.pipeline)
@@ -80,3 +83,45 @@ def status_path(folder: str, paths=os.path) -> str:
 
 def launch_log_path(folder: str, paths=os.path) -> str:
     return paths.join(folder, "launch.log")
+
+
+def resume_entries(
+    old: RunSpec, status: dict, pipeline: Pipeline, phil_overrides: dict[str, str]
+) -> dict[str, dict[str, dict]]:
+    """
+    A RunSpec.resume for running pipeline again where old ran (status: its
+    status file): per dataset, the nodes that succeeded, are unchanged (kind,
+    program, params, .phil, inputs) and read only from such nodes.
+    """
+    before = old.load_pipeline()
+
+    def unchanged(node_id: str) -> bool:
+        if not before.has_node(node_id):
+            return False
+        a, b = before.node(node_id), pipeline.node(node_id)
+        return (
+            (a.kind, a.implementation, a.params) == (b.kind, b.implementation, b.params)
+            and old.phil_overrides.get(node_id) == phil_overrides.get(node_id)
+            and sorted(map(_edge_key, before.inputs_of(node_id)))
+            == sorted(map(_edge_key, pipeline.inputs_of(node_id)))
+        )
+
+    resume: dict[str, dict[str, dict]] = {}
+    for dataset in status.get("dataset_names") or []:
+        entries = {
+            e["node"]: e
+            for e in (status.get("steps") or {}).values()
+            if e.get("dataset") == dataset and e.get("ok")
+        }
+        done: dict[str, dict] = {}
+        for node_id in pipeline.order():
+            sources = {e.source for e in pipeline.inputs_of(node_id)}
+            if node_id in entries and unchanged(node_id) and sources <= set(done):
+                done[node_id] = entries[node_id]
+        if done:
+            resume[dataset] = done
+    return resume
+
+
+def _edge_key(edge) -> tuple[str, str, str]:
+    return (edge.source, edge.source_slot, edge.target_slot)

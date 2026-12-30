@@ -157,6 +157,10 @@ def format_log(step: str, text: str) -> str:
     return f"<b>{step}</b><br>{lines}"
 
 
+# Lines of each node's log sent for its Details tab
+NODE_LOG_LINES = 2000
+
+
 def _result_for_client(result: dict) -> dict:
     """A status file's step result, named by node id."""
     entry = {k: v for k, v in result.items() if k not in ("log_text", "step")}
@@ -190,6 +194,7 @@ class RunWatcher:
             "activeStep": None,
             "stepResults": [],
             "log": "",
+            "nodeLogs": {},
             "summary": None,
             "error": None,
         }
@@ -306,7 +311,13 @@ class RunWatcher:
             if parts and len(names) > 1:
                 blocks.append(f"<b>=== {name} ===</b>")
             blocks.extend(parts)
-        await self._update(log="<br><br>".join(blocks))
+        # The active dataset's log of each node, in full, for its Details tab
+        node_logs = {
+            node_id(s): "\n".join(texts[f"{active}/{s}"].split("\n")[-NODE_LOG_LINES:])
+            for s in order
+            if f"{active}/{s}" in texts
+        }
+        await self._update(log="<br><br>".join(blocks), nodeLogs=node_logs)
 
         new = [(key, r) for key, r in steps.items() if key not in self._steps_seen]
         self._steps_seen.update(key for key, _r in new)

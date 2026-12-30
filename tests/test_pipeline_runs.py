@@ -213,6 +213,64 @@ def test_cancel_pipeline_run(server, image_folder, tmp_path):
     asyncio.run(cancel_pipeline_run(image_folder))
 
 
+async def resume_failed_run(image_folder, work_dir):
+    """A run whose indexing fails, resumed from indexing once it is fixed."""
+    async with connected_client() as c:
+        path = str(work_dir.parent / "short.json")
+        await c.request("pipeline.save_graph", "pipeline", pipeline=graph(CHAIN[:3]), paths=[path])
+        pipeline = (await c.request("pipeline.load_graph", "pipeline", paths=[path]))["graph"]
+        by_id = {n["id"]: n for n in pipeline["nodes"]}
+        by_id["find_spots"]["params"] = {"sigma_strong": "4.0"}
+        by_id["index"]["params"] = {
+            "known_symmetry.space_group": "P1",
+            "known_symmetry.unit_cell": "10,11,12,90,90,90",
+        }
+        run = {"imageDirs": [str(image_folder)], "workDir": str(work_dir), "pipeline": pipeline}
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run", timeout=600, until=run_state("finished", "failed"), **run
+        )
+        first = pipeline_state(msgs)
+        assert first["run"]["state"] == "failed"
+        ok = {r["node"]: r["ok"] for r in first["stepResults"]}
+        assert ok == {"import": True, "find_spots": True, "index": False}
+        folder = Path(first["run"]["workDir"])
+        strong = next(folder.glob("*strong.refl"))
+        found_at = strong.stat().st_mtime_ns
+
+        by_id["index"]["params"] = {}
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run",
+            timeout=600,
+            until=run_state("finished", "failed"),
+            resumeRun=first["run"]["runId"],
+            **run,
+        )
+        second = pipeline_state(msgs)
+        assert second["run"]["state"] == "finished", second.get("error")
+        assert Path(second["run"]["workDir"]) == folder
+        assert {r["node"] for r in second["stepResults"] if r["ok"]} >= {"find_spots", "refine"}
+        assert strong.stat().st_mtime_ns == found_at
+        record = lib_record.load(str(folder))
+        assert record.run("find_spots").params == {"spotfinder.threshold.dispersion.sigma_strong": "4"}
+        assert record.run("refine").succeeded
+
+        # Different images can't be resumed
+        reply = await c.request(
+            "pipeline.run",
+            "pipeline",
+            resumeRun=first["run"]["runId"],
+            **{**run, "imageDirs": [str(next(image_folder.iterdir()))]},
+        )
+        assert "images have changed" in reply["error"]
+        await c.run_until_quiet("pipeline.detach", quiet=1)
+
+
+def test_resume_failed_run(server, image_folder, tmp_path):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    asyncio.run(resume_failed_run(image_folder, work_dir))
+
+
 async def bad_run_reported(tmp_path):
     async with connected_client() as c:
         reply = await c.request(

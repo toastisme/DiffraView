@@ -29,7 +29,7 @@ from ..pipeline.graph_chain import (
 )
 from ..pipeline.processing_inputs import ProcessingInputs
 from ..pipeline.remote import remote_config, ssh_executor
-from ..pipeline.run_spec import RunSpec
+from ..pipeline.run_spec import RunSpec, resume_entries, spec_path
 from ..processing.folders import default_root, image_files, new_processing_dir
 from ..processing.steps import StepId
 from ..router import Run, command
@@ -127,6 +127,30 @@ def spec_from_payload(
         predict_samples=max(1, int(msg.get("predictSamples") or 1)),
         experiment_type=experiment_type.value,
     )
+
+
+def resume_spec(host, spec: RunSpec, run_id: str) -> None:
+    """Makes spec resume run_id where it stopped: same folder, skipping the
+    nodes that succeeded and are unchanged (run_spec.resume_entries).
+    ValueError, for the user, if it can't (blocking)."""
+    entry = runs.load_runs().get(run_id)
+    if entry is None or entry["host"] != host.name:
+        raise ValueError("The run to resume is not listed for this host.")
+    if entry.get("state") == runs.RUNNING:
+        raise ValueError("The run to resume is still running.")
+    old_text = host.read_file(spec_path(entry["runDir"], host.paths))
+    status = runs.read_status(host, entry)
+    if not old_text or status is None:
+        raise ValueError("The run to resume has no spec or status file.")
+    old = RunSpec.from_json(json.loads(old_text))
+    if old.image_dirs != spec.image_dirs or old.experiment_type != spec.experiment_type:
+        raise ValueError("The images have changed since that run: start from the beginning.")
+    if host.paths.dirname(old.work_dir) != host.paths.dirname(spec.work_dir):
+        raise ValueError(
+            "The processing folder has changed since that run: start from the beginning."
+        )
+    spec.work_dir = old.work_dir
+    spec.resume = resume_entries(old, status, spec.load_pipeline(), spec.phil_overrides)
 
 
 def _empty_state() -> dict:
@@ -251,6 +275,8 @@ class PipelineHandlers:
                 self.plugin_manager.params_provider,
                 data_type(msg.get("experimentType")),
             )
+            if msg.get("resumeRun"):
+                await loop.run_in_executor(None, resume_spec, host, spec, msg["resumeRun"])
             graph = None
             if "nodes" in msg:
                 graph = {"nodes": msg["nodes"], "edges": msg.get("edges", [])}

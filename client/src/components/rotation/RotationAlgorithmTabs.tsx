@@ -65,7 +65,7 @@ export function RotationAlgorithmTabs() {
     status: importStatus,
     progress: importProgress,
   } = useImportContext();
-  const { pipeline, scripts, selectedNodeId, setSelectedNodeId } = usePipelineContext();
+  const { pipeline, scripts, selectedNodeId, setSelectedNodeId, runningNode } = usePipelineContext();
   // Tabs for the steps some backend can run (the pipeline node picks which);
   // before import every node's, disabled until there is data
   const steps: string[] = Object.values(capabilities.backends).flat();
@@ -91,9 +91,12 @@ export function RotationAlgorithmTabs() {
     }
   }
   const tabValue = (t: PipelineTab) => (t.kind === "step" ? t.tab.value : t.value);
+  // The tab of the node the followed run is running
+  const running = runningNode ? nodes.get(runningNode) : undefined;
+  const runningTab = running ? nodeTabValue(running) : null;
 
   const cancelActiveTask = () => {
-    serverWS.current?.send(serverMessage("session.cancel"));
+    serverWS.current?.send(serverMessage(runningNode ? "pipeline.cancel" : "session.cancel"));
   };
 
   const states: Record<StepTabName, DefaultAlgorithmContextType> = {
@@ -134,17 +137,18 @@ export function RotationAlgorithmTabs() {
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
       <RotationPipelineSync />
       <TabsList className="flex gap-2 xl:gap-10 w-full">
-        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(importStatus)}>
-          <TabLoadingIndicator loading={importStatus === Status.Loading} />
+        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(runningTab === "import" ? Status.Loading : importStatus)}>
+          <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
           <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
         </ProgressTabTrigger>
         {tabs.map((t) => t.kind === "script" ? (
-          <TabsTrigger key={t.value} value={t.value} className="flex-1 min-w-fit">
+          <TabsTrigger key={t.value} value={t.value} className={`min-w-fit ${triggerClassName(runningTab === t.value ? Status.Loading : Status.Default)}`}>
+            <TabLoadingIndicator loading={runningTab === t.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
           </TabsTrigger>
         ) : (
-          <ProgressTabTrigger key={t.tab.value} value={t.tab.value} progress={states[t.tab.step].progress} disabled={!states[t.tab.step].enabled} className={triggerClassName(states[t.tab.step].status)}>
-            <TabLoadingIndicator loading={states[t.tab.step].status === Status.Loading} onCancel={cancelActiveTask} />
+          <ProgressTabTrigger key={t.tab.value} value={t.tab.value} progress={states[t.tab.step].progress} disabled={!states[t.tab.step].enabled && runningTab !== t.tab.value} className={triggerClassName(runningTab === t.tab.value ? Status.Loading : states[t.tab.step].status)} data-testid={`tab-${t.tab.value}`}>
+            <TabLoadingIndicator loading={states[t.tab.step].status === Status.Loading || runningTab === t.tab.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={t.tab.icon} style={{ marginRight: '5px', marginTop: "0px" }} />{t.tab.label}
           </ProgressTabTrigger>
         ))}

@@ -202,3 +202,62 @@ test("Import waits for a processing folder, then imports", async ({ page }) => {
   await view(page, "pipeline");
   await expect(page.getByTestId("image-inputs")).toContainText(path.basename(image));
 });
+
+test("Run after a failed run offers to resume from the failed step", async ({ page }) => {
+  test.setTimeout(600_000);
+  const root = path.dirname(workDir);
+  const resumeDir = path.join(root, "resume_work");
+  const pipelinePath = path.join(root, "find_index.json");
+  const node = (id: string) => ({ id, kind: id, implementation: "dials", params: {}, label: "", ui: {} });
+  fs.writeFileSync(pipelinePath, JSON.stringify({
+    schema_version: 1, name: "", inputs: {}, ui: {},
+    nodes: [node("import"), node("find_spots"), node("index")],
+    edges: [
+      { source: "import", source_slot: "experiments", target: "find_spots", target_slot: "experiments" },
+      { source: "find_spots", source_slot: "experiments", target: "index", target_slot: "experiments" },
+      { source: "find_spots", source_slot: "reflections", target: "index", target_slot: "reflections" },
+    ],
+  }));
+
+  await page.goto(`/?port=${SERVER_PORT}`);
+  await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
+  await page.waitForTimeout(2000);
+  await sendToServer(page, "pipeline.load_graph", { paths: [pipelinePath] });
+  await expect(page.getByTestId("pipeline-graph-tab")).toBeVisible();
+  await algorithmTab(page, "Pipeline Setup").click();
+  await sendToServer(page, "pipeline.browse", { field: "imageDirs", paths: [imageDir] });
+  await sendToServer(page, "pipeline.browse", { field: "workDir", paths: [resumeDir] });
+  await expect(page.getByTestId("run-pipeline")).toBeEnabled({ timeout: 120_000 });
+  const detach = page.getByRole("button", { name: "Detach" });
+  if (await detach.isVisible()) await detach.click();
+
+  // Imports make their own folders too
+  const runFolders = () => fs.readdirSync(resumeDir).filter((n) => n.startsWith("dv_")).length;
+  const before = runFolders();
+
+  // A cell the data doesn't have: indexing fails
+  await page.getByRole("button", { name: /xia2 Input Parameters/ }).click();
+  const spaceGroup = page.getByPlaceholder("e.g. P 21 21 21");
+  const unitCell = page.getByPlaceholder("a b c alpha beta gamma");
+  await spaceGroup.fill("P1");
+  await unitCell.fill("10 11 12 90 90 90");
+  await page.getByTestId("run-pipeline").click();
+  await expect(page.getByTestId("run-state")).toHaveText("Failed", { timeout: 300_000 });
+
+  // Fixed, then resumed from indexing in the same folder
+  await spaceGroup.fill("");
+  await unitCell.fill("");
+  await page.getByTestId("run-pipeline").click();
+  await expect(page.getByTestId("resume-run-dialog")).toBeVisible();
+  await expect(page.getByTestId("run-resume")).toHaveText("Resume from Index (DIALS)");
+  await page.getByTestId("run-resume").click();
+  await expect(page.getByTestId("resume-run-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("run-state")).toHaveText("Finished", { timeout: 300_000 });
+  expect(runFolders()).toBe(before + 1);
+
+  // A finished run asks nothing
+  await page.getByTestId("run-pipeline").click();
+  await expect(page.getByTestId("resume-run-dialog")).toHaveCount(0);
+  await expect.poll(runFolders, { timeout: 30_000 }).toBe(before + 2);
+  await expect(page.getByTestId("run-state")).toHaveText("Finished", { timeout: 300_000 });
+});

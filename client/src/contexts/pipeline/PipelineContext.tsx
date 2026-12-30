@@ -191,6 +191,10 @@ interface PipelineContextType {
   activeStep: { node: string; dataset: string | null } | null
   stepResults: PipelineStepResult[]
   log: string
+  // The active dataset's log of each node (node id -> text)
+  nodeLogs: Record<string, string>
+  // The followed run's node being run, if it is running
+  runningNode: string | null
   summary: PipelineSummary | null
   error: string | null
   setError: (error: string | null) => void
@@ -266,6 +270,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [activeStep, setActiveStep] = useState<{ node: string; dataset: string | null } | null>(null)
   const [stepResults, setStepResults] = useState<PipelineStepResult[]>([])
   const [log, setLog] = useState("")
+  const [nodeLogs, setNodeLogs] = useState<Record<string, string>>({})
   const [summary, setSummary] = useState<PipelineSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [runs, setRuns] = useState<PipelineRun[]>([])
@@ -360,6 +365,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     activeStep: setActiveStep,
     stepResults: setStepResults,
     log: setLog,
+    nodeLogs: setNodeLogs,
     summary: setSummary,
     error: setError,
     runs: setRuns,
@@ -399,7 +405,9 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
       value={{
         pipeline, setPipeline, editPipeline, graphPath, selectedNodeId, setSelectedNodeId,
         nodeTypes, templates, scripts,
-        run, datasets, activeStep, stepResults, log, summary, error, setError, runs, hosts, hostAdded,
+        run, datasets, activeStep, stepResults, log, nodeLogs,
+        runningNode: run?.state === "running" ? activeStep?.node ?? null : null,
+        summary, error, setError, runs, hosts, hostAdded,
         exported, running: run?.state === "running",
         imageDirs, setImageDirs, workDir, setWorkDir, importedInputs, host, setHost,
         determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,

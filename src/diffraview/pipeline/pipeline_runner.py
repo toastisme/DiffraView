@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+from diffralib import record as lib_record
 from diffralib import scripts
 from diffralib.kinds import ExperimentType
 from diffralib.pipeline import Node, Pipeline, is_data_edge
@@ -175,6 +176,7 @@ def run_import_find_index_chain(
     pipeline: Pipeline | None = None,
     origin: str = "diffraproc",
     experiment_type: ExperimentType = EXPERIMENT_TYPE,
+    resume: dict[str, StepResult] | None = None,
 ) -> ChainResult:
     """
     Runs the chain (see _run_chain), then writes the run record (origin: the
@@ -183,6 +185,8 @@ def run_import_find_index_chain(
     -- including a chain that stopped early, which is when looking at the
     logs matters most. pipeline (graph_chain.graph_pipeline) is what runs;
     without one it is built from the run_* switches and implementations.
+    resume: node id -> result of an earlier run in work_dir, for the nodes
+    not run again (their params are taken from work_dir's record).
     """
     if pipeline is None:
         pipeline = pipeline_from_switches(
@@ -194,7 +198,7 @@ def run_import_find_index_chain(
             run_export,
             implementations,
         )
-    used_params: dict[str, dict[str, str]] = {}
+    used_params = _recorded_params(work_dir, resume or {})
     step_names = record_step_names(pipeline, determine_symmetry, experiment_type)
     results: dict[str, StepResult] = {}
 
@@ -236,6 +240,7 @@ def run_import_find_index_chain(
         inputs=inputs,
         used_params=used_params,
         experiment_type=experiment_type,
+        done=resume,
     )
     write_record(
         work_dir,
@@ -250,6 +255,21 @@ def run_import_find_index_chain(
         experiment_type,
     )
     return result
+
+
+def _recorded_params(work_dir: str, resume: dict[str, StepResult]) -> dict[str, dict[str, str]]:
+    """Step name -> params recorded in work_dir for the resumed nodes."""
+    if not resume:
+        return {}
+    record = lib_record.load(work_dir)
+    if record is None:
+        return {}
+    params = {}
+    for node in resume:
+        run = record.run(node)
+        if run is not None:
+            params[step_name(node)] = dict(run.params)
+    return params
 
 
 def pipeline_from_switches(
@@ -327,6 +347,7 @@ def _run_chain(
     inputs: ProcessingInputs | None = None,
     used_params: dict[str, dict[str, str]] | None = None,
     experiment_type: ExperimentType = EXPERIMENT_TYPE,
+    done: dict[str, StepResult] | None = None,
 ) -> ChainResult:
     """
     Runs pipeline's nodes (dials.import, then any of spot finding, indexing,
@@ -379,6 +400,7 @@ def _run_chain(
     clustering after it. None means xia2's defaults.
     used_params, if given, is filled with what each step ran with (step name
     -> PHIL assignments differing from its defaults), for the run record.
+    done: node id -> result, of nodes a resumed run does not run again.
     A node run by a program other than DIALS (e.g. "xds") is a BackendStep.
     """
     context = _ChainContext(
@@ -397,7 +419,7 @@ def _run_chain(
         steps_in_chain=set(pipeline_steps(pipeline)),
         experiment_type=experiment_type,
     )
-    return run_pipeline(pipeline, context, on_step_result)
+    return run_pipeline(pipeline, context, on_step_result, done)
 
 
 @dataclass
@@ -562,6 +584,10 @@ class _ImportRunner(_StepRunner):
             # unexpanded glob as the image paths.
             context.scalars = read_expt_scalars(imported)
         return NodeOutcome(result)
+
+    def resume(self, result: StepResult) -> None:
+        if self.context.experiment_type == EXPERIMENT_TYPE:
+            self.context.scalars = read_expt_scalars(result.output_files["imported.expt"])
 
 
 class _SpotFinderRunner(_StepRunner):
@@ -941,8 +967,10 @@ def run_pipeline(
     pipeline: Pipeline,
     context: _ChainContext,
     on_step_result: OnStepResult | None = None,
+    done: dict[str, StepResult] | None = None,
 ) -> ChainResult:
-    """Runs one dataset through pipeline's nodes (see pipeline_walker.walk)."""
+    """Runs one dataset through pipeline's nodes (see pipeline_walker.walk;
+    done: node id -> result of a resumed run's nodes not run again)."""
     names = {node_id: step_name(node_id) for node_id in pipeline.order()}
     script_ids = set(pipeline_scripts(pipeline))
     runners: dict[str, Any] = {
@@ -963,7 +991,7 @@ def run_pipeline(
         max_workers=1, mp_context=multiprocessing.get_context("spawn")
     )
     try:
-        walked = walk(pipeline, lambda node: runners[node.id], on_result)
+        walked = walk(pipeline, lambda node: runners[node.id], on_result, done)
     finally:
         context.pool.shutdown()
         context.pool = None
@@ -1115,7 +1143,8 @@ def run_pipeline_datasets(
 
     A dataset whose chain fails does not abort the run -- see PerImageResult.ok.
 
-    chain_kwargs' pipeline (or its run_* switches) is what runs.
+    chain_kwargs' pipeline (or its run_* switches) is what runs; its resume
+    (dataset name -> node id -> result) is each dataset's.
     on_step_result is called as (dataset_name, step_name, result); the rest
     of chain_kwargs is forwarded to run_import_find_index_chain. Build
     `params_providers` once and pass them through: loading a checkpoint is
@@ -1124,6 +1153,7 @@ def run_pipeline_datasets(
     results: list[tuple[str, ChainResult]] = []
     chain_kwargs = dict(chain_kwargs)
     pipeline = _pop_pipeline(chain_kwargs)
+    resume = chain_kwargs.pop("resume", None) or {}
     for index, plan in enumerate(plans):
         os.makedirs(plan.output_dir, exist_ok=True)
         if on_dataset_start:
@@ -1142,6 +1172,7 @@ def run_pipeline_datasets(
                 dataset_name=plan.name,
                 on_step_result=step_cb,
                 pipeline=pipeline,
+                resume=resume.get(plan.name),
                 **chain_kwargs,
             )
         except Exception as exc:  # noqa: BLE001 - one bad file must not kill the run

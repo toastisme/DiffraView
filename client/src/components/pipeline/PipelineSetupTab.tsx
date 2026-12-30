@@ -16,6 +16,8 @@ import { ProcessingInputsPanel } from "./ProcessingInputsPanel"
 import { TOFCorrectionsPanel } from "./TOFCorrectionsPanel"
 import { TOFExportPanel } from "./TOFExportPanel"
 import { TOFMantidPanel } from "./TOFMantidPanel"
+import { resumableNode } from "@/lib/resumeRun"
+import { ResumeRunDialog } from "./ResumeRunDialog"
 
 const RUN_STATE_LABEL: Record<PipelineRunState, string> = {
   running: "Running",
@@ -419,6 +421,7 @@ export function PipelineSetupTab() {
   } = usePipelineContext()
   const { status: importStatus } = useImportContext()
   const [addingHost, setAddingHost] = useState(false)
+  const [resumeNode, setResumeNode] = useState<string | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -459,7 +462,13 @@ export function PipelineSetupTab() {
 
   const runPipeline = () => {
     if (!canRun) return
-    send("pipeline.run", runPayload())
+    const node = resumableNode(run, stepResults, pipeline, { imageDirs, workDir, host })
+    if (node) setResumeNode(node)
+    else send("pipeline.run", runPayload())
+  }
+  const runAgain = (resume: boolean) => {
+    setResumeNode(null)
+    send("pipeline.run", resume && run ? { ...runPayload(), resumeRun: run.runId } : runPayload())
   }
 
   const totalSteps = pipeline?.nodes.length ?? 1
@@ -685,6 +694,15 @@ export function PipelineSetupTab() {
           />
         )}
       </CardContent>
+      <ResumeRunDialog
+        open={resumeNode !== null}
+        node={resumeNode}
+        pipeline={pipeline}
+        scripts={scripts}
+        onRestart={() => runAgain(false)}
+        onResume={() => runAgain(true)}
+        onCancel={() => setResumeNode(null)}
+      />
     </Card>
   )
 }

@@ -269,6 +269,18 @@ export formats), the processing report and summary table, and writes
   and touches a heartbeat file beside it every 30 s. It keeps going if
   DiffraView closes. SIGTERM stops it and its steps (and cancels their Slurm
   jobs) and records it as stopped.
+- **Resuming a run:** Run Pipeline after a failed or stopped run, with the
+  same images, processing folder and host, asks whether to start from the
+  beginning (a new `dv_` folder) or resume from the first step that did not
+  finish (`ResumeRunDialog.tsx`). Resuming (`pipeline.run`'s `resumeRun`,
+  `handlers/pipeline.py` `resume_spec`) runs in the old run's folder and
+  passes on the results, read from its status file, of the nodes that
+  succeeded and are unchanged since (kind, program, params, .phil and
+  inputs) and read only from such nodes (`run_spec.resume_entries`, the
+  spec's `resume`; `walk`'s `done`). Any other node runs again, so editing an
+  earlier node runs it and what follows it. The record keeps the skipped
+  steps' params. Changed processing inputs (e.g. TOF corrections) do not
+  rerun the steps before the failed one.
 - **The server** (`handlers/pipeline.py`, `execution/runs.py`) starts runs
   and follows one at a time by reading its status file, step logs and
   heartbeat (state target `pipeline`, see "Message protocol"). A run with no
@@ -456,8 +468,13 @@ also picks the node types and templates.
   - A node's own params (`PeakRadius` etc.) are Mantid's properties, as
     `name=value` lines. Its default spheres are for NaCl; larger cells need
     smaller ones (gly-ala: 0.155, 0.16, 0.2 Å⁻¹).
-- The Details view keeps the TOF tabs (not one per node), and node params
-  aren't synced with them.
+- With a pipeline, the Details view has a tab per node, in order: find
+  spots, index, refine and integrate keep their TOF tabs (node params aren't
+  synced with them); symmetry, `lambda_norm`, scale and export each get a
+  `PipelineNodeTab` (program, status, metrics, outputs and the node's log
+  for the followed run, `nodeLogs` in the `pipeline` state). The symmetry
+  step's log (`cosym.log`) has every program it ran. Without a pipeline the
+  four TOF tabs are shown.
 
 ### Message protocol
 The client and server exchange JSON over a WebSocket
@@ -486,7 +503,8 @@ The client and server exchange JSON over a WebSocket
     philOverrides, processingInputs, determineSymmetry, resolutionCutoff,
     smallMolecule, detectBlanks, removeBlanks, estimateGain,
     searchBeamCentre, checkIndexingSymmetry, models, predictSamples,
-    experimentType}` starts a run and follows it; `philOverrides` and
+    experimentType, resumeRun}` starts a run and follows it (`resumeRun`: a
+    failed or stopped run's id, see "Resuming a run"); `philOverrides` and
     `models` are keyed by node id. `experimentType` (`ROTATION`, `TOF`;
     default `ROTATION`) picks the chain (see "TOF pipelines").
     `pipeline.cancel {runId}` stops it (default: the followed run).
@@ -524,7 +542,8 @@ The client and server exchange JSON over a WebSocket
     nodes' params (`state.update` per tab, `root` `backendArgs`), then
     `paramsApplied: seq`.
   - The followed run's state is `{run, datasets, activeStep, stepResults,
-    log, summary, error}` (steps named by `node`); an update carries only what changed, and a
+    log, nodeLogs, summary, error}` (steps named by `node`; `nodeLogs` the
+    active dataset's log of each node, its last 2000 lines); an update carries only what changed, and a
     reconnecting client is sent all of it. Other updates are `runs`, `hosts`,
     `hostAdded`, `scripts`, `nodeTypes`, `graph`, `graphPath`, `browsed`,
     `exported`, `recordPipeline` (sent when a folder is opened) and

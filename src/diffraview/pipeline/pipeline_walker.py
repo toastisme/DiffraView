@@ -6,7 +6,8 @@ when one failed or was skipped. Each node gets its upstream (the result of
 the last node it reads from, as passed on), the files of every node it
 depends on (later ones taking precedence) and the results of the nodes that
 may set its params (PARAMS_SLOT edges), which do not stop it running. What a node does is its
-NodeRunner's: the walker knows nothing about the steps.
+NodeRunner's: the walker knows nothing about the steps. Nodes in `done`
+(a resumed run's earlier results) are passed on without running.
 
 Torch- and DIALS-free.
 """
@@ -50,6 +51,22 @@ class NodeRunner(Protocol):
     def succeeded(self, result: StepResult) -> bool: ...
 
 
+# Descriptors: the files a node passes on, when not its reported ones; set
+# when its runner found it failed
+PASSED_ON_FILES = "passed_on_files"
+FAILED = "failed"
+
+
+def resumed(result: StepResult) -> StepResult:
+    """What a node that ran earlier passes on (see PASSED_ON_FILES)."""
+    files = result.output_descriptors.get(PASSED_ON_FILES)
+    if not files:
+        return result
+    return StepResult(
+        result.step, dict(files), result.output_metrics, result.output_descriptors, result.log_text
+    )
+
+
 @dataclass
 class WalkResult:
     # Node id -> reported result, for the nodes that ran, in order
@@ -63,15 +80,27 @@ def walk(
     pipeline: Pipeline,
     runner_for: Callable[[Node], NodeRunner],
     on_result: Callable[[Node, StepResult], None] | None = None,
+    done: dict[str, StepResult] | None = None,
 ) -> WalkResult:
     walked = WalkResult()
     passed: dict[str, StepResult] = {}
+    done = done or {}
     order = pipeline.order()
     for node_id in order:
         node = pipeline.node(node_id)
         edges = pipeline.inputs_of(node_id)
         sources = {e.source for e in edges if is_data_edge(e)}
         if any(source not in passed for source in sources):
+            continue
+        if node_id in done:
+            result = done[node_id]
+            passed[node_id] = resumed(result)
+            walked.results[node_id] = result
+            runner = runner_for(node)
+            if hasattr(runner, "resume"):
+                runner.resume(passed[node_id])
+            if on_result is not None:
+                on_result(node, result)
             continue
         last_source = next((n for n in reversed(order) if n in sources), None)
         files: dict[str, str] = {}
@@ -86,11 +115,17 @@ def walk(
         )
         runner = runner_for(node)
         outcome = runner.run(node, inputs)
+        passed_on = outcome.passed_on
+        if passed_on is not None and passed_on.output_files != outcome.result.output_files:
+            outcome.result.output_descriptors[PASSED_ON_FILES] = dict(passed_on.output_files)
+        succeeded = runner.succeeded(outcome.result)
+        if not succeeded:
+            outcome.result.output_descriptors[FAILED] = True
         walked.results[node_id] = outcome.result
         walked.extra.update(outcome.extra)
         if on_result is not None:
             on_result(node, outcome.result)
-        if runner.succeeded(outcome.result):
+        if succeeded:
             passed[node_id] = outcome.passed_on or outcome.result
         else:
             walked.failed.append(node_id)

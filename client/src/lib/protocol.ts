@@ -85,6 +85,7 @@ export interface PipelineState {
   activeStep: { node: string; dataset: string | null } | null;
   stepResults: PipelineStepResult[];
   log: string;
+  nodeLogs: Record<string, string>;  // the active dataset's log of each node
   summary: { rows: Record<string, unknown>[]; csvPath: string | null; host: string } | null;
   error: string | null;
   runs?: PipelineRun[];

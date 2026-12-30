@@ -4,7 +4,9 @@ import unittest
 
 from diffralib.kinds import StepKind
 from diffralib.pipeline import Edge, Node, Pipeline
-from diffraview.pipeline.pipeline_walker import NodeOutcome, walk
+from diffraview.pipeline.pipeline_walker import FAILED, PASSED_ON_FILES, NodeOutcome, walk
+from diffraview.pipeline.run import step_result_from_json, step_result_json
+from diffraview.pipeline.run_spec import RunSpec, resume_entries
 from diffraview.pipeline.step import StepResult
 from diffraview.processing.manifest import build_pipeline, step_name
 
@@ -62,6 +64,57 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(set(walked.results), {"a", "side", "b"})
         self.assertNotIn("after_side", seen)
         self.assertEqual(seen["b"].files, {"a.out": "/a"})
+
+
+class ResumeTest(unittest.TestCase):
+    def test_done_nodes_not_run(self):
+        pipeline = _pipeline(["a", "b", "c"], [("a", "b"), ("b", "c")])
+        seen, reported = {}, []
+        done = {
+            "a": StepResult("a", {"a.out": "/old-a"}),
+            "b": StepResult("b", {"b.out": "/old-b"}, {}, {PASSED_ON_FILES: {"b.out": "/prep-b"}}),
+        }
+        walk(pipeline, lambda n: FakeRunner(seen), lambda n, r: reported.append(n.id), done)
+        self.assertEqual(list(seen), ["c"])
+        self.assertEqual(reported, ["a", "b", "c"])
+        self.assertEqual(seen["c"].files, {"a.out": "/old-a", "b.out": "/prep-b"})
+
+    def test_status_entries_round_trip(self):
+        pipeline = _pipeline(["a", "b", "c"], [("a", "b"), ("b", "c")])
+        statuses = []
+        prepared = {"a": {"a.out": "/a-prepared"}}
+        walk(
+            pipeline,
+            lambda n: FakeRunner({}, fail={"c"}, passed_on=prepared),
+            lambda n, r: statuses.append(step_result_json(n.id, r, "ds")),
+        )
+        self.assertEqual([e["ok"] for e in statuses], [True, True, False])
+        self.assertEqual(statuses[0][PASSED_ON_FILES], {"a.out": "/a-prepared"})
+        result = step_result_from_json(statuses[0])
+        self.assertEqual(result.output_descriptors[PASSED_ON_FILES], {"a.out": "/a-prepared"})
+
+    def test_failed_with_files_not_ok(self):
+        result = StepResult("a", {"a.out": "/a"}, {}, {FAILED: True})
+        self.assertFalse(step_result_json("a", result, "ds")["ok"])
+
+    def test_resume_entries(self):
+        before = _pipeline(["a", "b", "c", "d"], [("a", "b"), ("b", "c"), ("a", "d")])
+        old = RunSpec("r1", "/w/dv_1", ["/images"], before.to_json())
+        status = {
+            "dataset_names": ["ds"],
+            "steps": {
+                f"ds/{n}": {"node": n, "dataset": "ds", "ok": n != "c", "output_files": {}}
+                for n in "abcd"
+            },
+        }
+        # c failed; unchanged a, b and d are kept
+        self.assertEqual(set(resume_entries(old, status, before, {})["ds"]), {"a", "b", "d"})
+        # b's params changed: b and everything after it runs again
+        changed = Pipeline.from_json(before.to_json())
+        changed.node("b").params["x"] = "1"
+        self.assertEqual(set(resume_entries(old, status, changed, {})["ds"]), {"a", "d"})
+        # So does a new .phil for a
+        self.assertEqual(resume_entries(old, status, before, {"a": "x=1"}), {})
 
 
 if __name__ == "__main__":

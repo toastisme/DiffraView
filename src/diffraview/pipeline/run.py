@@ -25,6 +25,7 @@ from ..processing.manifest import node_id, pipeline_steps, step_name
 from .graph_chain import node_phil, step_logs
 from .pipeline_runner import plan_datasets, run_pipeline_datasets
 from .pipeline_summary import summarize_live_row, summarize_run, write_summary
+from .pipeline_walker import FAILED, PASSED_ON_FILES
 from .run_spec import RunSpec, run_dir, status_path
 from .step import StepResult
 
@@ -70,6 +71,7 @@ def write_status(status_file: str, status: dict) -> None:
 
 
 def step_result_json(step: str, result: StepResult, dataset: str) -> dict[str, Any]:
+    descriptors = result.output_descriptors or {}
     entry = {
         "step": step,
         "node": node_id(step),
@@ -77,13 +79,37 @@ def step_result_json(step: str, result: StepResult, dataset: str) -> dict[str, A
         "output_files": result.output_files,
         "output_metrics": result.output_metrics,
         "log_text": result.log_text,
-        "ok": bool(result.output_files),
+        "ok": bool(result.output_files) and not descriptors.get(FAILED),
     }
-    descriptors = result.output_descriptors or {}
     if "series" in descriptors:
         entry["series"] = descriptors["series"]
         entry["adjusted"] = descriptors.get("params", {})
+    if PASSED_ON_FILES in descriptors:
+        entry[PASSED_ON_FILES] = descriptors[PASSED_ON_FILES]
     return entry
+
+
+def step_result_from_json(entry: dict[str, Any]) -> StepResult:
+    """A status entry (step_result_json) as the result a resumed run passes on."""
+    descriptors: dict[str, Any] = {}
+    if "series" in entry:
+        descriptors.update(series=entry["series"], params=entry.get("adjusted", {}))
+    if entry.get(PASSED_ON_FILES):
+        descriptors[PASSED_ON_FILES] = entry[PASSED_ON_FILES]
+    return StepResult(
+        entry.get("step", ""),
+        dict(entry.get("output_files") or {}),
+        dict(entry.get("output_metrics") or {}),
+        descriptors,
+        entry.get("log_text"),
+    )
+
+
+def resume_results(spec: RunSpec) -> dict[str, dict[str, StepResult]]:
+    return {
+        dataset: {node: step_result_from_json(e) for node, e in nodes.items()}
+        for dataset, nodes in spec.resume.items()
+    }
 
 
 def load_params_provider(spec: RunSpec) -> Callable[[], dict[str, Any]] | None:
@@ -173,6 +199,7 @@ def execute(
         status["dataset_dirs"] = {p.name: p.output_dir for p in plans}
         status["n_datasets"] = len(plans)
         write_status(status_file, status)
+        resume = {"resume": resume_results(spec)} if spec.resume else {}
         result = run(
             plans,
             on_step_result=on_step_result,
@@ -188,6 +215,7 @@ def execute(
             inputs=inputs,
             origin=spec.origin,
             experiment_type=spec.data_type(),
+            **resume,
         )
         status["status"] = "finished" if result.ok else "failed"
         status["summary"] = summarize_run(spec.work_dir, per_image_result=result)

@@ -82,6 +82,9 @@ TOF_STEPS: dict[str, tuple[StepKind, dict[str, str | tuple[str, ...]], dict[str,
     ),
 }
 
+# The symmetry step's log: every program it ran (dials.cosym, .reindex or .symmetry)
+SYMMETRY_LOG = "cosym.log"
+
 # dials.export format -> the file the export step writes
 EXPORT_FILES = {"shelx": TOF_EXPORT_HKL, "mtz": TOF_EXPORT_MTZ}
 
@@ -259,7 +262,7 @@ def run_symmetry(
         code, stdout, stderr = run_argv(argv, out_dir)
         output.append(stdout)
         if code != 0 or "Sorry" in stderr:
-            return StepResult(step="cosym", log_text="\n".join([*lines, *output, stderr]))
+            return _symmetry_result(out_dir, {}, [*lines, *output, stderr])
     if len(commands) == 1 and commands[0][0] == "dials.cosym":
         # The space group from systematic absences; d_min given, as dials.symmetry's
         # own resolution estimate fails on TOF data
@@ -276,13 +279,20 @@ def run_symmetry(
         code, stdout, stderr = run_argv(argv, out_dir)
         output.append(stdout)
         if code != 0 or "Sorry" in stderr:
-            return StepResult(step="cosym", log_text="\n".join([*lines, *output, stderr]))
+            return _symmetry_result(out_dir, {}, [*lines, *output, stderr])
     outputs = {
         label: os.path.join(out_dir, label)
         for label in ("symmetrized.expt", "symmetrized.refl")
         if os.path.isfile(os.path.join(out_dir, label))
     }
-    return StepResult(step="cosym", output_files=outputs, log_text="\n".join([*lines, *output]))
+    return _symmetry_result(out_dir, outputs, [*lines, *output])
+
+
+def _symmetry_result(out_dir: str, outputs: dict[str, str], lines: list[str]) -> StepResult:
+    log = "\n".join(lines)
+    with open(os.path.join(out_dir, SYMMETRY_LOG), "w") as f:
+        f.write(log)
+    return StepResult(step="cosym", output_files=outputs, log_text=log)
 
 
 def run_export(

@@ -4,15 +4,25 @@ import {
   TabsContent,
   TabsList,
 } from "@/components/ui/tabs"
+import { TabsTrigger } from "@/components/ui/tabs"
 import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
 import { ComponentType, useEffect } from "react"
 import { ImportTab } from "@/components/ImportTab"
+import { ScriptTab } from "@/components/pipeline/ScriptTab"
+import { PipelineNodeTab } from "@/components/pipeline/PipelineNodeTab"
+import { nodeLabel } from "@/components/pipeline/nodeStyle"
+import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
+import { isScript, order } from "@/lib/pipelineGraph"
+import type { PipelineNode } from "@/lib/diffralib"
 import { ToFLaueFindSpotsTab } from "@/components/tof_laue/ToFLaueFindSpotsTab"
 import { ToFLaueIndexTab } from "@/components/tof_laue/ToFLaueIndexTab"
 import { ToFLaueRefineTab } from "@/components/tof_laue/ToFLaueRefineTab"
 import { ToFLaueIntegrateTab } from "@/components/tof_laue/ToFLaueIntegrateTab"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
-import { IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust } from '@fortawesome/free-solid-svg-icons';
+import {
+  IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust, faCode, faCubes, faWaveSquare,
+  faScaleBalanced, faFileExport,
+} from '@fortawesome/free-solid-svg-icons';
 import { TabLoadingIndicator } from "@/components/ui/TabLoadingIndicator"
 import { useRootContext } from "@/contexts/RootContext"
 import { useImportContext } from "@/contexts/ImportContext";
@@ -32,6 +42,27 @@ const STEP_TABS: { step: StepTabName; value: string; label: string; icon: IconDe
   { step: "integrate", value: "integrate", label: "Integrate", icon: faAreaChart, Tab: ToFLaueIntegrateTab },
 ];
 
+// Pipeline nodes with no step tab: their icon, and where their options are set
+const NODE_TABS: Record<string, { icon: IconDefinition; note: string }> = {
+  cosym: { icon: faCubes, note: "Consistent indexing and the space group (Pipeline Setup's space group, if given)." },
+  lambda_norm: { icon: faWaveSquare, note: "dials.lambda_norm: normalises intensities by wavelength from the equivalents." },
+  scale: { icon: faScaleBalanced, note: "Anomalous and resolution limits from Pipeline Setup's Input Parameters." },
+  export: { icon: faFileExport, note: "Format and filters from Pipeline Setup's Export." },
+}
+
+type PipelineTab =
+  | { kind: "step"; tab: (typeof STEP_TABS)[number] }
+  | { kind: "script"; value: string; nodeId: string; label: string }
+  | { kind: "node"; value: string; node: PipelineNode };
+
+// The tab a pipeline node has here
+function tabValueOf(node: PipelineNode): string | null {
+  if (node.kind === "import") return "import"
+  if (isScript(node)) return `script-${node.id}`
+  const step = STEP_TABS.find((t) => t.step === node.kind)
+  return step ? step.value : `node-${node.id}`
+}
+
 function triggerClassName(status: Status) {
   return status === Status.Loading ? "border border-foreground flex-1"
     : status === Status.Failed ? "border border-red-500 flex-1" : "flex-1";
@@ -50,12 +81,45 @@ export function ToFLaueAlgorithmTabs() {
     status: importStatus,
     progress: importProgress,
   } = useImportContext();
+  const { pipeline, scripts, selectedNodeId, setSelectedNodeId, runningNode } = usePipelineContext();
   // Tabs for the steps some backend can run
   const steps: string[] = Object.values(capabilities.backends).flat();
   const shown = (step: string) => steps.includes(step);
 
+  // With a pipeline, a tab per node in its order; else the four step tabs
+  const nodes = new Map((pipeline?.nodes ?? []).map((n) => [n.id, n]));
+  const usePipeline = pipeline !== null && capabilities.features.includes("pipeline");
+  const tabs: PipelineTab[] = [];
+  const tabValues = new Set<string>(["import"]);
+  if (usePipeline) {
+    for (const id of order(pipeline)) {
+      const node = nodes.get(id)!;
+      const value = tabValueOf(node);
+      if (value === null || tabValues.has(value)) continue;
+      const step = STEP_TABS.find((t) => t.value === value);
+      if (isScript(node)) {
+        tabs.push({ kind: "script", value, nodeId: id, label: nodeLabel(node, scripts) });
+      } else if (step !== undefined) {
+        if (!shown(step.step)) continue;
+        tabs.push({ kind: "step", tab: step });
+      } else {
+        tabs.push({ kind: "node", value, node });
+      }
+      tabValues.add(value);
+    }
+  } else {
+    for (const tab of STEP_TABS.filter(({ step }) => shown(step))) {
+      tabs.push({ kind: "step", tab });
+      tabValues.add(tab.value);
+    }
+  }
+  const tabValue = (t: PipelineTab) => (t.kind === "step" ? t.tab.value : t.value);
+  // The tab of the node the followed run is running
+  const running = runningNode ? nodes.get(runningNode) : undefined;
+  const runningTab = running ? tabValueOf(running) : null;
+
   const cancelActiveTask = () => {
-    serverWS.current?.send(serverMessage("session.cancel"));
+    serverWS.current?.send(serverMessage(runningNode ? "pipeline.cancel" : "session.cancel"));
   };
 
   const states: Record<StepTabName, DefaultAlgorithmContextType> = {
@@ -65,36 +129,73 @@ export function ToFLaueAlgorithmTabs() {
     integrate: useToFLaueIntegrateContext(),
   };
 
-  // Back to Import if no backend can run the open tab's step
+  // Back to Import if the open tab's node went, or no backend can run its step
   useEffect(() => {
-    const tab = STEP_TABS.find(({ value }) => value === activeTab);
-    if (tab !== undefined && !shown(tab.step)) {
+    if (!tabValues.has(activeTab)) {
       setActiveTab("import");
     }
-  }, [capabilities]);
+  }, [capabilities, pipeline]);
+
+  // A node picked in the graph opens its tab, and a tab picks its node
+  useEffect(() => {
+    const node = selectedNodeId ? nodes.get(selectedNodeId) : undefined;
+    const value = node && tabValueOf(node);
+    if (usePipeline && value && tabValues.has(value)) setActiveTab(value);
+  }, [selectedNodeId]);
+
+  useEffect(() => {
+    if (!usePipeline) return;
+    const selected = selectedNodeId ? nodes.get(selectedNodeId) : undefined;
+    if (selected && tabValueOf(selected) === activeTab) return;
+    const node = pipeline?.nodes.find((n) => tabValueOf(n) === activeTab);
+    if (node) setSelectedNodeId(node.id);
+  }, [activeTab]);
 
 
   return (
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
       <TabsList className="flex gap-2 xl:gap-10 w-full">
-        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(importStatus)}>
-          <TabLoadingIndicator loading={importStatus === Status.Loading} />
+        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(runningTab === "import" ? Status.Loading : importStatus)}>
+          <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
           <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
         </ProgressTabTrigger>
-        {STEP_TABS.filter(({ step }) => shown(step)).map(({ step, value, label, icon }) => (
-          <ProgressTabTrigger key={value} value={value} progress={states[step].progress} disabled={!states[step].enabled} className={triggerClassName(states[step].status)}>
-            <TabLoadingIndicator loading={states[step].status === Status.Loading} onCancel={cancelActiveTask} />
-            <FontAwesomeIcon icon={icon} style={{ marginRight: '5px', marginTop: "0px" }} />{label}
-          </ProgressTabTrigger>
-        ))}
+        {tabs.map((t) => {
+          if (t.kind === "script") {
+            return (
+              <TabsTrigger key={t.value} value={t.value} className={triggerClassName(runningTab === t.value ? Status.Loading : Status.Default)}>
+                <TabLoadingIndicator loading={runningTab === t.value} onCancel={cancelActiveTask} />
+                <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
+              </TabsTrigger>
+            );
+          }
+          if (t.kind === "node") {
+            const loading = runningTab === t.value;
+            return (
+              <TabsTrigger key={t.value} value={t.value} className={`min-w-fit ${triggerClassName(loading ? Status.Loading : Status.Default)}`} data-testid={`tab-${t.value}`}>
+                <TabLoadingIndicator loading={loading} onCancel={cancelActiveTask} />
+                <FontAwesomeIcon icon={NODE_TABS[t.node.kind]?.icon ?? faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{nodeLabel(t.node)}
+              </TabsTrigger>
+            );
+          }
+          const { step, value, label, icon } = t.tab;
+          const loading = states[step].status === Status.Loading || runningTab === value;
+          return (
+            <ProgressTabTrigger key={value} value={value} progress={states[step].progress} disabled={!states[step].enabled && runningTab !== value} className={triggerClassName(loading ? Status.Loading : states[step].status)} data-testid={`tab-${value}`}>
+              <TabLoadingIndicator loading={loading} onCancel={cancelActiveTask} />
+              <FontAwesomeIcon icon={icon} style={{ marginRight: '5px', marginTop: "0px" }} />{label}
+            </ProgressTabTrigger>
+          );
+        })}
       </TabsList>
       <div className="pt-2 flex-1 min-h-0 grid grid-rows-1 grid-cols-1 min-w-0">
       <TabsContent className="mt-0 h-full" value="import" >
         <ImportTab/>
       </TabsContent>
-      {STEP_TABS.filter(({ step }) => shown(step)).map(({ value, Tab }) => (
-        <TabsContent key={value} className="mt-0 h-full" value={value}>
-          <Tab/>
+      {tabs.map((t) => (
+        <TabsContent key={tabValue(t)} className="mt-0 h-full" value={tabValue(t)}>
+          {t.kind === "step" ? <t.tab.Tab/>
+            : t.kind === "script" ? <ScriptTab nodeId={t.nodeId}/>
+            : <PipelineNodeTab nodeId={t.node.id} note={NODE_TABS[t.node.kind]?.note}/>}
         </TabsContent>
       ))}
       </div>
