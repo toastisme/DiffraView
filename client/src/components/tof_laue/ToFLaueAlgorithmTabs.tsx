@@ -30,6 +30,7 @@ import { useToFLaueFindSpotsContext } from "@/contexts/tof_laue/ToFLaueFindSpots
 import { useToFLaueIndexContext } from "@/contexts/tof_laue/ToFLaueIndexContext";
 import { useToFLaueRefineContext } from "@/contexts/tof_laue/ToFLaueRefineContext";
 import { useToFLaueIntegrateContext } from "@/contexts/tof_laue/ToFLaueIntegrateContext"
+import { ToFLauePipelineSync } from "./ToFLauePipelineSync";
 import { Status, DefaultAlgorithmContextType } from "@/types";
 
 type StepTabName = "find_spots" | "index" | "refine" | "integrate";
@@ -154,6 +155,7 @@ export function ToFLaueAlgorithmTabs() {
 
   return (
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
+      <ToFLauePipelineSync />
       <TabsList className="flex gap-2 xl:gap-10 w-full">
         <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(runningTab === "import" ? Status.Loading : importStatus)}>
           <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />

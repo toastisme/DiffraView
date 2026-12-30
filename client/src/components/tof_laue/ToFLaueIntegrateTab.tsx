@@ -40,6 +40,7 @@ import { Status } from "@/types"
 import { isNumber, isInt, advancedOptionsToPhil } from "@/utils"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { useTheme } from "@/hooks/useTheme";
+import { integrateArgs } from "./tofLaueStepArgs";
 
 export function ToFLaueIntegrateTab() {
   const { isDark, colors: themeColors } = useTheme();
@@ -52,6 +53,7 @@ export function ToFLaueIntegrateTab() {
   const { backend, ownForm, args: backendRunArgs } = useStepBackend("integrate");
   const { maskStored } = useExperimentViewerContext();
 
+  const integrateState = useToFLaueIntegrateContext();
   const {
     status,
     setStatus,
@@ -75,8 +77,6 @@ export function ToFLaueIntegrateTab() {
     vanadiumAbsorptionXSection,
     vanadiumScatteringXSection,
     applyLorentz,
-    applyIncidentSpectrum,
-    applySphericalAbsorption,
     tOFBBoxPadding,
     setTOFBBoxPadding,
     xYBBoxPadding,
@@ -128,7 +128,7 @@ export function ToFLaueIntegrateTab() {
     setSymmetryPartialityThreshold,
     symmetryMinIMeanOverSigmaMean,
     setSymmetryMinIMeanOverSigmaMean,
-  } = useToFLaueIntegrateContext();
+  } = integrateState;
 
   const unit = displayUnit === "wavelength"
     ? {
@@ -260,50 +260,7 @@ export function ToFLaueIntegrateTab() {
     setEllipseMaskScaleValid(isNumber(ellipseMaskScale) || ellipseMaskScale === "");
   }, []);
 
-  function getAlgorithmOptions() {
-    interface AlgoOptions {
-      [key: string]: string | undefined | boolean;
-    }
-
-    const algoOptions: AlgoOptions = {};
-
-    algoOptions["corrections.lorentz"] = applyLorentz;
-    algoOptions["method"] = integrateMethod;
-    algoOptions["integration_type"] = integrateType;
-    algoOptions["mask"] = maskModel;
-    algoOptions["wavelength_range"] = `${currentMinWavelength},${currentMaxWavelength}`;
-    if (maskModel === "ellipse") {
-      algoOptions["ellipse_mask.scale"] = ellipseMaskScale;
-    }
-    algoOptions["background_model"] = backgroundModel;
-    if (integrateType === "calculated") {
-      algoOptions["calculated.dmin"] = dmin;
-    }
-
-    if (applyIncidentSpectrum) {
-      algoOptions["corrections.incident_run"] = vanadiumRun;
-      algoOptions["corrections.empty_run"] = emptyRun;
-      if (applySphericalAbsorption) {
-        algoOptions["corrections.absorption.incident_spectrum.sample_radius"] = vanadiumRadius;
-        algoOptions["corrections.absorption.incident_spectrum.sample_number_density"] = vanadiumDensity;
-        algoOptions["corrections.absorption.incident_spectrum.scattering_x_section"] = vanadiumScatteringXSection;
-        algoOptions["corrections.absorption.incident_spectrum.absorption_x_section"] = vanadiumAbsorptionXSection;
-        algoOptions["corrections.absorption.target_spectrum.sample_radius"] = sampleRadius;
-        algoOptions["corrections.absorption.target_spectrum.sample_number_density"] = sampleDensity;
-        algoOptions["corrections.absorption.target_spectrum.scattering_x_section"] = sampleScatteringXSection;
-        algoOptions["corrections.absorption.target_spectrum.absorption_x_section"] = sampleAbsorptionXSection;
-      }
-    }
-
-    advancedOptions.split(" ").forEach((pair) => {
-      const [key, value] = pair.split("=");
-      if (key !== "" && value !== undefined) {
-        algoOptions[key] = value;
-      }
-    });
-
-    return algoOptions;
-  }
+  const getAlgorithmOptions = () => integrateArgs(integrateState);
 
   const buildPhilContent = (): string => {
     const advPhil = advancedOptionsToPhil(advancedOptions);

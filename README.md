@@ -469,8 +469,15 @@ also picks the node types and templates.
     `name=value` lines. Its default spheres are for NaCl; larger cells need
     smaller ones (gly-ala: 0.155, 0.16, 0.2 Å⁻¹).
 - With a pipeline, the Details view has a tab per node, in order: find
-  spots, index, refine and integrate keep their TOF tabs (node params aren't
-  synced with them); symmetry, `lambda_norm`, scale and export each get a
+  spots, index, refine and integrate keep their TOF tabs, synced with
+  their nodes as rotation's are ("One set of params";
+  `tof_laue/ToFLauePipelineSync.tsx`, args built in `tofLaueStepArgs.ts`;
+  not find spots' TOF range, nor integrate's wavelength range when it is
+  the whole range). Unit cell and space group are Input Parameters', and
+  the Integrate tab's corrections are Integration Corrections': the tab
+  follows them, except once they are edited in it (from opening Apply
+  Corrections until Pipeline Setup's change, another dataset opens or a
+  run starts), when they go to Pipeline Setup. Symmetry, `lambda_norm`, scale and export each get a
   `PipelineNodeTab` (program, status, metrics, outputs and the node's log
   for the followed run, `nodeLogs` in the `pipeline` state). The symmetry
   step's log (`cosym.log`) has every program it ran. Without a pipeline the

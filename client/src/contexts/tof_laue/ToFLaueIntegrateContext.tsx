@@ -6,6 +6,9 @@ export interface ToFLaueIntegrateContextType extends DefaultAlgorithmContextType
   exportEnabled: boolean,
   symmetryCandidates: SymmetryCandidate[];
   symmetryResultsOpen: boolean;
+  // Times the Apply Corrections popover (where corrections are edited) opened
+  correctionsOpened: number;
+  setCorrectionsOpened: React.Dispatch<React.SetStateAction<number>>;
   setSymmetryResultsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   exportSpaceGroups: Record<string, string>;
   exportInputFrom: string;
@@ -143,6 +146,7 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   const [exportEnabled, setExportEnabled] = useState<boolean>(false);
   const [symmetryCandidates, setSymmetryCandidates] = useState<SymmetryCandidate[]>([]);
   const [symmetryResultsOpen, setSymmetryResultsOpen] = useState<boolean>(false);
+  const [correctionsOpened, setCorrectionsOpened] = useState<number>(0);
   // {step: space group} of the files export can read (integrate, apply_symmetry)
   const [exportSpaceGroups, setExportSpaceGroupsState] = useState<Record<string, string>>({});
   const [exportInputFrom, setExportInputFrom] = useState<string>("integrate");
@@ -389,6 +393,8 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
 		symmetryCandidates,
 		symmetryResultsOpen,
 		setSymmetryResultsOpen,
+		correctionsOpened,
+		setCorrectionsOpened,
 		exportSpaceGroups,
 		exportInputFrom,
 		setExportInputFrom,

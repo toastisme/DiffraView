@@ -37,6 +37,7 @@ import { advancedOptionsToPhil } from "@/utils"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
 import { ALGORITHM_SUCCESSORS } from "@/constants/algorithmSuccessors"
+import { refineArgs } from "./tofLaueStepArgs"
 
 export function ToFLaueRefineTab(){
 
@@ -45,6 +46,7 @@ export function ToFLaueRefineTab(){
     stepPayload
   } = useRootContext();
 
+  const refineState = useToFLaueRefineContext();
   const {
     status,
     setStatus,
@@ -64,32 +66,14 @@ export function ToFLaueRefineTab(){
     setGoniometerFix,
     advancedOptions,
     setAdvancedOptions,
-  } = useToFLaueRefineContext();
+  } = refineState;
 
   const { log: integrateLog, reset: resetIntegrate } = useToFLaueIntegrateContext();
 
   const cardContentRef = useRef<HTMLDivElement | null>(null);
   const [pendingRun, setPendingRun] = useState(false);
 
-  function getAlgorithmOptions(): Record<string, string> {
-    const args: Record<string, string> = {
-      "refinement.parameterisation.beam.fix": beamFix,
-      "refinement.parameterisation.crystal.fix": crystalFix,
-      "refinement.parameterisation.detector.fix": detectorFix,
-      "refinement.parameterisation.goniometer.fix": goniometerFix,
-      "refinement.reflections.outlier.algorithm": outlierAlgorithm,
-      "detector.hierarchy_level": optimizePanelsSeparately ? "1" : "0",
-    };
-
-    advancedOptions.split(" ").forEach((pair) => {
-      const [key, value] = pair.split("=");
-      if (key !== "" && value !== undefined) {
-        args[key] = value;
-      }
-    });
-
-    return args;
-  }
+  const getAlgorithmOptions = () => refineArgs(refineState);
 
   const buildPhilContent = (): string => {
     const advPhil = advancedOptionsToPhil(advancedOptions);

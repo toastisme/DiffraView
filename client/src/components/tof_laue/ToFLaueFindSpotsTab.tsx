@@ -35,6 +35,7 @@ import { advancedOptionsToPhil } from "@/utils"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
 import { ALGORITHM_SUCCESSORS } from "@/constants/algorithmSuccessors"
+import { findSpotsArgs } from "./tofLaueStepArgs"
 
 
 
@@ -141,31 +142,7 @@ export function ToFLaueFindSpotsTab(){
       return;
     }
 
-    const args: Record<string, string> = {};
-
-    if (algorithm === "radial_profile") {
-      args["threshold.algorithm"] = "radial_profile";
-      args["radial_profile.n_iqr"] = iQR || "6";
-      args["radial_profile.n_bins"] = nBins || "100";
-      if (blur !== "none") {
-        args["radial_profile.blur"] = blur;
-      }
-    } else {
-      args["threshold.algorithm"] = algorithm;
-      args["gain"] = gain || "1.0";
-      args["sigma_strong"] = sigmaStrong || "3.0";
-      args["sigma_background"] = sigmaBackground || "6.0";
-      args["global_threshold"] = globalThreshold || "0.0";
-      args["kernel_size"] = kernelSize || "3,3";
-      args["min_local"] = minLocal || "2";
-    }
-
-    advancedOptions.split(" ").forEach((pair) => {
-      const [key, value] = pair.split("=");
-      if (key !== "" && value !== undefined) {
-        args[key] = value;
-      }
-    });
+    const args = findSpotsArgs(findSpotsState);
 
     const payload: Record<string, unknown> = {
       "args": args,

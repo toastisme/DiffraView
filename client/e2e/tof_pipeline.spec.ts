@@ -75,6 +75,13 @@ test("a TOF pipeline's nodes have Details tabs, loading while they run", async (
   );
   expect(order.filter((id) => tabs.includes(id!))).toEqual(tabs);
 
+  // A Details tab edit goes to its node; the corrections are Pipeline Setup's
+  await page.getByTestId("tab-find-spots").click();
+  await page.getByPlaceholder("3.0", { exact: true }).fill("4.0");
+  await view(page, "pipeline");
+  await page.getByRole("tab", { name: "Pipeline Setup", exact: true }).click();
+  await page.getByTestId("tof-lorentz").click();
+
   // Run it: the running node's tab shows its spinner
   await view(page, "pipeline");
   await expect(page.getByTestId("run-pipeline")).toBeEnabled({ timeout: 60_000 });
@@ -88,6 +95,22 @@ test("a TOF pipeline's nodes have Details tabs, loading while they run", async (
 
   await view(page, "pipeline");
   await expect(page.getByTestId("run-state")).toHaveText("Finished", { timeout: 300_000 });
+  const runs = fs.readdirSync(workDir).filter((n) => fs.existsSync(path.join(workDir, n, ".diffraview")));
+  const runDir = path.join(workDir, runs[runs.length - 1], ".diffraview");
+  const spec = JSON.parse(fs.readFileSync(path.join(runDir, fs.readdirSync(runDir)[0], "spec.json"), "utf8"));
+  const findSpots = spec.pipeline.nodes.find((n: { id: string }) => n.id === "find_spots");
+  expect(findSpots.params).toEqual({ sigma_strong: "4.0" });
+  expect(spec.inputs.tofCorrections["corrections.lorentz"]).toBe("True");
+  await view(page, "details");
+  await page.getByTestId("tab-integrate").click();
+  await page.getByRole("button", { name: "Apply Corrections" }).click();
+  await expect(page.locator("#lorentz")).toHaveAttribute("data-state", "checked");
+  // Edited in the tab, they change in Pipeline Setup
+  await page.locator("#lorentz").click();
+  await page.keyboard.press("Escape");
+  await view(page, "pipeline");
+  await page.getByRole("tab", { name: "Pipeline Setup", exact: true }).click();
+  await expect(page.getByTestId("tof-lorentz")).toHaveAttribute("data-state", "unchecked");
 
   // The node tabs show each node's result and log, and no spinner once done
   await view(page, "details");

@@ -46,6 +46,7 @@ export function ToFLaueCorrectionsPopover() {
 		setApplyIncidentSpectrum,
 		applySphericalAbsorption,
 		setApplySphericalAbsorption,
+		setCorrectionsOpened,
   } = useToFLaueIntegrateContext();
 
 
@@ -156,7 +157,7 @@ export function ToFLaueCorrectionsPopover() {
   }
 
   return(
-	<Popover>
+	<Popover onOpenChange={(open) => { if (open) setCorrectionsOpened((n) => n + 1); }}>
 		<PopoverTrigger asChild>
 		<Button >Apply Corrections</Button>
 		</PopoverTrigger>

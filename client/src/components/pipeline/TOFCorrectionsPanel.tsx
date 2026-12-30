@@ -81,7 +81,7 @@ export function TOFCorrectionsPanel({ remote, mantid }: { remote: boolean; manti
       )}
       <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 items-center">
         <Field label="Lorentz" title="dials.tof_integrate corrections.lorentz">
-          <Switch checked={c.lorentz} onCheckedChange={v => set({ lorentz: v })} disabled={running} />
+          <Switch checked={c.lorentz} onCheckedChange={v => set({ lorentz: v })} disabled={running} data-testid="tof-lorentz" />
         </Field>
         <Field
           label="Incident Spectrum"

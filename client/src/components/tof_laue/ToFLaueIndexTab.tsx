@@ -43,6 +43,7 @@ import { advancedOptionsToPhil } from "@/utils"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
 import { ALGORITHM_SUCCESSORS } from "@/constants/algorithmSuccessors"
+import { indexArgs } from "./tofLaueStepArgs"
 
 export function ToFLaueIndexTab() {
 
@@ -61,7 +62,6 @@ export function ToFLaueIndexTab() {
     outlierAlgorithm,
     advancedOptions,
     setAdvancedOptions,
-    jointIndexing,
     setIndexingMethod,
     setOutlierAlgorithm,
   } = indexState;
@@ -97,23 +97,7 @@ export function ToFLaueIndexTab() {
       return;
     }
 
-    const args: Record<string, string> = {
-      "unit_cell": initialUnitCell || "None",
-      "space_group": initialSpacegroup || "None",
-      "indexing.index_assignment.simple.hkl_tolerance": hKLTolerance,
-      "indexing.method": indexingMethod,
-      "refinement.reflections.outlier.algorithm": outlierAlgorithm,
-      "detector.hierarchy_level": optimizePanelsSeparately ? "1" : "0",
-      "joint_indexing": jointIndexing ? "True" : "False",
-    };
-
-    // Advanced options override any duplicate keys
-    advancedOptions.split(" ").forEach((pair) => {
-      const [key, value] = pair.split("=");
-      if (key && value !== undefined) {
-        args[key] = value;
-      }
-    });
+    const args = indexArgs(indexState, optimizePanelsSeparately);
 
     serverWS.current?.send(serverMessage("workflow.run", stepPayload("index", {
       "args": args

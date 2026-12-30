@@ -1,0 +1,184 @@
+import { useEffect, useRef } from "react"
+import { useRootContext } from "@/contexts/RootContext"
+import { DEFAULT_TOF_CORRECTIONS, TOFCorrections, usePipelineContext } from "@/contexts/pipeline/PipelineContext"
+import { useToFLaueFindSpotsContext } from "@/contexts/tof_laue/ToFLaueFindSpotsContext"
+import { useToFLaueIndexContext } from "@/contexts/tof_laue/ToFLaueIndexContext"
+import { useToFLaueRefineContext } from "@/contexts/tof_laue/ToFLaueRefineContext"
+import { useToFLaueIntegrateContext } from "@/contexts/tof_laue/ToFLaueIntegrateContext"
+import { serverMessage, StepName } from "@/lib/protocol"
+import { steps } from "@/lib/pipelineGraph"
+import { findSpotsArgs, indexArgs, integrateArgs, refineArgs, StepArgs, ToFLaueCorrectionsState } from "./tofLaueStepArgs"
+
+type TabStep = "find_spots" | "index" | "refine" | "integrate"
+
+// Pipeline Setup's (processing inputs, TOF corrections), not the nodes'
+const SHARED_ARGS: Partial<Record<TabStep, (key: string) => boolean>> = {
+  index: (key) => key === "unit_cell" || key === "space_group",
+  integrate: (key) => key.startsWith("corrections."),
+}
+
+function sameParams(a: Record<string, string>, b: Record<string, string>) {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k])
+}
+
+function tabCorrections(s: ToFLaueCorrectionsState): TOFCorrections {
+  const run = (path: string) => (path === "None" ? "" : path)
+  return {
+    lorentz: s.applyLorentz,
+    incidentSpectrum: s.applyIncidentSpectrum,
+    incidentRun: run(s.vanadiumRun),
+    emptyRun: run(s.emptyRun),
+    sphericalAbsorption: s.applySphericalAbsorption,
+    vanadium: {
+      radius: s.vanadiumRadius, numberDensity: s.vanadiumDensity,
+      scatteringXSection: s.vanadiumScatteringXSection, absorptionXSection: s.vanadiumAbsorptionXSection,
+    },
+    sample: {
+      radius: s.sampleRadius, numberDensity: s.sampleDensity,
+      scatteringXSection: s.sampleScatteringXSection, absorptionXSection: s.sampleAbsorptionXSection,
+    },
+  }
+}
+
+function tabParams(c: TOFCorrections): ToFLaueCorrectionsState {
+  return {
+    applyLorentz: c.lorentz,
+    applyIncidentSpectrum: c.incidentSpectrum,
+    vanadiumRun: c.incidentRun || "None",
+    emptyRun: c.emptyRun || "None",
+    applySphericalAbsorption: c.sphericalAbsorption,
+    vanadiumRadius: c.vanadium.radius,
+    vanadiumDensity: c.vanadium.numberDensity,
+    vanadiumScatteringXSection: c.vanadium.scatteringXSection,
+    vanadiumAbsorptionXSection: c.vanadium.absorptionXSection,
+    sampleRadius: c.sample.radius,
+    sampleDensity: c.sample.numberDensity,
+    sampleScatteringXSection: c.sample.scatteringXSection,
+    sampleAbsorptionXSection: c.sample.absorptionXSection,
+  }
+}
+
+// Keeps the pipeline's step nodes and the TOF/Laue step tabs as one, as
+// RotationPipelineSync does: node params fill the tabs, tab edits go to the
+// nodes, and the Integrate tab's corrections are Pipeline Setup's.
+export function ToFLauePipelineSync() {
+  const { serverWS, currentFileKey, backendFor, stepBackends, setStepBackend, backendArgs, capabilities } = useRootContext()
+  const {
+    pipeline, editPipeline, applyRequest, applySent, paramsApplied, requestApply, tofCorrections, setTOFCorrections, run,
+  } = usePipelineContext()
+  const findSpots = useToFLaueFindSpotsContext()
+  const index = useToFLaueIndexContext()
+  const refine = useToFLaueRefineContext()
+  const integrate = useToFLaueIntegrateContext()
+  const enabled = capabilities.features.includes("pipeline")
+
+  const args: Record<TabStep, StepArgs> = {
+    find_spots: findSpotsArgs(findSpots),
+    index: indexArgs(index, refine.optimizePanelsSeparately),
+    refine: refineArgs(refine),
+    integrate: integrateArgs(integrate),
+  }
+  for (const [step, shared] of Object.entries(SHARED_ARGS)) {
+    const stepArgs = args[step as TabStep]
+    Object.keys(stepArgs).filter(shared).forEach((key) => delete stepArgs[key])
+  }
+  // The whole range is dials.tof_integrate's default
+  if (integrate.currentMinWavelength <= integrate.minWavelength && integrate.currentMaxWavelength >= integrate.maxWavelength) {
+    delete args.integrate["wavelength_range"]
+  }
+  const argsKey = JSON.stringify(args)
+
+  useEffect(() => {
+    if (enabled) requestApply()
+  }, [currentFileKey, enabled])
+
+  useEffect(() => {
+    if (!enabled || !pipeline || applyRequest <= applySent.current) return
+    applySent.current = applyRequest
+    serverWS.current?.send(serverMessage("pipeline.apply_params", { pipeline, seq: applyRequest }))
+  }, [applyRequest, pipeline, enabled])
+
+  const baseline = useRef<{ args: Record<TabStep, StepArgs>; params: Record<string, Record<string, string>> } | null>(null)
+
+  useEffect(() => {
+    if (!enabled || !paramsApplied || !pipeline) {
+      baseline.current = null
+      return
+    }
+    if (baseline.current === null) {
+      baseline.current = { args, params: Object.fromEntries(pipeline.nodes.map((n) => [n.id, n.params])) }
+      return
+    }
+    const base = baseline.current
+    editPipeline((p) => {
+      let changed = false
+      const nodes = p.nodes.map((node) => {
+        if (!(node.id in args)) return node
+        const step = node.id as TabStep
+        let params: Record<string, string>
+        if (node.implementation !== "dials") {
+          params = { ...(backendArgs[step] ?? {}) }
+        } else {
+          params = { ...(base.params[node.id] ?? {}) }
+          for (const key of new Set([...Object.keys(args[step]), ...Object.keys(base.args[step])])) {
+            if (args[step][key] === base.args[step][key]) continue
+            if (key in args[step]) params[key] = args[step][key]
+            else delete params[key]
+          }
+        }
+        if (sameParams(params, node.params)) return node
+        changed = true
+        return { ...node, params }
+      })
+      return changed ? { ...p, nodes } : null
+    })
+  }, [paramsApplied, argsKey, backendArgs, enabled])
+
+  // The Integrate tab's corrections are Pipeline Setup's: the tab follows
+  // them, except once they are edited in it (from opening its corrections
+  // until Pipeline Setup's change, another dataset opens or a run starts),
+  // or, once, when only the tab has any (a reopened folder)
+  const tabKey = JSON.stringify(tabCorrections(integrate))
+  const setupKey = JSON.stringify(tabCorrections(tabParams(tofCorrections)))
+  const editing = useRef(false)
+  const seen = useRef<{ tab: string; setup: string } | null>(null)
+
+  useEffect(() => {
+    if (integrate.correctionsOpened > 0) editing.current = true
+  }, [integrate.correctionsOpened])
+
+  useEffect(() => {
+    editing.current = false
+  }, [currentFileKey, run?.runId])
+
+  useEffect(() => {
+    if (!enabled || !pipeline) {
+      seen.current = null
+      return
+    }
+    const last = seen.current
+    seen.current = { tab: tabKey, setup: setupKey }
+    if (last !== null && setupKey !== last.setup && tabKey === last.tab) editing.current = false
+    if (tabKey === setupKey) return
+    const fromTab = tabCorrections(integrate)
+    const onlyTab = last === null && setupKey === JSON.stringify(tabCorrections(tabParams(DEFAULT_TOF_CORRECTIONS)))
+      && (fromTab.lorentz || fromTab.incidentSpectrum)
+    if (editing.current || onlyTab) setTOFCorrections(fromTab)
+    else integrate.updateParams(tabParams(tofCorrections))
+  }, [tabKey, setupKey, enabled, pipeline === null])
+
+  const supports = (backend: string, step: string) => (capabilities.backends[backend] ?? []).includes(step as StepName)
+
+  useEffect(() => {
+    if (!enabled) return
+    for (const node of pipeline ? steps(pipeline) : []) {
+      const backend = node.implementation.toUpperCase()
+      if (backendFor(node.id as StepName) !== backend && supports(backend, node.id)) {
+        setStepBackend(node.id as StepName, backend)
+      }
+    }
+  }, [pipeline, capabilities, stepBackends, enabled])
+
+  return null
+}
