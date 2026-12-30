@@ -2,9 +2,9 @@ import { serverMessage } from "@/lib/protocol";
 import {
   Tabs,
   TabsContent,
-  TabsList,
+  TabsTrigger,
 } from "@/components/ui/tabs"
-import { TabsTrigger } from "@/components/ui/tabs"
+import { ScrollableTabsList } from "@/components/ui/ScrollableTabsList"
 import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
 import { ComponentType, useEffect } from "react"
 import { ImportTab } from "@/components/ImportTab"
@@ -136,7 +136,7 @@ export function RotationAlgorithmTabs() {
   return (
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
       <RotationPipelineSync />
-      <TabsList className="flex gap-2 xl:gap-10 w-full">
+      <ScrollableTabsList className="flex gap-2 xl:gap-10 w-full">
         <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(runningTab === "import" ? Status.Loading : importStatus)}>
           <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
           <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
@@ -152,7 +152,7 @@ export function RotationAlgorithmTabs() {
             <FontAwesomeIcon icon={t.tab.icon} style={{ marginRight: '5px', marginTop: "0px" }} />{t.tab.label}
           </ProgressTabTrigger>
         ))}
-      </TabsList>
+      </ScrollableTabsList>
       <div className="pt-2 flex-1 min-h-0 grid grid-rows-1 grid-cols-1 min-w-0">
       <TabsContent className="mt-0 h-full" value="import" >
         <ImportTab/>

@@ -1,8 +1,8 @@
 import {
   Tabs,
   TabsContent,
-  TabsList,
 } from "@/components/ui/tabs"
+import { ScrollableTabsList } from "@/components/ui/ScrollableTabsList"
 import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
 import { ImportTab } from "@/components/ImportTab"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
@@ -23,12 +23,12 @@ export function PreImportAlgorithmTabs() {
 
   return (
     <Tabs className="h-full flex flex-col" value={value} onValueChange={setActiveAlgorithmTab}>
-      <TabsList className="flex gap-2 xl:gap-10 w-full">
+      <ScrollableTabsList className="flex gap-2 xl:gap-10 w-full">
         <ProgressTabTrigger value="import" progress={progress} className={className}>
           <TabLoadingIndicator loading={status === Status.Loading} />
           <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
         </ProgressTabTrigger>
-      </TabsList>
+      </ScrollableTabsList>
       <div className="pt-2 flex-1 min-h-0 grid grid-rows-1 grid-cols-1 min-w-0">
       <TabsContent className="mt-0 h-full" value="import" >
         <ImportTab/>

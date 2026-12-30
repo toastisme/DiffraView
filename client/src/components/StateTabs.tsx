@@ -1,5 +1,6 @@
 import { useEffect } from "react"
-import { Tabs, TabsContent, TabsList } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
+import { ScrollableTabsList } from "@/components/ui/ScrollableTabsList"
 import { useRootContext } from "@/contexts/RootContext"
 import { ViewerName } from "@/lib/protocol"
 import { showsViewer, VIEWER_TABS } from "./viewers/registry"
@@ -41,11 +42,11 @@ export function StateTabs() {
       className="h-full flex flex-col"
       value={activeStateTab}
       onValueChange={(value) => setActiveStateTab(value as ViewerName)}>
-      <TabsList className="flex gap-2 xl:gap-5 w-full">
+      <ScrollableTabsList className="flex gap-2 xl:gap-5 w-full">
         {available.map(({ id, Trigger }) => <Trigger key={id} />)}
         {graphTab && <PipelineGraphTrigger testId="pipeline-graph-viewer-tab" />}
         {pluginViewerTabs.map((tab) => <PluginViewerTrigger key={tab.id} tab={tab} />)}
-      </TabsList>
+      </ScrollableTabsList>
       <div className="pt-2 flex-1 min-h-0 grid grid-rows-1 grid-cols-1 min-w-0 overflow-hidden">
         {panels.map(({ id, panel }) => (
           <TabsContent
