@@ -394,10 +394,14 @@ export formats), the processing report and summary table, and writes
     (`RunWatcher.on_step` → `_show_run_step`; the run writes the dataset's
     run record after every step). The pipeline being edited and the tabs'
     params are kept, not replaced by the folder's (`load_active_state(
-    restore_pipeline=False)`). Only the first step loads the images; while
-    the number of experiments and images stays the same, later steps send
-    their reflections and the reciprocal lattice viewer's experiment in
-    place (`reload_images=False`), so the viewers keep their images and view.
+    restore_pipeline=False)`). While a step shows the images already shown
+    (the last step's, or those of the file open when the run started: the
+    same image templates and numbers of experiments and images,
+    `_shown_images`), it sends its reflections and the reciprocal lattice
+    viewer's experiment in place (`reload_images=False`), so the viewers keep
+    their images, mask and view; a step with no reflections yet (e.g. the
+    import) clears those shown (`reflections.clear`, e.g. spots found before
+    the run). Other images are reloaded.
     Opening another file stops this for the run.
   - **One set of params:** a step tab edits its node. A pipeline's node
     params fill the tabs first (`pipeline.apply_params`, sent again for each

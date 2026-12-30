@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from diffralib import record as lib_record
-from test_pipeline import connected_client, gui_key, state_seen
+from test_pipeline import connected_client, gui_key, state_seen, viewer_got
 
 from diffraview.execution.hosts import LocalHost
 from diffraview.pipeline.run_spec import run_dir, status_path
@@ -275,7 +275,7 @@ def test_resume_failed_run(server, image_folder, tmp_path):
     asyncio.run(resume_failed_run(image_folder, work_dir))
 
 
-async def run_reuses_import(image_folder, work_dir):
+async def run_reuses_import(image_folder, work_dir, find_spots=False):
     """A run over images already imported starts from that import."""
     async with connected_client() as c:
         await c.run_until_quiet(
@@ -287,7 +287,17 @@ async def run_reuses_import(image_folder, work_dir):
             backend="DIALS",
             args={},
         )
-        msgs, _ = await c.run_until_quiet(
+        if find_spots:
+            await c.run_step(
+                "workflow.run",
+                "find_spots",
+                600,
+                step="find_spots",
+                after=viewer_got("rlv", "reciprocal_cells.clear"),
+                args={},
+                backend="DIALS",
+            )
+        msgs, viewer_msgs = await c.run_until_quiet(
             "pipeline.run",
             timeout=600,
             until=run_state("finished", "failed"),
@@ -297,6 +307,12 @@ async def run_reuses_import(image_folder, work_dir):
         )
         state = pipeline_state(msgs)
         assert state["run"]["state"] == "finished", state.get("error")
+        # The imported images stay in the viewer; only the reflections change
+        assert ("experiment_viewer", "experiment.clear") not in viewer_msgs
+        assert ("experiment_viewer", "experiment.update") not in viewer_msgs
+        assert ("experiment_viewer", "reflections.update") in viewer_msgs
+        # Spots found before the run are cleared (import has none), not reloaded
+        assert ("experiment_viewer", "reflections.clear") in viewer_msgs
         folder = Path(state["run"]["workDir"])
         status = json.loads(Path(status_path(run_dir(str(folder), state["run"]["runId"]))).read_text())
         assert status["steps"]["dataset/import"]["log_text"].startswith("Imported in ")
@@ -309,6 +325,12 @@ def test_run_reuses_import(server, image_folder, tmp_path):
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     asyncio.run(run_reuses_import(image_folder, work_dir))
+
+
+def test_run_after_spots_found(server, image_folder, tmp_path):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    asyncio.run(run_reuses_import(image_folder, work_dir, find_spots=True))
 
 
 async def bad_run_reported(tmp_path):
@@ -412,7 +434,9 @@ async def mask_kept_in_rerun(image_folder):
         )
         run = pipeline_state(msgs)["run"]
         assert run["state"] == "finished", pipeline_state(msgs).get("error")
-        assert ("experiment_viewer", "mask.set_polygons") in viewer_msgs
+        # The same images: the viewer keeps its mask, never cleared
+        assert ("experiment_viewer", "experiment.clear") not in viewer_msgs
+        assert ("experiment_viewer", "mask.clear") not in viewer_msgs
         folder = Path(run["workDir"])
         assert (folder / "pixels.mask").is_file()
         assert manifest.load_mask(str(folder))["polygons"] == polygons

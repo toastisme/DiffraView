@@ -302,7 +302,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   }, [experimentPlannerOrientations])
 
   function updateReflectionTable(msg: any): void {
-	setReflectionTableEnabled(true);
+	setReflectionTableEnabled(Object.keys(msg).length > 0);
     const panelKeys = Object.keys(msg);
     const reflections: Reflection[] = [];
 

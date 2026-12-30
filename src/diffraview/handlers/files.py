@@ -392,6 +392,11 @@ class FileHandlers:
                 integration_profiler_params["enabled"] = True
                 integrate_params["enabled"] = True
 
+        if not reload_images:
+            # In place: tables this step doesn't have are emptied
+            for table in ("reflectionTable", "calculatedReflectionTable"):
+                if table not in root_params:
+                    await self.update_state("root", {table: {}})
         await self.update_state("root", root_params)
         await self.update_state("import", import_params)
         await self.update_state("find_spots", find_spots_params)
@@ -431,7 +436,10 @@ class FileHandlers:
             # Send refl data before images as images take the longest
             await self.send_viewer("rlv", "experiment.new", expt)
         else:
+            # Clears the rlv's reflections too
             await self.send_viewer("rlv", "experiment.update", expt)
+            if refl_data is None:
+                await self.send_viewer("experiment_viewer", "reflections.clear")
 
         if refl_data is not None:
             await self.send_viewer(

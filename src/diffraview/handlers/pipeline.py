@@ -218,7 +218,7 @@ class PipelineHandlers:
     _pipeline_watcher: runs.RunWatcher | None = None
     # The followed run's dataset opened by _show_run_step
     _live_file_key: str | None = None
-    # (folder, experiments, images) last shown of the followed run
+    # What the followed run last showed (_shown_images)
     _live_shown: tuple | None = None
     # The mask drawn before the run (polygons, stored), kept in each step's dataset
     _run_mask: tuple[list, bool] | None = None
@@ -267,15 +267,17 @@ class PipelineHandlers:
         if not os.path.isfile(os.path.join(folder, lib_record.RECORD_FILENAME)):
             return
         try:
+            before = self._live_shown if key is not None else _shown_images(manager)
             self._live_file_key = manager.replace_active_processing_folder(
                 key, folder, "DIALS", file_key=key or os.path.basename(folder)
             )
             manager.add_additional_data_to_processing_reflections()
             if self._run_mask is not None and not manager.selected_file.mask_polygons:
                 manager.selected_file.mask_polygons = list(self._run_mask[0])
-            # The same images as the last step's: updated in place, not reloaded
-            shown = (folder, manager.get_num_experiments(), manager.get_num_images())
-            reload_images = key is None or shown != self._live_shown
+            # The images already shown (the last step's, or the file imported
+            # before the run): updated in place
+            shown = _shown_images(manager)
+            reload_images = before is None or shown is None or before != shown
             self._live_shown = shown
             if reload_images:
                 await self.clear_experiment()
@@ -570,6 +572,22 @@ class PipelineHandlers:
             return
         await asyncio.get_running_loop().run_in_executor(None, _write_text, path, text)
         await self._pipeline_state({"exported": path})
+
+
+def _shown_images(manager) -> tuple | None:
+    """(image templates, experiments, images) of the selected file, to tell
+    whether a run's step shows the same images."""
+    active_file = manager.selected_file
+    if active_file is None:
+        return None
+    try:
+        expt = active_file.current_expt_file or active_file.step_output(StepId.IMPORT, "expt")
+        with open(expt) as f:
+            imagesets = json.load(f).get("imageset") or []
+        templates = tuple(i.get("template") or tuple(i.get("images") or ()) for i in imagesets)
+        return (templates, manager.get_num_experiments(), manager.get_num_images())
+    except Exception:  # noqa: BLE001 - not comparable: reloaded
+        return None
 
 
 def _write_text(path: str, text: str) -> None:
