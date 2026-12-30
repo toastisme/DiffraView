@@ -30,7 +30,7 @@ async def run_mixed_pipeline(nxs_path, work_dir):
             backend="DIALS",
         )
         caps = capabilities(gui_msgs)
-        assert caps["backends"]["MANTID"] == ["find_spots", "index", "integrate"]
+        assert caps["backends"]["MANTID"] == ["find_spots", "index", "refine", "integrate"]
         paths = [d["path"] for d in caps["backendParams"]["MANTID"]["find_spots"]]
         assert "NStd" in paths
 

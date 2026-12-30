@@ -71,6 +71,88 @@ def parse_unit_cell(text: Any) -> tuple[float, ...] | None:
     return tuple(values)
 
 
+TOF_FILES = ("corrections.incident_run", "corrections.empty_run")
+_TOF_NUMBERS = tuple(
+    f"corrections.absorption.{spectrum}.{name}"
+    for spectrum in ("incident_spectrum", "target_spectrum")
+    for name in (
+        "sample_radius",
+        "sample_number_density",
+        "scattering_x_section",
+        "absorption_x_section",
+    )
+)
+TOF_CORRECTIONS = ("corrections.lorentz", *TOF_FILES, *_TOF_NUMBERS)
+
+
+def _tof_correction_problems(corrections: dict[str, str], check_files: bool) -> list[str]:
+    problems = []
+    for key, value in corrections.items():
+        if key not in TOF_CORRECTIONS:
+            problems.append(f"{key} is not a TOF correction.")
+        elif key == "corrections.lorentz" and value.lower() not in ("true", "false"):
+            problems.append("The Lorentz correction must be true or false.")
+        elif key in _TOF_NUMBERS and _float_or_none(value) is None:
+            problems.append(f'{key}: "{value}" is not a number.')
+        elif key in TOF_FILES and check_files and not os.path.isfile(value):
+            problems.append(f"The {key.split('.')[-1].replace('_', ' ')} {value} does not exist.")
+    absorption = any(k in _TOF_NUMBERS for k in corrections)
+    if absorption and not corrections.get("corrections.incident_run"):
+        problems.append("The absorption correction needs an incident (vanadium) run.")
+    return problems
+
+
+# dials.export parameters for a TOF export
+TOF_EXPORT = ("format", "intensity", "mtz.partiality_threshold", "mtz.min_isigi")
+# shelx and mtz for dials.export; shelx, jana, gsas and fullprof for Mantid's SaveReflections
+_EXPORT_CHOICES = {
+    "format": ("shelx", "mtz", "jana", "gsas", "fullprof"),
+    "intensity": ("auto", "profile", "sum", "scale"),
+}
+
+
+def _tof_export_problems(export: dict[str, str]) -> list[str]:
+    problems = []
+    for key, value in export.items():
+        if key not in TOF_EXPORT:
+            problems.append(f"{key} is not a TOF export option.")
+        elif key in _EXPORT_CHOICES and value not in _EXPORT_CHOICES[key]:
+            problems.append(f"Export {key} must be one of {', '.join(_EXPORT_CHOICES[key])}.")
+        elif key not in _EXPORT_CHOICES and _float_or_none(value) is None:
+            problems.append(f'{key}: "{value}" is not a number.')
+    return problems
+
+
+# Mantid steps' own options
+TOF_MANTID = (
+    "detector_calibration",
+    "calibrate_panels",
+    "index_runs",
+    "vanadium_rebunch",
+    "vanadium_smooth_points",
+)
+INDEX_RUNS = ("each", "global")
+
+
+def _tof_mantid_problems(mantid: dict[str, str], check_files: bool) -> list[str]:
+    problems = []
+    for key, value in mantid.items():
+        if key not in TOF_MANTID:
+            problems.append(f"{key} is not a Mantid option.")
+        elif key == "detector_calibration":
+            if not value.lower().endswith(".xml"):
+                problems.append("The detector calibration must be an .xml parameter file.")
+            elif check_files and not os.path.isfile(value):
+                problems.append(f"The detector calibration {value} does not exist.")
+        elif key == "calibrate_panels" and value.lower() not in ("true", "false"):
+            problems.append("Calibrate panels must be true or false.")
+        elif key == "index_runs" and value not in INDEX_RUNS:
+            problems.append("Index runs must be each or global.")
+        elif key.startswith("vanadium_") and not (value.isdigit() and int(value) >= 1):
+            problems.append(f'{key}: "{value}" is not a whole number of at least 1.')
+    return problems
+
+
 @dataclass(frozen=True)
 class ProcessingInputs:
     """xia2's inputs; defaults are xia2's (nothing known, cutoff at CC1/2 = 0.3,
@@ -87,6 +169,12 @@ class ProcessingInputs:
     reference: str = ""
     two_theta_refine: bool = True
     cluster_sweeps: bool = False
+    # TOF data: dials.tof_integrate's corrections ((parameter, value), ...)
+    tof_corrections: tuple[tuple[str, str], ...] = ()
+    # TOF data: dials.export's format and filters ((parameter, value), ...)
+    tof_export: tuple[tuple[str, str], ...] = ()
+    # TOF data: Mantid steps' options ((TOF_MANTID key, value), ...)
+    tof_mantid: tuple[tuple[str, str], ...] = ()
     # Filled by validate(): the space group's Laue group, for cosym.
     laue_group: str = field(default="", compare=False)
     # Filled by from_wire(): values that did not parse, reported by validate().
@@ -127,6 +215,15 @@ class ProcessingInputs:
             reference=str(msg.get("reference") or "").strip(),
             two_theta_refine=msg.get("twoThetaRefine") is not False,
             cluster_sweeps=bool(msg.get("clusterSweeps")),
+            tof_corrections=tuple(
+                (str(k), str(v)) for k, v in (msg.get("tofCorrections") or {}).items() if v != ""
+            ),
+            tof_export=tuple(
+                (str(k), str(v)) for k, v in (msg.get("tofExport") or {}).items() if v != ""
+            ),
+            tof_mantid=tuple(
+                (str(k), str(v)) for k, v in (msg.get("tofMantid") or {}).items() if v != ""
+            ),
             wire_problems=tuple(problems),
         )
 
@@ -143,6 +240,9 @@ class ProcessingInputs:
             "reference": self.reference,
             "twoThetaRefine": self.two_theta_refine,
             "clusterSweeps": self.cluster_sweeps,
+            "tofCorrections": dict(self.tof_corrections),
+            "tofExport": dict(self.tof_export),
+            "tofMantid": dict(self.tof_mantid),
         }
 
     @property
@@ -204,6 +304,9 @@ class ProcessingInputs:
             )
         if self.reference and check_files and not os.path.isfile(self.reference):
             problems.append(f"The reference file {self.reference} does not exist.")
+        problems += _tof_correction_problems(dict(self.tof_corrections), check_files)
+        problems += _tof_export_problems(dict(self.tof_export))
+        problems += _tof_mantid_problems(dict(self.tof_mantid), check_files)
         normalised = ProcessingInputs(
             **{
                 **asdict(self),
@@ -216,6 +319,10 @@ class ProcessingInputs:
 
     def _cell_text(self) -> str:
         return " ".join(f"{v:g}" for v in self.unit_cell or ())
+
+    def correction_files(self) -> set[str]:
+        """The incident and empty runs, which aren't images to process."""
+        return {os.path.abspath(v) for k, v in self.tof_corrections if k in TOF_FILES}
 
     # ---- what each step gets ---------------------------------------------
 

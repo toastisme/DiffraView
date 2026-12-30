@@ -1,9 +1,10 @@
 """
-A chain step run by a DiffraLib backend other than DIALS (XDS, CCP4). It has
-the step name and file labels of the DIALS step it replaces, so the chain,
-the UI and the run record treat both the same. Its params are the
-backend's keywords ({keyword: value}); a node's one-off params file holds
-`KEYWORD= value` lines (XDS) or `name=value` (CCP4).
+A chain step run by a DiffraLib backend other than DIALS (XDS, CCP4), or
+by DiffraLib's DIALS backend for TOF data (tof_steps.py). It has the step
+name and file labels of the DIALS step it replaces, so the chain, the UI and
+the run record treat both the same. Its params are the backend's keywords
+({keyword: value}); a node's one-off params file holds `KEYWORD= value`
+lines (XDS) or `name=value` (CCP4, DIALS).
 
 Torch-free.
 """
@@ -15,13 +16,15 @@ from concurrent.futures import Future, ProcessPoolExecutor
 from typing import Any
 
 from diffralib.backend import StepInputs, run
-from diffralib.kinds import StepKind
+from diffralib.kinds import ExperimentType, StepKind
 
 from ..execution.steps import run_argv
 from ..processing.manifest import EXPERIMENT_TYPE, XDS_ASCII_HKL, XSCALE_HKL
 from .dataset_discovery import dataset_output_dir
 from .graph_chain import get_backend
 from .step import DataProcessingStep, StepResult
+from .tof_steps import TOF_STEPS, dials_metrics, run_export, run_symmetry
+from .tof_steps import params_from_inputs as tof_params
 
 # step name -> (kind, {input slot: label(s), first found used}, {output slot: label})
 STEPS: dict[str, tuple[StepKind, dict[str, str | tuple[str, ...]], dict[str, str]]] = {
@@ -75,6 +78,10 @@ def _execute(argv: list[str], cwd: str) -> tuple[str, str]:
     return stdout, stderr
 
 
+def _steps(experiment_type: ExperimentType) -> dict:
+    return STEPS if experiment_type == EXPERIMENT_TYPE else TOF_STEPS
+
+
 def _run_backend_step(
     implementation: str,
     step_name: str,
@@ -82,13 +89,20 @@ def _run_backend_step(
     params: dict[str, str],
     out_dir: str,
     notes: list[str],
+    experiment_type: ExperimentType = EXPERIMENT_TYPE,
+    space_group: str = "",
 ) -> StepResult:
     """Worker: build, run and collect the step; DIALS files keyed by label."""
-    kind, _inputs, outputs = STEPS[step_name]
+    kind, _inputs, outputs = _steps(experiment_type)[step_name]
     backend = get_backend(implementation)
     try:
-        backend.check_params(kind, params, EXPERIMENT_TYPE)
-        invocation = backend.build(kind, StepInputs(files), params, out_dir, EXPERIMENT_TYPE)
+        backend.check_params(kind, params, experiment_type)
+        if kind == StepKind.COSYM:
+            return run_symmetry(files, params, out_dir, space_group, notes)
+        tof = experiment_type != EXPERIMENT_TYPE
+        if kind == StepKind.EXPORT and tof and implementation == "dials":
+            return run_export(files, params, out_dir, notes)
+        invocation = backend.build(kind, StepInputs(files), params, out_dir, experiment_type)
         result = run(backend, invocation, _execute)
     except (ValueError, OSError) as e:
         return StepResult(step=step_name, log_text="\n".join([*notes, f"{type(e).__name__}: {e}"]))
@@ -103,6 +117,8 @@ def _run_backend_step(
     from diffralib.driver_backend import output_metrics
 
     metrics = output_metrics(kind, result.output)
+    if implementation == "dials":
+        metrics = dials_metrics(kind, result.output)
     return StepResult(
         step=step_name, output_files=output_files, output_metrics=metrics, log_text=log
     )
@@ -115,12 +131,16 @@ class BackendStep(DataProcessingStep):
         implementation: str,
         work_dir: str,
         options: dict[str, str] | None = None,
+        experiment_type: ExperimentType = EXPERIMENT_TYPE,
     ):
-        if step_name not in STEPS:
+        steps = _steps(experiment_type)
+        if step_name not in steps:
             raise ValueError(f"{implementation} can't run {step_name}")
         self._step_name = step_name
         self.implementation = implementation
-        self._kind, self._inputs, self._outputs = STEPS[step_name]
+        self.experiment_type = experiment_type
+        self._kind, self._inputs, self._outputs = steps[step_name]
+        self._space_group = ""
         self._work_dir = os.path.abspath(work_dir)
         # Params set by the chain's options (e.g. determine_symmetry); params win
         self.options = dict(options or {})
@@ -151,7 +171,7 @@ class BackendStep(DataProcessingStep):
             from diffralib.xds.inp import parse_keywords
 
             return parse_keywords(text)
-        if self.implementation == "ccp4":
+        if self.implementation in ("ccp4", "dials", "mantid"):
             from diffralib.params import phil_to_params
 
             return phil_to_params(text)
@@ -167,6 +187,9 @@ class BackendStep(DataProcessingStep):
 
     def _params_from_inputs(self, inputs: Any) -> tuple[dict[str, str], list[str]]:
         """Known symmetry (ProcessingInputs) as keywords, and notes for the log."""
+        if self.experiment_type != EXPERIMENT_TYPE:
+            self._space_group = getattr(inputs, "space_group", "") or ""
+            return tof_params(self._step_name, inputs, self.implementation)
         if self.implementation != "xds" or self._kind not in (StepKind.INDEX, StepKind.SCALE):
             return {}, []
         params: dict[str, str] = {}
@@ -212,4 +235,6 @@ class BackendStep(DataProcessingStep):
             dict(params or {}),
             dataset_output_dir(self._work_dir, dataset),
             list(self.notes),
+            self.experiment_type,
+            self._space_group,
         )

@@ -5,6 +5,7 @@ import { PluginActionsPanel } from "./PluginActionsPanel"
 import { usePluginContext } from "@/contexts/PluginContext"
 import { usePluginHostRequests } from "@/hooks/usePluginHostRequests"
 import { useImportOnInputs } from "@/hooks/useImportOnInputs"
+import { usePipelineDataType } from "@/hooks/usePipelineDataType"
 
 // Fills the space below the file tree/experiment summary header with either
 // DiffraView's own algorithm controls + viewers, or a loaded plugin's own
@@ -15,6 +16,7 @@ export function MainPanels() {
   const { pluginName, pluginViewerUrl, activePlugin } = usePluginContext();
   usePluginHostRequests();
   useImportOnInputs();
+  usePipelineDataType();
   const pluginActive = activePlugin !== null;
   const viewerSwapped = pluginActive && pluginViewerUrl !== null;
   // Once a plugin has been loaded, keep its viewer/actions panels mounted

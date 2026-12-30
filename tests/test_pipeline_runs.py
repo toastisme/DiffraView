@@ -364,3 +364,62 @@ async def import_inputs(image_folder, tmp_path):
 
 def test_import_inputs(server, image_folder, tmp_path):
     asyncio.run(import_inputs(image_folder, tmp_path))
+
+
+async def tof_pipeline_run(nacl, work_dir):
+    """A TOF pipeline (tof_dials without lambda_norm and scale) runs, shows its
+    dataset and reopens."""
+    from diffraview.pipeline.graph_chain import load_template
+
+    pipeline = load_template("tof_dials", False)
+    for node in ("lambda_norm", "scale"):
+        pipeline.remove(node)
+    for slot in ("experiments", "reflections"):
+        pipeline.connect("cosym", slot, "export_scaled", slot)
+    async with connected_client() as c:
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.node_types",
+            until=state_seen("pipeline", has="nodeTypes"),
+            experimentType="TOF",
+        )
+        types = pipeline_state(msgs)
+        assert "cosym" in {t["kind"] for t in types["nodeTypes"]}
+        assert any(t["id"] == "tof_dials" and t["available"] for t in types["templates"])
+        msgs, viewer_msgs = await c.run_until_quiet(
+            "pipeline.run",
+            timeout=900,
+            until=run_state("finished", "failed"),
+            imageDirs=[str(nacl)],
+            workDir=str(work_dir),
+            pipeline=pipeline.to_json(),
+            experimentType="TOF",
+            processingInputs={
+                "tofCorrections": {"corrections.lorentz": "True"},
+                "tofExport": {"format": "shelx", "mtz.min_isigi": "1"},
+            },
+        )
+        state = pipeline_state(msgs)
+        assert state["run"]["state"] == "finished", state.get("error")
+        results = {r["node"]: r for r in state["stepResults"]}
+        assert results["integrate"]["output_metrics"]["num_integrated"] > 50
+        assert "cosym" in results
+        assert "export_scaled" in results
+        assert ("experiment_viewer", "reflections.update") in viewer_msgs
+        run_folder = Path(state["run"]["workDir"])
+        await c.run_until_quiet("pipeline.detach", quiet=1)
+    record = lib_record.load(str(run_folder))
+    assert record.experiment_type.value == "TOF"
+    assert record.pipeline.node("integrate").params["corrections.lorentz"] == "True"
+    assert record.run("export_scaled").artefacts["hkl"].path == "exported.hkl"
+    async with connected_client() as c:
+        msgs, _ = await c.run_until_quiet(
+            "file.open_processing_folder",
+            until=state_seen("pipeline", has="recordPipeline"),
+            paths=[str(run_folder)],
+        )
+        reopened = pipeline_state(msgs)["recordPipeline"]
+        assert [n["id"] for n in reopened["nodes"]][-3:] == ["integrate", "cosym", "export_scaled"]
+
+
+def test_tof_pipeline_run(server, sxd_nacl_nxs, tmp_path):
+    asyncio.run(tof_pipeline_run(sxd_nacl_nxs, tmp_path / "work"))

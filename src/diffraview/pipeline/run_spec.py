@@ -7,6 +7,7 @@ import os
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from diffralib.kinds import ExperimentType
 from diffralib.pipeline import Pipeline
 
 from .processing_inputs import ProcessingInputs
@@ -34,9 +35,14 @@ class RunSpec:
     step_executor: dict | None = None
     # The app recorded as having made the folders
     origin: str = "diffraview"
+    # The images' (ROTATION or TOF), which decides how the steps run
+    experiment_type: str = ExperimentType.ROTATION.value
 
     def load_pipeline(self) -> Pipeline:
         return Pipeline.from_json(self.pipeline)
+
+    def data_type(self) -> ExperimentType:
+        return ExperimentType(self.experiment_type)
 
     def sweep_prep_options(self) -> SweepPrepOptions:
         return SweepPrepOptions(**self.sweep_prep)

@@ -9,7 +9,7 @@ export type DataKind = (typeof dataKindValues)[number]
 export const stageValues = ["imported", "strong", "indexed", "refined", "integrated", "symmetrised", "scaled", "merged"] as const
 export type Stage = (typeof stageValues)[number]
 
-export const stepKindValues = ["import", "find_spots", "index", "refine_bravais_settings", "reindex", "refine", "integrate", "symmetry", "apply_symmetry", "scale", "merge", "export", "estimate_gain", "detect_blanks", "remove_blanks", "search_beam_position", "check_indexing_symmetry", "overload_report", "estimate_resolution", "two_theta_refine", "cluster", "analysis"] as const
+export const stepKindValues = ["import", "find_spots", "index", "refine_bravais_settings", "reindex", "refine", "integrate", "symmetry", "apply_symmetry", "cosym", "lambda_norm", "scale", "merge", "export", "estimate_gain", "detect_blanks", "remove_blanks", "search_beam_position", "check_indexing_symmetry", "overload_report", "estimate_resolution", "two_theta_refine", "cluster", "analysis"] as const
 export type StepKind = (typeof stepKindValues)[number]
 
 export const implementationValues = ["dials", "xds", "mantid", "ccp4"] as const
@@ -697,6 +697,118 @@ export const stepSpecs: StepSpec[] = [
     "adjusts": {}
   },
   {
+    "kind": "cosym",
+    "implementation": "dials",
+    "inputs": {
+      "experiments": {
+        "accepts": [
+          {
+            "kind": "experiments",
+            "stage": "integrated"
+          }
+        ],
+        "optional": false
+      },
+      "reflections": {
+        "accepts": [
+          {
+            "kind": "reflections",
+            "stage": "integrated"
+          }
+        ],
+        "optional": false
+      }
+    },
+    "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "symmetrised"
+        },
+        "passthrough": null,
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "symmetrised"
+        },
+        "passthrough": null,
+        "optional": false
+      }
+    },
+    "experiment_types": [
+      "LAUE",
+      "TOF"
+    ],
+    "cardinality": "per_dataset",
+    "program": "dials.cosym",
+    "metrics": [],
+    "descriptors": [],
+    "label": "Symmetry (cosym)",
+    "adjusts": {}
+  },
+  {
+    "kind": "lambda_norm",
+    "implementation": "dials",
+    "inputs": {
+      "experiments": {
+        "accepts": [
+          {
+            "kind": "experiments",
+            "stage": "integrated"
+          },
+          {
+            "kind": "experiments",
+            "stage": "symmetrised"
+          }
+        ],
+        "optional": false
+      },
+      "reflections": {
+        "accepts": [
+          {
+            "kind": "reflections",
+            "stage": "integrated"
+          },
+          {
+            "kind": "reflections",
+            "stage": "symmetrised"
+          }
+        ],
+        "optional": false
+      }
+    },
+    "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "symmetrised"
+        },
+        "passthrough": null,
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "symmetrised"
+        },
+        "passthrough": null,
+        "optional": false
+      }
+    },
+    "experiment_types": [
+      "LAUE",
+      "TOF"
+    ],
+    "cardinality": "per_dataset",
+    "program": "dials.lambda_norm",
+    "metrics": [],
+    "descriptors": [],
+    "label": "Wavelength Normalisation",
+    "adjusts": {}
+  },
+  {
     "kind": "scale",
     "implementation": "dials",
     "inputs": {
@@ -762,7 +874,9 @@ export const stepSpecs: StepSpec[] = [
       }
     },
     "experiment_types": [
-      "ROTATION"
+      "LAUE",
+      "ROTATION",
+      "TOF"
     ],
     "cardinality": "cohort",
     "program": "dials.scale",
@@ -1588,6 +1702,57 @@ export const stepSpecs: StepSpec[] = [
     "adjusts": {}
   },
   {
+    "kind": "refine",
+    "implementation": "mantid",
+    "inputs": {
+      "experiments": {
+        "accepts": [
+          {
+            "kind": "experiments",
+            "stage": "indexed"
+          }
+        ],
+        "optional": false
+      },
+      "reflections": {
+        "accepts": [
+          {
+            "kind": "reflections",
+            "stage": "indexed"
+          }
+        ],
+        "optional": false
+      }
+    },
+    "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "refined"
+        },
+        "passthrough": null,
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "refined"
+        },
+        "passthrough": null,
+        "optional": false
+      }
+    },
+    "experiment_types": [
+      "TOF"
+    ],
+    "cardinality": "per_dataset",
+    "program": "Mantid OptimizeCrystalPlacement",
+    "metrics": [],
+    "descriptors": [],
+    "label": "Refine (Mantid)",
+    "adjusts": {}
+  },
+  {
     "kind": "integrate",
     "implementation": "mantid",
     "inputs": {
@@ -1644,6 +1809,65 @@ export const stepSpecs: StepSpec[] = [
     "metrics": [],
     "descriptors": [],
     "label": "Integrate (Mantid)",
+    "adjusts": {}
+  },
+  {
+    "kind": "export",
+    "implementation": "mantid",
+    "inputs": {
+      "experiments": {
+        "accepts": [
+          {
+            "kind": "experiments",
+            "stage": "scaled"
+          },
+          {
+            "kind": "experiments",
+            "stage": "symmetrised"
+          },
+          {
+            "kind": "experiments",
+            "stage": "integrated"
+          }
+        ],
+        "optional": false
+      },
+      "reflections": {
+        "accepts": [
+          {
+            "kind": "reflections",
+            "stage": "scaled"
+          },
+          {
+            "kind": "reflections",
+            "stage": "symmetrised"
+          },
+          {
+            "kind": "reflections",
+            "stage": "integrated"
+          }
+        ],
+        "optional": false
+      }
+    },
+    "outputs": {
+      "hkl": {
+        "type": {
+          "kind": "hkl",
+          "stage": null
+        },
+        "passthrough": null,
+        "optional": false
+      }
+    },
+    "experiment_types": [
+      "TOF"
+    ],
+    "cardinality": "per_dataset",
+    "program": "Mantid SaveReflections",
+    "metrics": [],
+    "descriptors": [],
+    "label": "Export (Mantid)",
     "adjusts": {}
   },
   {

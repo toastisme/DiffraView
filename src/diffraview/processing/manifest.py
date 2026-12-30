@@ -209,8 +209,14 @@ DIALS = "dials"
 XDS_ASCII_HKL = "xds_ascii.hkl"
 XSCALE_HKL = "xscale.hkl"
 _HKL_STAGES = {XDS_ASCII_HKL: Stage.INTEGRATED, XSCALE_HKL: Stage.SCALED}
-# DiffraProc processes rotation data
+# A run's experiment type unless given (DiffraProc processes rotation data)
 EXPERIMENT_TYPE = LibExperimentType.ROTATION
+# TOF steps' output files (written by the DIALS programs)
+LAMBDA_NORM_EXPT = "lambda_norm.expt"
+LAMBDA_NORM_REFL = "lambda_norm.refl"
+# A TOF export's file (SHELX or MTZ)
+TOF_EXPORT_HKL = "exported.hkl"
+TOF_EXPORT_MTZ = "exported.mtz"
 
 # DiffraProc step name -> (node id, {output label: slot}); kinds and
 # artefact types from lib_record.V1_STEPS
@@ -225,6 +231,11 @@ _STEPS: dict[str, tuple[str, dict[str, str]]] = {
     "integrator": (
         "integrate",
         {"integrated.expt": "experiments", "integrated.refl": "reflections"},
+    ),
+    "cosym": ("cosym", {"symmetrized.expt": "experiments", "symmetrized.refl": "reflections"}),
+    "lambda_norm": (
+        "lambda_norm",
+        {LAMBDA_NORM_EXPT: "experiments", LAMBDA_NORM_REFL: "reflections"},
     ),
     "symmetry": (
         "symmetry",
@@ -242,6 +253,8 @@ CHAIN_STEPS = (
     ("indexer", "indexer_result"),
     ("refiner", "refiner_result"),
     ("integrator", "integrator_result"),
+    ("cosym", "cosym_result"),
+    ("lambda_norm", "lambda_norm_result"),
     ("symmetry", "symmetry_result"),
     ("scaler", "scaler_result"),
     ("exporter", "exporter_result"),
@@ -272,6 +285,7 @@ def build_pipeline(
     step_names: list[str],
     params: dict[str, dict[str, str]] | None = None,
     implementations: dict[str, str] | None = None,
+    experiment_type: LibExperimentType = EXPERIMENT_TYPE,
 ) -> Pipeline:
     """The linear pipeline of step_names (in order), each reading the latest
     matching outputs, with each step's params and program (default DIALS)."""
@@ -286,7 +300,7 @@ def build_pipeline(
         )
         for name in step_names
     ]
-    return Pipeline.chain(nodes, default_registry(), EXPERIMENT_TYPE)
+    return Pipeline.chain(nodes, default_registry(), experiment_type)
 
 
 def pipeline_steps(pipeline: Pipeline) -> list[str]:
@@ -360,7 +374,7 @@ def _artefacts(step_name: str, result: StepResult, folder: str) -> dict[str, lib
             )
         elif step_name == "exporter":
             # merged.mtz is the step's hkl output; the other formats by name
-            slot = "hkl" if label == "merged.mtz" else label
+            slot = "hkl" if label in ("merged.mtz", TOF_EXPORT_HKL, TOF_EXPORT_MTZ) else label
             type_ = ArtefactType(DataKind.HKL, Stage.MERGED if "merged" in label else Stage.SCALED)
             artefacts[slot] = lib_record.Artefact(type_, relative)
     return artefacts
@@ -406,6 +420,7 @@ def write_record(
     implementations: dict[str, str] | None = None,
     pipeline: Pipeline | None = None,
     origin: str = "diffraproc",
+    experiment_type: LibExperimentType = EXPERIMENT_TYPE,
 ) -> str | None:
     """
     Writes `<folder>/diffraview_state.json` for a ChainResult whose outputs
@@ -432,8 +447,8 @@ def write_record(
     if not runs or not runs[0].succeeded:
         return None
     record = lib_record.Record(
-        pipeline=build_pipeline(step_names, params, implementations),
-        experiment_type=EXPERIMENT_TYPE,
+        pipeline=build_pipeline(step_names, params, implementations, experiment_type),
+        experiment_type=experiment_type,
         origin=lib_record.Origin(origin, dataset, work_dir),
     )
     if pipeline is not None:

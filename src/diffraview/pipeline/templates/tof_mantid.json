@@ -1,0 +1,199 @@
+{
+ "schema_version": 1,
+ "name": "TOF (Mantid + DIALS)",
+ "nodes": [
+  {
+   "id": "import",
+   "kind": "import",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "id": "find_spots",
+   "kind": "find_spots",
+   "implementation": "mantid",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 240,
+    "y": 0
+   }
+  },
+  {
+   "id": "index",
+   "kind": "index",
+   "implementation": "mantid",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 480,
+    "y": 0
+   }
+  },
+  {
+   "id": "refine",
+   "kind": "refine",
+   "implementation": "mantid",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 720,
+    "y": 0
+   }
+  },
+  {
+   "id": "integrate",
+   "kind": "integrate",
+   "implementation": "mantid",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 960,
+    "y": 0
+   }
+  },
+  {
+   "id": "cosym",
+   "kind": "cosym",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 1200,
+    "y": 0
+   }
+  },
+  {
+   "id": "lambda_norm",
+   "kind": "lambda_norm",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 1440,
+    "y": 0
+   }
+  },
+  {
+   "id": "scale",
+   "kind": "scale",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 1680,
+    "y": 0
+   }
+  },
+  {
+   "id": "export_scaled",
+   "kind": "export",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 1920,
+    "y": 0
+   }
+  }
+ ],
+ "edges": [
+  {
+   "source": "import",
+   "source_slot": "experiments",
+   "target": "find_spots",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "find_spots",
+   "source_slot": "experiments",
+   "target": "index",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "find_spots",
+   "source_slot": "reflections",
+   "target": "index",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "index",
+   "source_slot": "experiments",
+   "target": "refine",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "index",
+   "source_slot": "reflections",
+   "target": "refine",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "refine",
+   "source_slot": "experiments",
+   "target": "integrate",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "refine",
+   "source_slot": "reflections",
+   "target": "integrate",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "integrate",
+   "source_slot": "experiments",
+   "target": "cosym",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "integrate",
+   "source_slot": "reflections",
+   "target": "cosym",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "cosym",
+   "source_slot": "experiments",
+   "target": "lambda_norm",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "cosym",
+   "source_slot": "reflections",
+   "target": "lambda_norm",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "lambda_norm",
+   "source_slot": "experiments",
+   "target": "scale",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "lambda_norm",
+   "source_slot": "reflections",
+   "target": "scale",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "scale",
+   "source_slot": "experiments",
+   "target": "export_scaled",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "scale",
+   "source_slot": "reflections",
+   "target": "export_scaled",
+   "target_slot": "reflections"
+  }
+ ],
+ "inputs": {},
+ "ui": {}
+}

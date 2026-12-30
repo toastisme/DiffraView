@@ -1,13 +1,17 @@
 // Editing a DiffraLib Pipeline as a graph (README "Pipelines"). Pure
 // functions: each returns a new Pipeline. Nodes keep their canvas position
 // in ui.x/ui.y and the pipeline its groups in ui.groups.
-import type { ArtefactType, Pipeline, PipelineEdge, PipelineNode, StepSpec } from "@/lib/diffralib"
+import type { ArtefactType, ExperimentType, Pipeline, PipelineEdge, PipelineNode, StepSpec } from "@/lib/diffralib"
 import { stepSpecs } from "@/lib/diffralib"
 
 export const PARAMS_SLOT = "params"
 export const IMPORT = "import"
 export const SCRIPT_PREFIX = "script:"
-export const EXPERIMENT_TYPE = "ROTATION"
+// The data the graph's specs are for: the imported data's (rotation before import)
+let experimentType: ExperimentType = "ROTATION"
+export function setGraphExperimentType(value: string | null) {
+  experimentType = value === "TOF" ? "TOF" : "ROTATION"
+}
 
 // A custom_scripts/ declaration (pipeline.list_scripts), with its spec
 export interface ScriptDeclaration {
@@ -59,10 +63,10 @@ export function setGroups(pipeline: Pipeline, value: GraphGroup[]): Pipeline {
   return { ...pipeline, ui: { ...pipeline.ui, groups: value } }
 }
 
-// The registered spec of a processing node, for rotation data
+// The registered spec of a processing node, for the graph's data
 export function processingSpec(kind: string, implementation: string): StepSpec | undefined {
   return stepSpecs.find(
-    (s) => s.kind === kind && s.implementation === implementation && s.experiment_types.includes(EXPERIMENT_TYPE)
+    (s) => s.kind === kind && s.implementation === implementation && s.experiment_types.includes(experimentType)
   )
 }
 

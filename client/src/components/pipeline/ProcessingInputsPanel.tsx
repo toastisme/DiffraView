@@ -16,12 +16,14 @@ export function ProcessingInputsPanel({
   resolutionCutoff,
   determineSymmetry,
   remote,
+  tof,
 }: {
   hasIndexing: boolean
   hasScaling: boolean
   resolutionCutoff: boolean
   determineSymmetry: boolean
   remote: boolean
+  tof: boolean
 }) {
   const { processingInputs: inputs, setProcessingInputs, running: sessionLocked } = usePipelineContext()
   const { serverWS } = useRootContext()
@@ -36,14 +38,12 @@ export function ProcessingInputsPanel({
     inputs.unitCell,
     inputs.dMin,
     inputs.dMax,
-    inputs.misigma,
-    inputs.absorptionLevel,
-    inputs.reference,
+    ...(tof ? [] : [inputs.misigma, inputs.absorptionLevel, inputs.reference]),
   ].filter(v => v.trim()).length +
     (inputs.anomalous ? 1 : 0) +
-    (inputs.ccHalf.trim() && inputs.ccHalf.trim() !== '0.3' ? 1 : 0) +
-    (inputs.twoThetaRefine ? 0 : 1) +
-    (inputs.clusterSweeps ? 1 : 0)
+    (tof ? 0 : (inputs.ccHalf.trim() && inputs.ccHalf.trim() !== '0.3' ? 1 : 0) +
+      (inputs.twoThetaRefine ? 0 : 1) +
+      (inputs.clusterSweeps ? 1 : 0))
 
   return (
     <div className="border border-border rounded-sm">
@@ -51,12 +51,14 @@ export function ProcessingInputsPanel({
         type="button"
         className="w-full flex items-center gap-2 px-2 py-1.5 text-xs font-medium hover:bg-muted/50"
         onClick={() => setOpen(o => !o)}
-        title="What xia2 lets you say about the data: known symmetry, anomalous, resolution, absorption, a reference"
+        title={tof
+          ? 'What is known about the data: symmetry, anomalous, resolution'
+          : 'What xia2 lets you say about the data: known symmetry, anomalous, resolution, absorption, a reference'}
       >
         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? '' : '-rotate-90'}`} />
-        xia2 Input Parameters
+        {tof ? 'Input Parameters' : 'xia2 Input Parameters'}
         <span className="text-muted-foreground font-normal">
-          {nSet ? `(${nSet} set)` : '(xia2 defaults)'}
+          {nSet ? `(${nSet} set)` : tof ? '(defaults)' : '(xia2 defaults)'}
         </span>
       </button>
       {open && (
@@ -139,7 +141,7 @@ export function ProcessingInputsPanel({
                   />
                 </div>
               </Field>
-              {resolutionCutoff && !inputs.dMin.trim() && (
+              {!tof && resolutionCutoff && !inputs.dMin.trim() && (
                 <Field
                   label="Cutoff Criteria"
                   title={
@@ -168,6 +170,7 @@ export function ProcessingInputsPanel({
                   </div>
                 </Field>
               )}
+              {!tof && (<>
               <Field
                 label="Absorption Level"
                 title={
@@ -262,6 +265,7 @@ export function ProcessingInputsPanel({
                   />
                 </Field>
               )}
+              </>)}
             </>
           )}
         </div>

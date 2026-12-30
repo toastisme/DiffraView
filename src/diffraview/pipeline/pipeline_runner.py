@@ -26,15 +26,19 @@ import re
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 from diffralib import scripts
+from diffralib.kinds import ExperimentType
 from diffralib.pipeline import Node, Pipeline, is_data_edge
 from diffralib.registry import default_registry
 
 from ..processing.manifest import (
     CHAIN_STEPS,
+    DIALS,
     EXPERIMENT_TYPE,
+    LAMBDA_NORM_EXPT,
     build_pipeline,
     output_label,
     pipeline_implementations,
@@ -90,6 +94,7 @@ from .sweep_prep import (
     set_spotfinder_gain,
 )
 from .symmetry_step import SymmetryOutcome, SymmetryStep
+from .tof_steps import experiment_type_of
 
 OnStepResult = Callable[[str, StepResult], None]
 
@@ -115,6 +120,9 @@ class ChainResult:
     indexer_result: StepResult | None = None
     refiner_result: StepResult | None = None
     integrator_result: StepResult | None = None
+    # TOF pipelines' (tof_steps.py)
+    cosym_result: StepResult | None = None
+    lambda_norm_result: StepResult | None = None
     scaler_result: StepResult | None = None
     # dials.symmetry/dials.cosym before the scale (determine_symmetry). Not
     # part of ok: when it fails the chain falls back to scaling in P1.
@@ -134,6 +142,8 @@ class ChainResult:
             (self.indexer_result, "indexed.expt"),
             (self.refiner_result, "refined.expt"),
             (self.integrator_result, "integrated.expt"),
+            (self.cosym_result, "symmetrized.expt"),
+            (self.lambda_norm_result, LAMBDA_NORM_EXPT),
             (self.scaler_result, "scaled.expt"),
         ):
             if result is not None and expected_file not in result.output_files:
@@ -164,6 +174,7 @@ def run_import_find_index_chain(
     implementations: dict[str, str] | None = None,
     pipeline: Pipeline | None = None,
     origin: str = "diffraproc",
+    experiment_type: ExperimentType = EXPERIMENT_TYPE,
 ) -> ChainResult:
     """
     Runs the chain (see _run_chain), then writes the run record (origin: the
@@ -184,7 +195,7 @@ def run_import_find_index_chain(
             implementations,
         )
     used_params: dict[str, dict[str, str]] = {}
-    step_names = record_step_names(pipeline, determine_symmetry)
+    step_names = record_step_names(pipeline, determine_symmetry, experiment_type)
     results: dict[str, StepResult] = {}
 
     def record_step(name: str, step_result: StepResult) -> None:
@@ -205,6 +216,7 @@ def run_import_find_index_chain(
                 pipeline_implementations(pipeline),
                 pipeline,
                 origin,
+                experiment_type,
             )
         if on_step_result:
             on_step_result(name, step_result)
@@ -223,6 +235,7 @@ def run_import_find_index_chain(
         sweep_prep=sweep_prep,
         inputs=inputs,
         used_params=used_params,
+        experiment_type=experiment_type,
     )
     write_record(
         work_dir,
@@ -234,6 +247,7 @@ def run_import_find_index_chain(
         pipeline_implementations(pipeline),
         pipeline,
         origin,
+        experiment_type,
     )
     return result
 
@@ -256,11 +270,14 @@ def pipeline_from_switches(
     return build_pipeline(step_names, implementations=implementations)
 
 
-def record_step_names(pipeline: Pipeline, determine_symmetry: bool) -> list[str]:
-    """The steps a run of pipeline records (symmetry runs with a DIALS scale)."""
+def record_step_names(
+    pipeline: Pipeline, determine_symmetry: bool, experiment_type: ExperimentType = EXPERIMENT_TYPE
+) -> list[str]:
+    """The steps a run of pipeline records (symmetry runs with a rotation DIALS scale)."""
     scripts_ = pipeline_scripts(pipeline)
     names = [name for name in pipeline_steps(pipeline) if name not in scripts_]
     dials_scale = "scaler" not in pipeline_implementations(pipeline)
+    dials_scale = dials_scale and experiment_type == EXPERIMENT_TYPE
     if determine_symmetry and "scaler" in names and dials_scale:
         names.insert(names.index("scaler"), "symmetry")
     return names
@@ -309,6 +326,7 @@ def _run_chain(
     sweep_prep: SweepPrepOptions | None = None,
     inputs: ProcessingInputs | None = None,
     used_params: dict[str, dict[str, str]] | None = None,
+    experiment_type: ExperimentType = EXPERIMENT_TYPE,
 ) -> ChainResult:
     """
     Runs pipeline's nodes (dials.import, then any of spot finding, indexing,
@@ -377,6 +395,7 @@ def _run_chain(
         resolution_cutoff=resolution_cutoff,
         small_molecule=small_molecule,
         steps_in_chain=set(pipeline_steps(pipeline)),
+        experiment_type=experiment_type,
     )
     return run_pipeline(pipeline, context, on_step_result)
 
@@ -398,6 +417,7 @@ class _ChainContext:
     resolution_cutoff: bool
     small_molecule: bool
     steps_in_chain: set[str]
+    experiment_type: ExperimentType = EXPERIMENT_TYPE
     pool: ProcessPoolExecutor | None = None
     # n_images, oscillation_deg, wavelength of the imported experiments
     scalars: tuple[int, float, float] = (0, 0.0, 0.0)
@@ -527,10 +547,20 @@ class _ImportRunner(_StepRunner):
             context.pool,
             ImportDataset(name=context.dataset_name, image_paths=context.image_paths),
         ).result()
-        if self.succeeded(result) and len(context.steps_in_chain) > 1:
+        if not self.succeeded(result) or len(context.steps_in_chain) <= 1:
+            return NodeOutcome(result)
+        imported = result.output_files["imported.expt"]
+        found = experiment_type_of(imported)
+        if found and found != context.experiment_type.value:
+            message = (
+                f"The images are {found} data, but the pipeline was set up for "
+                f"{context.experiment_type.value} data: import them first, then run."
+            )
+            return NodeOutcome(dataclasses.replace(result, output_files={}, log_text=message))
+        if context.experiment_type == EXPERIMENT_TYPE:
             # Read off the imported.expt, as graph_server passes one
             # unexpanded glob as the image paths.
-            context.scalars = read_expt_scalars(result.output_files["imported.expt"])
+            context.scalars = read_expt_scalars(imported)
         return NodeOutcome(result)
 
 
@@ -838,6 +868,16 @@ class _ExporterRunner(_StepRunner):
         return bool(result.output_files)
 
 
+class _TOFRunner(_StepRunner):
+    """A TOF step (tof_steps.py): its input files are all it reads."""
+
+    def dataset(self, inputs: NodeInputs) -> Any:
+        return SimpleNamespace(**{k.replace(".", "_"): v for k, v in inputs.files.items()})
+
+    def succeeded(self, result: StepResult) -> bool:
+        return bool(result.output_files)
+
+
 _RUNNERS: dict[str, type[_StepRunner]] = {
     "import": _ImportRunner,
     "spotfinder": _SpotFinderRunner,
@@ -846,11 +886,16 @@ _RUNNERS: dict[str, type[_StepRunner]] = {
     "integrator": _IntegratorRunner,
     "scaler": _ScalerRunner,
     "exporter": _ExporterRunner,
+    "cosym": _TOFRunner,
+    "lambda_norm": _TOFRunner,
 }
 
 
 def _make_step(name: str, context: _ChainContext) -> Any:
     work_dir = context.work_dir
+    if context.experiment_type != EXPERIMENT_TYPE and name != "import":
+        implementation = context.implementations.get(name, DIALS)
+        return BackendStep(name, implementation, work_dir, {}, context.experiment_type)
     if name in context.implementations:
         implementation = context.implementations[name]
         options = _backend_options(name, implementation, context)
@@ -886,6 +931,12 @@ def _backend_options(name: str, implementation: str, context: _ChainContext) -> 
     return {}
 
 
+def _runner_class(name: str, context: _ChainContext) -> type[_StepRunner]:
+    if context.experiment_type != EXPERIMENT_TYPE and name != "import":
+        return _TOFRunner
+    return _RUNNERS[name]
+
+
 def run_pipeline(
     pipeline: Pipeline,
     context: _ChainContext,
@@ -897,7 +948,7 @@ def run_pipeline(
     runners: dict[str, Any] = {
         node_id: _ScriptRunner(pipeline.node(node_id), pipeline, context)
         if node_id in script_ids
-        else _RUNNERS[name](name, _make_step(name, context), context)
+        else _runner_class(name, context)(name, _make_step(name, context), context)
         for node_id, name in names.items()
     }
     # Fails fast if the steps don't chain together (as Pipeline.__init__

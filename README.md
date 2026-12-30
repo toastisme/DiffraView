@@ -113,9 +113,9 @@ produced them, so each processing step can be run by a different program.
   than DIALS converts its inputs from, and its outputs back to, DIALS files.
   Each step has its own program (`session.capabilities.stepBackends`): DIALS,
   or the one a reopened pipeline recorded for it; for rotation data the
-  pipeline's step node sets it (there is no menu for it). TOF/Laue data has
-  no pipeline yet, so its steps run with DIALS unless a reopened folder
-  recorded another program (e.g. Mantid). A tab is shown if any available
+  pipeline's step node sets it (there is no menu for it). TOF/Laue steps
+  run in the Details view with DIALS unless a reopened folder recorded
+  another program (e.g. Mantid). A tab is shown if any available
   program can run its step. A step run by a program other than DIALS shows
   that program's parameters (`capabilities.backendParams`,
   `components/BackendParams.tsx`) instead of the DIALS controls; they are
@@ -332,7 +332,7 @@ export formats), the processing report and summary table, and writes
 - `pipeline/remote/remote_runner.py` is the older command line, with one
   argument per option, used by DiffraProc's remote runs.
 
-- **The GUI** (rotation data, mode feature `pipeline`; `components/pipeline/`,
+- **The GUI** (rotation and TOF data, mode feature `pipeline`; `components/pipeline/`,
   `contexts/pipeline/PipelineContext.tsx`). The algorithm panel has two
   views, picked beside the logo (`AlgorithmViewToggle`):
   - **Pipeline** (`PipelineAlgorithmTabs`): Pipeline Setup starts, loads and
@@ -397,6 +397,69 @@ export formats), the processing report and summary table, and writes
     no other app's pipeline for them; DiffraProc's (and
     `remote_runner.py`'s) record `diffraproc`.
 
+#### TOF pipelines
+TOF data (mode feature `pipeline` in `TOFMode`; not Laue) has its own chain
+(`graph_chain.TOF_CHAIN_STEPS`): import, find spots, index, refine,
+integrate (`dials.tof_integrate`), `cosym`, `lambda_norm`, scale and export,
+any prefix of it, with `cosym`, `lambda_norm` and scale optional (export
+can follow integrate directly). Every step after
+import is DiffraLib's DIALS backend for TOF (`backend_step.BackendStep`,
+`pipeline/tof_steps.py`), with none of xia2's extras. The run's type is the
+RunSpec's `experiment_type`; import fails if the images are another type.
+The client sends the current dataset's type (`usePipelineDataType`), which
+also picks the node types and templates.
+
+- Pipeline Setup's **Integration Corrections** (`TOFCorrectionsPanel`,
+  `processingInputs.tofCorrections`) are `dials.tof_integrate`'s
+  `corrections.*`: Lorentz, the incident spectrum (a vanadium run, less an
+  empty run) and spherical absorption of the vanadium and the sample.
+  The vanadium and empty runs are left out of the run's images (a folder
+  holding them becomes its other images). Input Parameters' cell and space
+  group go to `dials.index` (with `joint_indexing=False`), anomalous and
+  resolution limits to `dials.scale`.
+- **Symmetry** (the `cosym` node, as the SXD benchmark does it): with
+  several runs, `dials.cosym` (`lattice_symmetry_max_delta=0.5`, and the
+  acentric Laue group of a known space group), then `dials.reindex` to the
+  known space group, or else `dials.symmetry laue_group=None
+  systematic_absences.check=True` with the data's d_min. `dials.cosym`
+  refuses one run, so one run gets `dials.reindex` or `dials.symmetry`
+  alone. The outputs are `symmetrized.expt/.refl`.
+- Pipeline Setup's **Export** (`TOFExportPanel`, `processingInputs.tofExport`,
+  shown with an export node; node id `export_scaled`, as for rotation):
+  `dials.export`'s format (SHELX `exported.hkl`, the default, or
+  `exported.mtz`), intensity and the `mtz.partiality_threshold` /
+  `mtz.min_isigi` filters (blank: DIALS' defaults), on the latest of
+  scaled, `lambda_norm`, symmetrized and integrated reflections
+  (`tof_steps.run_export`). The file is the step's `hkl` artefact.
+- `lambda_norm` (`dials.lambda_norm`) needs enough reflections to bin by
+  wavelength, and `dials.scale` needs more than one run.
+- **Mantid** (ISIS SXD only; DiffraLib README "Mantid"): find spots, index,
+  refine and integrate can be Mantid nodes (`tof_steps.mantid_params_from_inputs`
+  maps Pipeline Setup's inputs), and so can export. Templates: `tof_mantid`
+  (Mantid to integrate, then DIALS' cosym, `lambda_norm`, scale and export)
+  and `tof_mantid_only` (Mantid's `SaveReflections` straight after
+  integrate; no scaling). Neither is offered without Mantid.
+  - The same Integration Corrections go to a Mantid integrate node (vanadium
+    and empty runs, Lorentz, the two spheres), but Mantid applies them to
+    each whole run before integrating, not per shoebox; the panel says so.
+  - Pipeline Setup's **Mantid** panel (`TOFMantidPanel`,
+    `processingInputs.tofMantid`, shown with any Mantid node): a detector
+    calibration file (`LoadParameterFile` on every run), Calibrate Panels
+    (Mantid index fits the banks to the run with most indexed peaks; later
+    Mantid steps load it), Index Runs (each alone, or one cell for all; both
+    need the cell to calibrate or share it) and the vanadium's Rebunch and
+    SmoothData. Mantid's default SXD geometry is off for some banks (on
+    gly-ala bank 4 indexed 25 of 224 spots), so give a calibration or
+    calibrate the panels.
+  - The cell goes to Mantid index (`a`...`gamma`) and the space group's
+    centring to `ReflectionCondition`. Export formats are SHELX, Jana, GSAS
+    and Fullprof (`MinIntensOverSigma` from Min I/σ); MTZ is DIALS only.
+  - A node's own params (`PeakRadius` etc.) are Mantid's properties, as
+    `name=value` lines. Its default spheres are for NaCl; larger cells need
+    smaller ones (gly-ala: 0.155, 0.16, 0.2 Å⁻¹).
+- The Details view keeps the TOF tabs (not one per node), and node params
+  aren't synced with them.
+
 ### Message protocol
 The client and server exchange JSON over a WebSocket
 (`src/diffraview/protocol.py`, `client/src/lib/protocol.ts`).
@@ -423,11 +486,16 @@ The client and server exchange JSON over a WebSocket
     `dv_<time>` folder in it), host,
     philOverrides, processingInputs, determineSymmetry, resolutionCutoff,
     smallMolecule, detectBlanks, removeBlanks, estimateGain,
-    searchBeamCentre, checkIndexingSymmetry, models, predictSamples}` starts
-    a run and follows it; `philOverrides` and `models` are keyed by node id.
+    searchBeamCentre, checkIndexingSymmetry, models, predictSamples,
+    experimentType}` starts a run and follows it; `philOverrides` and
+    `models` are keyed by node id. `experimentType` (`ROTATION`, `TOF`;
+    default `ROTATION`) picks the chain (see "TOF pipelines").
     `pipeline.cancel {runId}` stops it (default: the followed run).
-  - `pipeline.node_types` (`nodeTypes`: StepSpec JSON with `nodeId` and
-    `available`; `templates`: `[{id, name, description, available, reason}]`),
+  - `pipeline.node_types {experimentType}` (`nodeTypes`: StepSpec JSON with
+    `nodeId` and `available`, for that type, default the open dataset's;
+    `templates`: `[{id, name, description, available, reason,
+    experimentType}]`, a template for another type unavailable;
+    `nodeTypesFor`),
     `pipeline.load_template {id}` (`graph`, `graphPath` null),
     `pipeline.load_graph {paths}` (`graph`, `graphPath`) and
     `pipeline.save_graph {pipeline, paths}` (`graphPath`).
@@ -444,7 +512,7 @@ The client and server exchange JSON over a WebSocket
     Pipeline Setup's options default to xia2's (Determine Symmetry and the
     resolution cutoff set the XDS scale's `symmetry` and `cc_half`). A
     template whose programs aren't installed is shown disabled with the
-    reason.
+    reason. TOF (DIALS) is the TOF chain below.
   - `pipeline.list_runs`, `pipeline.attach {runId}`, `pipeline.detach` and
     `pipeline.forget {runId}` list started runs, follow one, stop following,
     and remove one from the list.

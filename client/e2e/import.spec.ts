@@ -80,6 +80,39 @@ test("import SXD NaCl: Browse button shows filename and log is populated", async
   }
   await expect(linePlotAxis.first()).toBeVisible();
 
+  // TOF pipelines: the TOF template only, its corrections and no xia2 options
+  await page.getByTestId("algorithm-view-pipeline").click();
+  await page.getByTestId("load-pipeline").click();
+  await expect(page.getByTestId("template-xia2_dials")).toBeDisabled();
+  await page.getByTestId("template-tof_dials").click();
+  await expect(page.getByTestId("tof-corrections")).toBeVisible();
+  await expect(page.getByTestId("tof-export")).toBeVisible();
+  await page.getByTestId("tof-export-format").selectOption("mtz");
+  await expect(page.locator("#determine-symmetry")).toHaveCount(0);
+  await page.getByTestId("tof-incident-spectrum").click();
+  await expect(page.getByTestId("tof-incidentRun")).toBeVisible();
+  await page.getByTestId("pipeline-graph-tab").click();
+  for (const node of ["integrate", "cosym", "lambda_norm", "scale", "export_scaled"]) {
+    await expect(page.getByTestId(`graph-node-${node}`)).toBeVisible();
+  }
+
+  // The all-Mantid template (if Mantid is here): its own options and export formats
+  await page.getByTestId("pipeline-setup-tab").click();
+  await page.getByTestId("load-pipeline").click();
+  const mantidOnly = page.getByTestId("template-tof_mantid_only");
+  if (await mantidOnly.isEnabled()) {
+    await mantidOnly.click();
+    await expect(page.getByTestId("tof-mantid")).toBeVisible();
+    await expect(page.getByTestId("tof-corrections-mantid")).toBeVisible();
+    await expect(page.getByTestId("tof-export-format")).toHaveValue("shelx");
+    await page.getByTestId("tof-export-format").selectOption("jana");
+    await page.getByTestId("tof-mantid-index-runs").selectOption("global");
+    await page.getByTestId("tof-mantid-calibrate").click();
+  } else {
+    await page.keyboard.press("Escape");
+  }
+  await page.getByTestId("algorithm-view-details").click();
+
   // The log card should not have a red border (import did not fail)
   await expect(
     page.locator(".custom-scrollbar").filter({ hasText: "DIALS Output" })

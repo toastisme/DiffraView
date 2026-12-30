@@ -13,6 +13,9 @@ import type { Pipeline } from "@/lib/diffralib"
 import { serverMessage, type PipelineRun, type PipelineRunState, type PipelineTemplate } from "@/lib/protocol"
 import { addNode, connect, newPipeline, specLookup } from "@/lib/pipelineGraph"
 import { ProcessingInputsPanel } from "./ProcessingInputsPanel"
+import { TOFCorrectionsPanel } from "./TOFCorrectionsPanel"
+import { TOFExportPanel } from "./TOFExportPanel"
+import { TOFMantidPanel } from "./TOFMantidPanel"
 
 const RUN_STATE_LABEL: Record<PipelineRunState, string> = {
   running: "Running",
@@ -412,7 +415,7 @@ export function PipelineSetupTab() {
     setError, hosts, running,
     imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
     determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
-    smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, runPayload,
+    smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, runPayload, dataType,
   } = usePipelineContext()
   const { status: importStatus } = useImportContext()
   const [addingHost, setAddingHost] = useState(false)
@@ -447,6 +450,8 @@ export function PipelineSetupTab() {
   const hasSpotFinding = kinds.has("find_spots")
   const hasIndexing = kinds.has("index")
   const hasScaling = kinds.has("scale")
+  const tof = dataType === "TOF"
+  const mantidKinds = new Set(pipeline?.nodes.filter((n) => n.implementation === "mantid").map((n) => n.kind) ?? [])
   const remote = host !== "local"
   const importing = importStatus === Status.Loading
   const otherRuns = runs.filter((r) => !r.followed)
@@ -561,7 +566,7 @@ export function PipelineSetupTab() {
           title="Shared with Import. Each import and run makes its own dv_<time> folder here; several image folders each get a subfolder of that"
         />
 
-        <div className="flex items-center gap-4 flex-wrap">
+        {!tof && <div className="flex items-center gap-4 flex-wrap">
           {hasScaling && (
             <Toggle
               id="small-molecule" label="Small Molecule" checked={smallMolecule} disabled={running}
@@ -621,13 +626,19 @@ export function PipelineSetupTab() {
               title="Process only the longest stretch of each sweep without blank images (dials.slice_sequence)"
             />
           )}
-        </div>
+        </div>}
+        {tof && kinds.has("integrate") && <TOFCorrectionsPanel remote={remote} mantid={mantidKinds.has("integrate")} />}
+        {tof && mantidKinds.size > 0 && (
+          <TOFMantidPanel remote={remote} index={mantidKinds.has("index")} integrate={mantidKinds.has("integrate")} />
+        )}
+        {tof && kinds.has("export") && <TOFExportPanel mantid={mantidKinds.has("export")} />}
         <ProcessingInputsPanel
           hasIndexing={hasIndexing}
           hasScaling={hasScaling}
           resolutionCutoff={resolutionCutoff}
           determineSymmetry={determineSymmetry}
           remote={remote}
+          tof={tof}
         />
 
         <div className="flex items-center gap-2 border-t border-border pt-3">

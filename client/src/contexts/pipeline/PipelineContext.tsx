@@ -65,7 +65,105 @@ export interface PipelineSummary {
 }
 
 // importImages: the Import tab's pick, which replaces the images
-export type BrowseField = "imageDirs" | "importImages" | "workDir" | "reference"
+export type BrowseField = "imageDirs" | "importImages" | "workDir" | "reference" | "incidentRun" | "emptyRun"
+  | "detectorCalibration"
+
+// dials.tof_integrate's absorption parameters of one cylinder (sample or vanadium)
+export interface TOFAbsorption {
+  radius: string
+  numberDensity: string
+  scatteringXSection: string
+  absorptionXSection: string
+}
+
+// Pipeline Setup's TOF corrections, as the Integrate tab's
+export interface TOFCorrections {
+  lorentz: boolean
+  incidentSpectrum: boolean
+  incidentRun: string
+  emptyRun: string
+  sphericalAbsorption: boolean
+  vanadium: TOFAbsorption
+  sample: TOFAbsorption
+}
+
+export const DEFAULT_TOF_CORRECTIONS: TOFCorrections = {
+  lorentz: false,
+  incidentSpectrum: false,
+  incidentRun: "",
+  emptyRun: "",
+  sphericalAbsorption: false,
+  vanadium: { radius: "3.0", numberDensity: "0.0722", scatteringXSection: "5.158", absorptionXSection: "4.4883" },
+  sample: { radius: "", numberDensity: "", scatteringXSection: "", absorptionXSection: "" },
+}
+
+const ABSORPTION_PARAMS: Record<keyof TOFAbsorption, string> = {
+  radius: "sample_radius",
+  numberDensity: "sample_number_density",
+  scatteringXSection: "scattering_x_section",
+  absorptionXSection: "absorption_x_section",
+}
+
+// The corrections as dials.tof_integrate parameters (processingInputs.tofCorrections)
+export function tofCorrectionParams(c: TOFCorrections): Record<string, string> {
+  const params: Record<string, string> = { "corrections.lorentz": c.lorentz ? "True" : "False" }
+  if (!c.incidentSpectrum || !c.incidentRun) return params
+  params["corrections.incident_run"] = c.incidentRun
+  if (c.emptyRun) params["corrections.empty_run"] = c.emptyRun
+  if (c.sphericalAbsorption) {
+    for (const [spectrum, values] of [["incident_spectrum", c.vanadium], ["target_spectrum", c.sample]] as const) {
+      for (const [key, name] of Object.entries(ABSORPTION_PARAMS)) {
+        const value = values[key as keyof TOFAbsorption].trim()
+        if (value) params[`corrections.absorption.${spectrum}.${name}`] = value
+      }
+    }
+  }
+  return params
+}
+
+// Pipeline Setup's TOF export options (dials.export, or Mantid's SaveReflections)
+export interface TOFExport {
+  format: "shelx" | "mtz" | "jana" | "gsas" | "fullprof"
+  intensity: "auto" | "profile" | "sum"
+  minPartiality: string
+  minISigma: string
+}
+
+export const DEFAULT_TOF_EXPORT: TOFExport = { format: "shelx", intensity: "auto", minPartiality: "", minISigma: "" }
+
+// Mantid steps' own options
+export interface TOFMantid {
+  detectorCalibration: string
+  calibratePanels: boolean
+  indexRuns: "each" | "global"
+  vanadiumRebunch: string
+  vanadiumSmoothPoints: string
+}
+
+export const DEFAULT_TOF_MANTID: TOFMantid = {
+  detectorCalibration: "", calibratePanels: false, indexRuns: "each", vanadiumRebunch: "", vanadiumSmoothPoints: "",
+}
+
+// processingInputs.tofMantid
+export function tofMantidParams(m: TOFMantid): Record<string, string> {
+  return {
+    detector_calibration: m.detectorCalibration.trim(),
+    calibrate_panels: m.calibratePanels ? "true" : "false",
+    index_runs: m.indexRuns,
+    vanadium_rebunch: m.vanadiumRebunch.trim(),
+    vanadium_smooth_points: m.vanadiumSmoothPoints.trim(),
+  }
+}
+
+// The export options as dials.export parameters (processingInputs.tofExport)
+export function tofExportParams(e: TOFExport): Record<string, string> {
+  return {
+    format: e.format,
+    intensity: e.intensity,
+    "mtz.partiality_threshold": e.minPartiality.trim(),
+    "mtz.min_isigi": e.minISigma.trim(),
+  }
+}
 
 // A plugin's note on a node (pipeline.annotate), drawn on the graph
 export interface NodeAnnotation {
@@ -123,6 +221,15 @@ interface PipelineContextType {
   setSweepPrep: (patch: Partial<SweepPrep>) => void
   // Also the Index tab's unit cell and space group
   processingInputs: ProcessingInputs
+  // The imported data's type, which decides the steps and Pipeline Setup's options
+  dataType: "ROTATION" | "TOF"
+  setDataType: (value: "ROTATION" | "TOF") => void
+  tofCorrections: TOFCorrections
+  setTOFCorrections: (patch: Partial<TOFCorrections>) => void
+  tofExport: TOFExport
+  setTOFExport: (patch: Partial<TOFExport>) => void
+  tofMantid: TOFMantid
+  setTOFMantid: (patch: Partial<TOFMantid>) => void
   setProcessingInputs: (patch: Partial<ProcessingInputs>) => void
 
   // Node params -> step tabs: pipeline.apply_params is sent once per
@@ -174,6 +281,14 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [smallMolecule, setSmallMolecule] = useState(false)
   const [sweepPrep, setSweepPrepState] = useState<SweepPrep>(DEFAULT_SWEEP_PREP)
   const [processingInputs, setProcessingInputsState] = useState<ProcessingInputs>(DEFAULT_PROCESSING_INPUTS)
+  const [dataType, setDataType] = useState<"ROTATION" | "TOF">("ROTATION")
+  const [tofCorrections, setTOFCorrectionsState] = useState<TOFCorrections>(DEFAULT_TOF_CORRECTIONS)
+  const setTOFCorrections = (patch: Partial<TOFCorrections>) =>
+    setTOFCorrectionsState((prev) => ({ ...prev, ...patch }))
+  const [tofExport, setTOFExportState] = useState<TOFExport>(DEFAULT_TOF_EXPORT)
+  const setTOFExport = (patch: Partial<TOFExport>) => setTOFExportState((prev) => ({ ...prev, ...patch }))
+  const [tofMantid, setTOFMantidState] = useState<TOFMantid>(DEFAULT_TOF_MANTID)
+  const setTOFMantid = (patch: Partial<TOFMantid>) => setTOFMantidState((prev) => ({ ...prev, ...patch }))
   const [applyRequest, setApplyRequest] = useState(0)
   const applySent = useRef(0)
   const [paramsApplied, setParamsApplied] = useState(false)
@@ -210,7 +325,15 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     determineSymmetry,
     resolutionCutoff,
     smallMolecule,
-    processingInputs,
+    experimentType: dataType,
+    processingInputs: dataType === "TOF"
+      ? {
+        ...processingInputs,
+        tofCorrections: tofCorrectionParams(tofCorrections),
+        tofExport: tofExportParams(tofExport),
+        tofMantid: tofMantidParams(tofMantid),
+      }
+      : processingInputs,
     ...sweepPrep,
   })
 
@@ -224,6 +347,10 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
       setWorkDir(paths[0])
     } else if (field === "reference") {
       setProcessingInputs({ reference: paths[0] })
+    } else if (field === "incidentRun" || field === "emptyRun") {
+      setTOFCorrections({ [field]: paths[0] })
+    } else if (field === "detectorCalibration") {
+      setTOFMantid({ detectorCalibration: paths[0] })
     }
   }
 
@@ -241,6 +368,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     scripts: setScripts,
     nodeTypes: setNodeTypes,
     templates: setTemplates,
+    nodeTypesFor: () => {},
     graph: setPipeline,
     recordPipeline: setPipeline,
     graphPath: setGraphPath,
@@ -276,7 +404,8 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         imageDirs, setImageDirs, workDir, setWorkDir, importedInputs, host, setHost,
         determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
         smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,
-        applyRequest, applySent, paramsApplied, requestApply,
+        dataType, setDataType, tofCorrections, setTOFCorrections, tofExport, setTOFExport,
+        tofMantid, setTOFMantid, applyRequest, applySent, paramsApplied, requestApply,
         pipelineLoads, annotations, setAnnotations, runPayload,
         updateParams,
       }}

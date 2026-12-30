@@ -14,7 +14,7 @@ import os
 from itertools import pairwise
 from typing import Any
 
-from diffralib.kinds import StepKind
+from diffralib.kinds import ExperimentType, StepKind
 from diffralib.pipeline import PARAMS_SLOT, Node, Pipeline, PipelineError, is_data_edge
 from diffralib.registry import default_registry
 
@@ -42,12 +42,31 @@ IMPORT = "import"
 
 # The steps the engine runs: spot finding, then any prefix of the later steps
 CHAIN_STEPS = ["spotfinder", "indexer", "refiner", "integrator", "scaler", "exporter"]
+# TOF data's (README "TOF pipelines"); cosym, lambda_norm and scale may be left out
+TOF_CHAIN_STEPS = [
+    "spotfinder",
+    "indexer",
+    "refiner",
+    "integrator",
+    "cosym",
+    "lambda_norm",
+    "scaler",
+    "exporter",
+]
+_TOF_OPTIONAL = {"cosym", "lambda_norm", "scaler"}
+ROTATION = ExperimentType.ROTATION
+
+
+def chain_steps_for(experiment_type: ExperimentType) -> list[str]:
+    return TOF_CHAIN_STEPS if experiment_type == ExperimentType.TOF else CHAIN_STEPS
 
 _LABELS = {
     "spotfinder": "Spot Finding",
     "indexer": "Indexing",
     "refiner": "Refinement",
     "integrator": "Integration",
+    "cosym": "Symmetry (cosym)",
+    "lambda_norm": "Wavelength Normalisation",
     "scaler": "Scaling",
     "exporter": "Export",
 }
@@ -81,6 +100,15 @@ def get_backend(implementation: str) -> Any:
         from diffralib.ccp4.backend import CCP4Backend
 
         return CCP4Backend()
+    if implementation == "mantid":
+        from diffralib.mantid.backend import MantidBackend
+
+        return MantidBackend()
+    if implementation == DIALS:
+        # Only for TOF steps; rotation's DIALS steps have their own classes
+        from diffralib.dials.backend import DIALSBackend
+
+        return DIALSBackend()
     raise ValueError(f"No backend for {implementation!r}")
 
 
@@ -92,22 +120,24 @@ def list_scripts() -> list[dict]:
     ]
 
 
-def node_types(check_installed: bool = True) -> list[dict]:
+def node_types(
+    check_installed: bool = True, experiment_type: ExperimentType = ROTATION
+) -> list[dict]:
     """
     What a pipeline node can be: StepSpec JSON of each (kind, program) the
     engine runs, with its node id (`nodeId`) and whether its program is here
     (`available`).
     """
-    steps = {step_kind(step): step for step in CHAIN_STEPS}
+    steps = {step_kind(step): step for step in chain_steps_for(experiment_type)}
     result = []
-    for spec in catalogue.node_types(default_registry(), EXPERIMENT_TYPE, steps):
+    for spec in catalogue.node_types(default_registry(), experiment_type, steps):
         available = True
         if spec.implementation != DIALS:
             try:
                 backend = get_backend(spec.implementation)
             except ValueError:
                 continue
-            available = not check_installed or backend.supports(spec.kind, EXPERIMENT_TYPE)
+            available = not check_installed or backend.supports(spec.kind, experiment_type)
         result.append(
             {**spec.to_json(), "nodeId": node_id(steps[spec.kind]), "available": available}
         )
@@ -118,36 +148,50 @@ def _is_script(node: Node) -> bool:
     return node.implementation.startswith(scripts.PREFIX)
 
 
-def check_pipeline(pipeline: Pipeline, check_installed: bool = True) -> Pipeline:
+def check_pipeline(
+    pipeline: Pipeline,
+    check_installed: bool = True,
+    experiment_type: ExperimentType = ROTATION,
+) -> Pipeline:
     """
-    The pipeline the engine runs for a graph: its processing nodes chained
-    from import, then its script nodes. ValueError, meant for the user, if it
-    can't run or (check_installed) a program isn't here.
+    The pipeline the engine runs for a graph on experiment_type data: its
+    processing nodes chained from import, then its script nodes. ValueError,
+    meant for the user, if it can't run or (check_installed) a program isn't here.
     """
-    by_kind = {step_kind(step): step for step in CHAIN_STEPS}
+    chain = chain_steps_for(experiment_type)
+    by_kind = {step_kind(step): step for step in chain}
     processing = [n for n in pipeline.nodes if not _is_script(n) and n.kind != StepKind.IMPORT]
     if not processing:
         raise ValueError("Graph is empty — add a Spot Finding node to run a pipeline.")
+    data = experiment_type.value
     for node in processing:
         step = by_kind.get(node.kind)
         if step is None:
+            if node.kind in {step_kind(s) for s in (*CHAIN_STEPS, *TOF_CHAIN_STEPS)}:
+                raise ValueError(f"{node.label or node.kind.value} can't run on {data} data.")
             raise ValueError(f"{node.label or node.kind.value} can't run in a pipeline yet.")
         if node.id != node_id(step):
             raise ValueError(
                 f"Only one {_LABELS[step]} node can run in a pipeline (id {node_id(step)!r})."
             )
-    steps = sorted((by_kind[n.kind] for n in processing), key=CHAIN_STEPS.index)
-    chain = CHAIN_STEPS
+    steps = sorted((by_kind[n.kind] for n in processing), key=chain.index)
+    optional = set(_TOF_OPTIONAL) if experiment_type == ExperimentType.TOF else set()
     integrate = next((n for n in processing if n.kind == StepKind.INTEGRATE), None)
-    if "refiner" not in steps and integrate is not None and integrate.implementation != DIALS:
+    if integrate is not None and integrate.implementation != DIALS:
         # XDS refines as it integrates
-        chain = [s for s in CHAIN_STEPS if s != "refiner"]
+        optional.add("refiner")
+    chain = [s for s in chain if s in steps or s not in optional]
     if steps != chain[: len(steps)]:
+        later = " -> ".join(_LABELS[s] for s in chain_steps_for(experiment_type)[1:])
         raise ValueError(
             f"Unsupported pipeline shape {[_LABELS[s] for s in steps]!r} — only Spot "
-            "Finding, optionally followed in order by any prefix of Indexing -> "
-            "Refinement -> Integration -> Scaling -> Export, is runnable today "
-            "(XDS integration needs no Refinement)."
+            f"Finding, optionally followed in order by any prefix of {later}, is "
+            "runnable today ("
+            + (
+                "Symmetry, Wavelength Normalisation and Scaling may be left out)."
+                if experiment_type == ExperimentType.TOF
+                else "XDS integration needs no Refinement)."
+            )
         )
     ids = [node_id(step) for step in steps]
     links = {(e.source, e.target) for e in pipeline.edges if e.source in ids and e.target in ids}
@@ -164,16 +208,25 @@ def check_pipeline(pipeline: Pipeline, check_installed: bool = True) -> Pipeline
         if nodes[node_id(step)].implementation != DIALS
     }
     for step, implementation in implementations.items():
-        backend = get_backend(implementation)
-        if check_installed and not backend.supports(step_kind(step), EXPERIMENT_TYPE):
+        try:
+            backend = get_backend(implementation)
+        except ValueError:
+            raise ValueError(f"{implementation} can't run in a pipeline yet.") from None
+        if check_installed and not backend.supports(step_kind(step), experiment_type):
+            where = (
+                "in ~/mantidworkbench (or DIFFRALIB_MANTID_PYTHON set)"
+                if implementation == "mantid"
+                else "on the PATH"
+            )
             raise ValueError(
-                f"{implementation.upper()} {_LABELS[step]} can't run here: is "
-                f"{implementation.upper()} installed and on the PATH?"
+                f"{backend.label} {_LABELS[step]} can't run here: is "
+                f"{backend.label} installed {where}?"
             )
     result = build_pipeline(
         [IMPORT, *steps],
         {step: dict(nodes[node_id(step)].params) for step in steps},
         implementations,
+        experiment_type,
     )
     result.name, result.inputs, result.ui = pipeline.name, dict(pipeline.inputs), dict(pipeline.ui)
     for node in result.nodes:
@@ -185,7 +238,7 @@ def check_pipeline(pipeline: Pipeline, check_installed: bool = True) -> Pipeline
         if _is_script(node):
             _add_script_node(result, pipeline, node, registry)
     try:
-        result.check(registry, EXPERIMENT_TYPE)
+        result.check(registry, experiment_type)
     except PipelineError as e:
         raise ValueError(f"Pipeline can't run: {e}") from e
     return result
@@ -252,10 +305,14 @@ def pipeline_from_record(record: rec.Record | None) -> Pipeline | None:
     """
     if record is None:
         return None
-    ran = [step for step in CHAIN_STEPS if record.run(node_id(step)) is not None]
+    experiment_type = record.experiment_type or ROTATION
+    chain = chain_steps_for(experiment_type)
+    ran = [step for step in chain if record.run(node_id(step)) is not None]
     if not ran:
         return None
-    steps = CHAIN_STEPS[: CHAIN_STEPS.index(ran[-1]) + 1]
+    steps = chain[: chain.index(ran[-1]) + 1]
+    if experiment_type == ExperimentType.TOF:
+        steps = [s for s in steps if s in ran or s not in _TOF_OPTIONAL]
     params, implementations = {}, {}
     for step in steps:
         run = record.run(node_id(step))
@@ -264,18 +321,18 @@ def pipeline_from_record(record: rec.Record | None) -> Pipeline | None:
         params[step] = {k: _param_value(v) for k, v in run.params.items()}
         if run.implementation != DIALS:
             implementations[step] = run.implementation
-    pipeline = build_pipeline([IMPORT, *steps], params, implementations)
+    pipeline = build_pipeline([IMPORT, *steps], params, implementations, experiment_type)
     if record.pipeline is not None:
         add_script_nodes(pipeline, record.pipeline)
     return pipeline
 
 
-def node_phil(node: Node) -> str:
+def node_phil(node: Node, experiment_type: ExperimentType = ROTATION) -> str:
     """A processing node's params as .phil lines (full DIALS paths for
     DIALS nodes; a value with several lines is repeated)."""
     program = None
     if node.implementation == DIALS:
-        spec = default_registry().find(node.kind, DIALS, EXPERIMENT_TYPE)
+        spec = default_registry().find(node.kind, DIALS, experiment_type)
         program = spec.program if spec is not None else None
     lines = []
     for key, value in node.params.items():
@@ -472,14 +529,17 @@ def graph_pipeline(
     return check_pipeline(from_legacy_graph({"nodes": nodes, "edges": edges}), check_installed)
 
 
-def step_logs(pipeline: Pipeline) -> dict[str, str]:
+def step_logs(pipeline: Pipeline, experiment_type: ExperimentType = ROTATION) -> dict[str, str]:
     """Step name -> the log it writes in the dataset's folder, for steps
-    not run by DIALS (programs and scripts)."""
+    not run by DIALS step classes (programs, TOF steps and scripts)."""
     implementations = pipeline_implementations(pipeline)
+    tof = experiment_type != ROTATION
     logs = {
         step: name
         for step in pipeline_steps(pipeline)
-        if step in implementations and (name := log_filename(step, implementations))
+        if (step in implementations or (tof and step != IMPORT))
+        and step not in pipeline_scripts(pipeline)
+        and (name := log_filename(step, implementations, experiment_type))
     }
     logs.update({node: f"{node}.log" for node in pipeline_scripts(pipeline)})
     return logs
@@ -496,12 +556,16 @@ def chain_steps(
     return steps, pipeline_implementations(pipeline)
 
 
-def log_filename(step_name: str, implementations: dict[str, str] | None = None) -> str | None:
-    """The log a non-DIALS step writes in the dataset's folder, else None."""
+def log_filename(
+    step_name: str,
+    implementations: dict[str, str] | None = None,
+    experiment_type: ExperimentType = ROTATION,
+) -> str | None:
+    """The log a non-DIALS (or TOF) step writes in the dataset's folder, else None."""
     implementation = (implementations or {}).get(step_name, DIALS)
-    if implementation == DIALS:
+    if implementation == DIALS and experiment_type == ROTATION:
         return None
-    return get_backend(implementation).log_file(step_kind(step_name), EXPERIMENT_TYPE)
+    return get_backend(implementation).log_file(step_kind(step_name), experiment_type)
 
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
@@ -514,6 +578,26 @@ TEMPLATES = {
         "XSCALE), then CCP4's aimless, ctruncate and freerflag (DIALS export "
         "without CCP4)"
     ),
+    "tof_dials": (
+        "TOF data with DIALS: dials.tof_integrate (Pipeline Setup's corrections), "
+        "dials.cosym, dials.lambda_norm, dials.scale and dials.export (Pipeline "
+        "Setup's format)"
+    ),
+    "tof_mantid": (
+        "TOF data with Mantid's spot finding, indexing, refinement and integration "
+        "(Pipeline Setup's corrections, applied to whole runs), then dials.cosym, "
+        "dials.lambda_norm, dials.scale and dials.export"
+    ),
+    "tof_mantid_only": (
+        "TOF data with Mantid only: spot finding, indexing, refinement, integration "
+        "and SaveReflections (SHELX, Jana, GSAS or Fullprof; no scaling)"
+    ),
+}
+# The data each template is for
+TEMPLATE_TYPES = {
+    "tof_dials": ExperimentType.TOF,
+    "tof_mantid": ExperimentType.TOF,
+    "tof_mantid_only": ExperimentType.TOF,
 }
 
 
@@ -534,30 +618,39 @@ def _use_fallbacks(pipeline: Pipeline) -> None:
         fallback = node.ui.get("fallback")
         if not fallback or node.implementation == DIALS:
             continue
-        if get_backend(node.implementation).supports(node.kind, EXPERIMENT_TYPE):
+        if get_backend(node.implementation).supports(node.kind, ROTATION):
             continue
         node.implementation = fallback
-        slots = registry.get(node.kind, fallback, EXPERIMENT_TYPE).inputs
+        slots = registry.get(node.kind, fallback, ROTATION).inputs
         for edge in list(pipeline.inputs_of(node.id)):
             if is_data_edge(edge) and edge.target_slot not in slots:
                 pipeline.edges.remove(edge)
 
 
-def pipeline_templates(check_installed: bool = True) -> list[dict]:
-    """[{id, name, description, available, reason}]: available if its programs are here."""
+def pipeline_templates(
+    check_installed: bool = True, experiment_type: ExperimentType | None = None
+) -> list[dict]:
+    """
+    [{id, name, description, experimentType, available, reason}]: available
+    if its programs are here and it is for experiment_type's data (any before import).
+    """
     result = []
     for template_id, description in TEMPLATES.items():
         pipeline = load_template(template_id, check_installed)
+        template_type = TEMPLATE_TYPES.get(template_id, ROTATION)
         reason = None
         try:
-            check_pipeline(pipeline, check_installed)
+            check_pipeline(pipeline, check_installed, template_type)
         except ValueError as e:
             reason = str(e)
+        if reason is None and experiment_type not in (None, template_type):
+            reason = f"For {template_type.value.lower()} data"
         result.append(
             {
                 "id": template_id,
                 "name": pipeline.name,
                 "description": description,
+                "experimentType": template_type.value,
                 "available": reason is None,
                 "reason": reason,
             }

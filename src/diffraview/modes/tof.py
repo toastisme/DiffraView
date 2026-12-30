@@ -32,6 +32,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
             "integration_profiler",
             "planner",
             "reciprocal_space_mesh",
+            "pipeline",
         }
     )
     viewers = ("experiment_viewer", "rlv", "experiment_planner", "integration_profiler")

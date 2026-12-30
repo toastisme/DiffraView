@@ -107,7 +107,7 @@ def phil_overrides(spec: RunSpec, pipeline) -> dict[str, str]:
     result = dict(spec.phil_overrides)
     for node in pipeline.nodes:
         if node.params and not node.implementation.startswith("script:"):
-            text = node_phil(node)
+            text = node_phil(node, spec.data_type())
             result[node.id] = "\n".join(t for t in (text, result.get(node.id)) if t)
     return result
 
@@ -167,7 +167,7 @@ def execute(
         if problems:
             raise ValueError("\n".join(problems))
         providers = params_providers or load_params_provider(spec)
-        status["step_logs"] = step_logs(pipeline)
+        status["step_logs"] = step_logs(pipeline, spec.data_type())
         plans = plan(spec.image_dirs, spec.work_dir)
         status["dataset_names"] = [p.name for p in plans]
         status["dataset_dirs"] = {p.name: p.output_dir for p in plans}
@@ -187,6 +187,7 @@ def execute(
             sweep_prep=spec.sweep_prep_options(),
             inputs=inputs,
             origin=spec.origin,
+            experiment_type=spec.data_type(),
         )
         status["status"] = "finished" if result.ok else "failed"
         status["summary"] = summarize_run(spec.work_dir, per_image_result=result)

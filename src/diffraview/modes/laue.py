@@ -10,6 +10,8 @@ from .tof import TOFMode
 
 class LaueMode(TOFMode):
     experiment_type = ExperimentType.LAUE
+    # Pipelines run TOF data only
+    features = TOFMode.features - {"pipeline"}
     has_tof_scan = False
     # Not supported yet
     _export_output_params = None

@@ -774,6 +774,9 @@
         "stepTOF"
       ],
       "integration_profiler": [],
+      "pipeline": [
+        "recordPipeline"
+      ],
       "refine": [
         "enabled",
         "log"

@@ -5,7 +5,7 @@ import argparse
 import json
 import unittest
 
-from diffralib.kinds import StepKind
+from diffralib.kinds import ExperimentType, StepKind
 from diffralib.pipeline import PARAMS_SLOT, Edge, Node, Pipeline
 from diffraview.pipeline.graph_chain import (
     check_pipeline,
@@ -293,6 +293,37 @@ class TemplateTests(unittest.TestCase):
         graph.node("integrate").implementation = "dials"
         with self.assertRaises(ValueError):
             check_pipeline(graph, check_installed=False)
+
+    def test_tof_template(self):
+        tof = check_pipeline(load_template("tof_dials", False), False, ExperimentType.TOF)
+        self.assertEqual(
+            pipeline_steps(tof),
+            ["import", "spotfinder", "indexer", "refiner", "integrator", "cosym", "lambda_norm",
+             "scaler", "exporter"],
+        )
+        with self.assertRaisesRegex(ValueError, "ROTATION"):
+            check_pipeline(load_template("tof_dials", False), check_installed=False)
+
+    def test_tof_optional_steps(self):
+        graph = load_template("tof_dials", False)
+        graph.remove("cosym")
+        graph.remove("lambda_norm")
+        graph.connect("integrate", "experiments", "scale", "experiments")
+        graph.connect("integrate", "reflections", "scale", "reflections")
+        tof = check_pipeline(graph, False, ExperimentType.TOF)
+        self.assertEqual(pipeline_steps(tof)[-3:], ["integrator", "scaler", "exporter"])
+        # One run can't be scaled: export straight from integrate
+        graph.remove("scale")
+        graph.connect("integrate", "experiments", "export_scaled", "experiments")
+        graph.connect("integrate", "reflections", "export_scaled", "reflections")
+        tof = check_pipeline(graph, False, ExperimentType.TOF)
+        self.assertEqual(pipeline_steps(tof)[-2:], ["integrator", "exporter"])
+
+    def test_templates_for_type(self):
+        listed = {t["id"]: t for t in pipeline_templates(False, ExperimentType.TOF)}
+        self.assertTrue(listed["tof_dials"]["available"])
+        self.assertFalse(listed["xia2_dials"]["available"])
+        self.assertEqual(listed["tof_dials"]["experimentType"], "TOF")
 
     def test_templates_listed(self):
         listed = pipeline_templates(check_installed=False)

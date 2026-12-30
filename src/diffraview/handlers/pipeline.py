@@ -11,6 +11,7 @@ import posixpath
 import subprocess
 
 from diffralib import record as lib_record
+from diffralib.kinds import ExperimentType
 
 from ..backends.dials.phil import PHIL_TABS, params_from_args
 from ..dialogs import select_paths, select_save_path
@@ -29,7 +30,7 @@ from ..pipeline.graph_chain import (
 from ..pipeline.processing_inputs import ProcessingInputs
 from ..pipeline.remote import remote_config, ssh_executor
 from ..pipeline.run_spec import RunSpec
-from ..processing.folders import default_root, new_processing_dir
+from ..processing.folders import default_root, image_files, new_processing_dir
 from ..processing.steps import StepId
 from ..router import Run, command
 
@@ -47,11 +48,38 @@ SWEEP_PREP_FIELDS = {
 }
 
 
-def spec_from_payload(msg: dict, run_id: str, local: bool, params_provider: str | None) -> RunSpec:
+def data_type(value: str | None) -> ExperimentType:
+    """The pipeline's experiment type: TOF, or rotation (anything else, or nothing)."""
+    return ExperimentType.TOF if value == ExperimentType.TOF.value else ExperimentType.ROTATION
+
+
+def without_files(image_dirs: list[str], excluded: set[str]) -> list[str]:
+    """image_dirs without excluded (e.g. a TOF vanadium run); a folder holding
+    one becomes its other image files."""
+    if not excluded:
+        return image_dirs
+    result = []
+    for path in image_dirs:
+        if os.path.isdir(path) and any(os.path.dirname(e) == os.path.abspath(path) for e in excluded):
+            result += [f for f in image_files(path) if os.path.abspath(f) not in excluded]
+        elif os.path.abspath(path) not in excluded:
+            result.append(path)
+    return result
+
+
+def spec_from_payload(
+    msg: dict,
+    run_id: str,
+    local: bool,
+    params_provider: str | None,
+    experiment_type: ExperimentType = ExperimentType.ROTATION,
+) -> RunSpec:
     """The RunSpec of a pipeline.run payload. ValueError, for the user, if it
     can't run."""
     if msg.get("pipeline"):
-        pipeline = check_pipeline(read_graph(msg["pipeline"]), check_installed=local)
+        pipeline = check_pipeline(
+            read_graph(msg["pipeline"]), check_installed=local, experiment_type=experiment_type
+        )
     else:
         pipeline = graph_pipeline(
             msg.get("nodes") or [], msg.get("edges") or [], check_installed=local
@@ -73,6 +101,10 @@ def spec_from_payload(msg: dict, run_id: str, local: bool, params_provider: str 
     )
     if problems:
         raise ValueError("\n".join(problems))
+    if local:
+        image_dirs = without_files(image_dirs, inputs.correction_files())
+        if not image_dirs:
+            raise ValueError("No images to process besides the incident and empty runs.")
     models = {n: path for n, path in (msg.get("models") or {}).items() if pipeline.has_node(n)}
     if models and not params_provider:
         raise ValueError("Model predictions need a plugin that provides them.")
@@ -93,6 +125,7 @@ def spec_from_payload(msg: dict, run_id: str, local: bool, params_provider: str 
         models=models,
         params_provider=params_provider if models else None,
         predict_samples=max(1, int(msg.get("predictSamples") or 1)),
+        experiment_type=experiment_type.value,
     )
 
 
@@ -212,7 +245,11 @@ class PipelineHandlers:
             host = get_host(msg.get("host"))
             local = isinstance(host, LocalHost)
             spec = spec_from_payload(
-                msg, runs.new_run_id(), local, self.plugin_manager.params_provider
+                msg,
+                runs.new_run_id(),
+                local,
+                self.plugin_manager.params_provider,
+                data_type(msg.get("experimentType")),
             )
             graph = None
             if "nodes" in msg:
@@ -314,10 +351,24 @@ class PipelineHandlers:
 
     @command("pipeline.node_types")
     async def list_pipeline_node_types(self, msg):
+        """The nodes and templates for msg's experimentType (none before import)."""
         loop = asyncio.get_running_loop()
-        types = await loop.run_in_executor(None, node_types)
-        templates = await loop.run_in_executor(None, pipeline_templates)
-        await self._pipeline_state({"nodeTypes": types, "templates": templates})
+        current = self.file_manager.selected_file
+        imported = msg.get("experimentType") if "experimentType" in msg else None
+        if imported is None and "experimentType" not in msg and current is not None:
+            imported = current.experiment_type.value if current.experiment_type else None
+        experiment_type = data_type(imported)
+        types = await loop.run_in_executor(None, node_types, True, experiment_type)
+        templates = await loop.run_in_executor(
+            None, pipeline_templates, True, experiment_type if imported else None
+        )
+        await self._pipeline_state(
+            {
+                "nodeTypes": types,
+                "templates": templates,
+                "nodeTypesFor": experiment_type.value,
+            }
+        )
 
     @command("pipeline.load_template", status=PIPELINE)
     async def load_pipeline_template(self, msg):
