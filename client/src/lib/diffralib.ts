@@ -12,7 +12,7 @@ export type Stage = (typeof stageValues)[number]
 export const stepKindValues = ["import", "find_spots", "index", "refine_bravais_settings", "reindex", "refine", "integrate", "symmetry", "apply_symmetry", "scale", "merge", "export", "estimate_gain", "detect_blanks", "remove_blanks", "search_beam_position", "check_indexing_symmetry", "overload_report", "estimate_resolution", "two_theta_refine", "cluster", "analysis"] as const
 export type StepKind = (typeof stepKindValues)[number]
 
-export const implementationValues = ["dials", "xds", "mantid"] as const
+export const implementationValues = ["dials", "xds", "mantid", "ccp4"] as const
 export type Implementation = (typeof implementationValues)[number]
 
 export const runStatusValues = ["succeeded", "failed"] as const
@@ -114,7 +114,7 @@ export interface RunRecord {
   runs: Record<string, Run>
 }
 
-export const implementationLabels: Record<string, string> = {"dials": "DIALS", "xds": "XDS", "mantid": "Mantid"}
+export const implementationLabels: Record<string, string> = {"dials": "DIALS", "xds": "XDS", "mantid": "Mantid", "ccp4": "CCP4"}
 
 export const stepSpecs: StepSpec[] = [
   {
@@ -1406,16 +1406,92 @@ export const stepSpecs: StepSpec[] = [
         },
         "passthrough": null,
         "optional": false
+      },
+      "hkl": {
+        "type": {
+          "kind": "hkl",
+          "stage": "integrated"
+        },
+        "passthrough": null,
+        "optional": true
       }
     },
     "experiment_types": [
       "ROTATION"
     ],
     "cardinality": "per_dataset",
-    "program": "xds INTEGRATE",
+    "program": "xds INTEGRATE, CORRECT",
     "metrics": [],
     "descriptors": [],
     "label": "Integrate (XDS)",
+    "adjusts": {}
+  },
+  {
+    "kind": "scale",
+    "implementation": "xds",
+    "inputs": {
+      "experiments": {
+        "accepts": [
+          {
+            "kind": "experiments",
+            "stage": "integrated"
+          }
+        ],
+        "optional": false
+      },
+      "reflections": {
+        "accepts": [
+          {
+            "kind": "reflections",
+            "stage": "integrated"
+          }
+        ],
+        "optional": false
+      },
+      "hkl": {
+        "accepts": [
+          {
+            "kind": "hkl",
+            "stage": "integrated"
+          }
+        ],
+        "optional": false
+      }
+    },
+    "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "scaled"
+        },
+        "passthrough": null,
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "scaled"
+        },
+        "passthrough": null,
+        "optional": false
+      },
+      "hkl": {
+        "type": {
+          "kind": "hkl",
+          "stage": "scaled"
+        },
+        "passthrough": null,
+        "optional": true
+      }
+    },
+    "experiment_types": [
+      "ROTATION"
+    ],
+    "cardinality": "per_dataset",
+    "program": "xds CORRECT, XSCALE",
+    "metrics": [],
+    "descriptors": [],
+    "label": "Scale (XDS)",
     "adjusts": {}
   },
   {
@@ -1568,6 +1644,58 @@ export const stepSpecs: StepSpec[] = [
     "metrics": [],
     "descriptors": [],
     "label": "Integrate (Mantid)",
+    "adjusts": {}
+  },
+  {
+    "kind": "export",
+    "implementation": "ccp4",
+    "inputs": {
+      "experiments": {
+        "accepts": [
+          {
+            "kind": "experiments",
+            "stage": "scaled"
+          }
+        ],
+        "optional": false
+      },
+      "reflections": {
+        "accepts": [
+          {
+            "kind": "reflections",
+            "stage": "scaled"
+          }
+        ],
+        "optional": false
+      },
+      "hkl": {
+        "accepts": [
+          {
+            "kind": "hkl",
+            "stage": "scaled"
+          }
+        ],
+        "optional": true
+      }
+    },
+    "outputs": {
+      "hkl": {
+        "type": {
+          "kind": "hkl",
+          "stage": "merged"
+        },
+        "passthrough": null,
+        "optional": false
+      }
+    },
+    "experiment_types": [
+      "ROTATION"
+    ],
+    "cardinality": "per_dataset",
+    "program": "aimless, ctruncate, freerflag",
+    "metrics": [],
+    "descriptors": [],
+    "label": "Export (CCP4)",
     "adjusts": {}
   }
 ]

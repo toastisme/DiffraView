@@ -168,6 +168,18 @@ test("Load Pipeline offers xia2 templates, then a file", async ({ page }) => {
   for (const node of ["find_spots", "index", "refine", "integrate", "scale", "export_scaled"]) {
     await expect(page.getByTestId(`graph-node-${node}`)).toBeVisible();
   }
+
+  // xia2 3dii: XDS to scaling, no refinement, then CCP4 (or DIALS) export
+  await page.getByTestId("pipeline-setup-tab").click();
+  await page.getByTestId("load-pipeline").click();
+  await page.getByTestId("template-xia2_xds").click();
+  await page.getByTestId("pipeline-graph-tab").click();
+  await expect(page.getByTestId("graph-node-refine")).toHaveCount(0);
+  await expect(page.getByTestId("graph-node-scale")).toContainText("XDS");
+  await view(page, "details");
+  await view(page, "pipeline");
+  await expect(page.getByTestId("graph-node-scale")).toContainText("XDS");
+  await expect(page.getByTestId("graph-node-export_scaled")).toContainText(/CCP4|DIALS/);
 });
 
 test("Import waits for a processing folder, then imports", async ({ page }) => {

@@ -47,9 +47,9 @@ interface RootContextType {
   activeStateTab: ViewerName
   // What the loaded dataset supports (backends, steps, viewers, features)
   capabilities: Capabilities
-  // Payload of a workflow.run message, run by the backend chosen in the menu
+  // Payload of a workflow.run message, run by the step's backend
   stepPayload: (step: StepName, payload?: Record<string, unknown>) => Record<string, unknown>
-  // Backend chosen for each step in the Software menu (the import's by default)
+  // Backend of each step: its pipeline node's, or what a reopened folder recorded (the import's by default)
   backendFor: (step: StepName) => string
   stepBackends: Partial<Record<StepName, string>>
   setStepBackend: (step: StepName, backend: string) => void

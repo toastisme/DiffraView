@@ -112,8 +112,10 @@ produced them, so each processing step can be run by a different program.
   `processing/runner.py`) and `backends/` picks the backend. A backend other
   than DIALS converts its inputs from, and its outputs back to, DIALS files.
   Each step has its own program (`session.capabilities.stepBackends`): DIALS,
-  or the one a reopened pipeline recorded for it. The Software menu shows the
-  program of the open tab and sets it; a tab is shown if any available
+  or the one a reopened pipeline recorded for it; for rotation data the
+  pipeline's step node sets it (there is no menu for it). TOF/Laue data has
+  no pipeline yet, so its steps run with DIALS unless a reopened folder
+  recorded another program (e.g. Mantid). A tab is shown if any available
   program can run its step. A step run by a program other than DIALS shows
   that program's parameters (`capabilities.backendParams`,
   `components/BackendParams.tsx`) instead of the DIALS controls; they are
@@ -122,7 +124,10 @@ produced them, so each processing step can be run by a different program.
   integrate for rotation data (DiffraLib README, "XDS"), so e.g. XDS spot
   finding and indexing, DIALS refinement, XDS integration and DIALS scaling
   can be one pipeline. Its parameters are XDS.INP keywords; its files are in
-  `xds_<step>/` and its outputs `xds_*.expt/.refl`.
+  `xds_<step>/` and its outputs `xds_*.expt/.refl`. In pipelines it also
+  scales (CORRECT and XSCALE), and **CCP4** (if installed) exports (aimless,
+  ctruncate, freerflag); these two read XDS's own reflection files, so the
+  Scale and Export tabs only run them through the pipeline, not on their own.
 - **Mantid** (if a Mantid install with its own Python is found) runs find
   spots, index and integrate for ISIS SXD time-of-flight data (DiffraLib
   README, "Mantid"), e.g. Mantid spot finding and indexing, DIALS refinement
@@ -236,7 +241,8 @@ produced them, so each processing step can be run by a different program.
 
 ### Pipelines
 `diffraview.pipeline` runs a whole pipeline on folders of images, without
-the GUI: each step a DIALS or XDS step class (`*_step.py`, `backend_step.py`),
+the GUI: each step a DIALS step class (`*_step.py`) or a DiffraLib backend
+(XDS, CCP4: `backend_step.py`),
 walked in pipeline order (`pipeline_walker.py`, `pipeline_runner.py`). Each
 folder's images are imported together and processed jointly. It adds xia2's
 extras (sweep preparation, beam centre checks, symmetry, resolution cutoff,
@@ -378,8 +384,8 @@ export formats), the processing report and summary table, and writes
     with several items joined by newlines). For a non-DIALS node the
     params are the tab's `backendArgs`. Unit cell and space group are Pipeline
     Setup's processing inputs, which the Index tab shows (kept when a
-    dataset is reset). The Software menu sets a step node's program and a
-    node's program sets the menu.
+    dataset is reset). Each step tab runs with its node's program, when
+    the Details view can run it (not XDS scale or CCP4 export).
   - **Node params at run time:** `run.py` turns each node's params into
     `.phil` lines (DIALS nodes: full paths, `node_phil`; XDS: keywords) put
     before the spec's `philOverrides` for that node.
@@ -405,8 +411,7 @@ The client and server exchange JSON over a WebSocket
   `session.capabilities`.
 - `session.capabilities`, sent once a dataset is loaded, lists the programs
   available and the steps each can run, and the mode's viewers and features.
-  The client uses it to choose which algorithm tabs, viewer tabs and Software
-  menu entries to show.
+  The client uses it to choose which algorithm tabs and viewer tabs to show.
 - The embedded viewers send the same `{"channel": "server", "type", "payload"}`
   messages, and the server sends them `{"channel": "<viewer>", "type", "payload"}`
   (`send_viewer`), or msgpack `{"type", "payload"}` for image and mesh data
@@ -429,12 +434,17 @@ The client and server exchange JSON over a WebSocket
   - Templates: Load Pipeline's menu lists the built-in pipelines in
     `pipeline/templates/` (listed in `graph_chain.TEMPLATES`), then From
     file… for a file dialog. xia2 DIALS is xia2's `dials` pipeline (DIALS from
-    spot finding to export); xia2 XDS follows xia2's XDS pipelines with XDS
-    spot finding, indexing and integration but DIALS refinement (the engine
-    needs a refine step before integrate) and DIALS scaling and export, as
-    there is no XSCALE node. Symmetry runs before scaling as in xia2, and
-    Pipeline Setup's options default to xia2's. A template whose programs
-    aren't installed is shown disabled with the reason.
+    spot finding to export); xia2 XDS (3dii) is xia2's `3dii` pipeline: XDS
+    spot finding, indexing, integration (no DIALS refinement; integrate ends
+    with CORRECT) and scaling (pointless's space group, CORRECT in it,
+    XSCALE, the CC1/2 cutoff), then CCP4's aimless, ctruncate and freerflag
+    (DiffraLib README, "XDS" and "CCP4"). A template node's `ui.fallback` is
+    the program it loads with when its own isn't here: without CCP4 the
+    export is DIALS'. Symmetry runs before a DIALS scale as in xia2, and
+    Pipeline Setup's options default to xia2's (Determine Symmetry and the
+    resolution cutoff set the XDS scale's `symmetry` and `cc_half`). A
+    template whose programs aren't installed is shown disabled with the
+    reason.
   - `pipeline.list_runs`, `pipeline.attach {runId}`, `pipeline.detach` and
     `pipeline.forget {runId}` list started runs, follow one, stop following,
     and remove one from the list.

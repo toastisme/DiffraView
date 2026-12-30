@@ -1,9 +1,9 @@
 """
-A chain step run by a DiffraLib backend other than DIALS (e.g. XDS). It has
+A chain step run by a DiffraLib backend other than DIALS (XDS, CCP4). It has
 the step name and file labels of the DIALS step it replaces, so the chain,
 the UI and the run record treat both the same. Its params are the
 backend's keywords ({keyword: value}); a node's one-off params file holds
-`KEYWORD= value` lines.
+`KEYWORD= value` lines (XDS) or `name=value` (CCP4).
 
 Torch-free.
 """
@@ -18,13 +18,13 @@ from diffralib.backend import StepInputs, run
 from diffralib.kinds import StepKind
 
 from ..execution.steps import run_argv
-from ..processing.manifest import EXPERIMENT_TYPE
+from ..processing.manifest import EXPERIMENT_TYPE, XDS_ASCII_HKL, XSCALE_HKL
 from .dataset_discovery import dataset_output_dir
 from .graph_chain import get_backend
 from .step import DataProcessingStep, StepResult
 
-# step name -> (kind, {input slot: label}, {output slot: label})
-STEPS: dict[str, tuple[StepKind, dict[str, str], dict[str, str]]] = {
+# step name -> (kind, {input slot: label(s), first found used}, {output slot: label})
+STEPS: dict[str, tuple[StepKind, dict[str, str | tuple[str, ...]], dict[str, str]]] = {
     "spotfinder": (
         StepKind.FIND_SPOTS,
         {"experiments": "imported.expt"},
@@ -37,10 +37,37 @@ STEPS: dict[str, tuple[StepKind, dict[str, str], dict[str, str]]] = {
     ),
     "integrator": (
         StepKind.INTEGRATE,
-        {"experiments": "refined.expt", "reflections": "refined.refl"},
-        {"experiments": "integrated.expt", "reflections": "integrated.refl"},
+        {
+            "experiments": ("refined.expt", "indexed.expt"),
+            "reflections": ("refined.refl", "indexed.refl"),
+        },
+        {
+            "experiments": "integrated.expt",
+            "reflections": "integrated.refl",
+            "hkl": XDS_ASCII_HKL,
+        },
+    ),
+    "scaler": (
+        StepKind.SCALE,
+        {
+            "experiments": "integrated.expt",
+            "reflections": "integrated.refl",
+            "hkl": XDS_ASCII_HKL,
+        },
+        {"experiments": "scaled.expt", "reflections": "scaled.refl", "hkl": XSCALE_HKL},
+    ),
+    "exporter": (
+        StepKind.EXPORT,
+        {"experiments": "scaled.expt", "reflections": "scaled.refl", "hkl": XSCALE_HKL},
+        {"hkl": "merged.mtz"},
     ),
 }
+# Inputs a step runs without
+_OPTIONAL_INPUTS = {("exporter", "hkl")}
+
+
+def _labels(label: str | tuple[str, ...]) -> tuple[str, ...]:
+    return (label,) if isinstance(label, str) else label
 
 
 def _execute(argv: list[str], cwd: str) -> tuple[str, str]:
@@ -73,24 +100,30 @@ def _run_backend_step(
         for slot, artefact in result.artefacts.items()
         if slot in outputs
     }
-    metrics: dict[str, float] = {}
-    if implementation == "xds":
-        from diffralib.xds.backend import output_metrics
+    from diffralib.driver_backend import output_metrics
 
-        metrics = output_metrics(kind, result.output)
+    metrics = output_metrics(kind, result.output)
     return StepResult(
         step=step_name, output_files=output_files, output_metrics=metrics, log_text=log
     )
 
 
 class BackendStep(DataProcessingStep):
-    def __init__(self, step_name: str, implementation: str, work_dir: str):
+    def __init__(
+        self,
+        step_name: str,
+        implementation: str,
+        work_dir: str,
+        options: dict[str, str] | None = None,
+    ):
         if step_name not in STEPS:
             raise ValueError(f"{implementation} can't run {step_name}")
         self._step_name = step_name
         self.implementation = implementation
         self._kind, self._inputs, self._outputs = STEPS[step_name]
         self._work_dir = os.path.abspath(work_dir)
+        # Params set by the chain's options (e.g. determine_symmetry); params win
+        self.options = dict(options or {})
         self.notes: list[str] = []
 
     @property
@@ -99,7 +132,12 @@ class BackendStep(DataProcessingStep):
 
     @property
     def input_files(self) -> set[str]:
-        return set(self._inputs.values())
+        # The last alternative is the one always there, as validate_chain checks
+        return {
+            _labels(label)[-1]
+            for slot, label in self._inputs.items()
+            if (self._step_name, slot) not in _OPTIONAL_INPUTS
+        }
 
     @property
     def output_files(self) -> set[str]:
@@ -113,30 +151,43 @@ class BackendStep(DataProcessingStep):
             from diffralib.xds.inp import parse_keywords
 
             return parse_keywords(text)
+        if self.implementation == "ccp4":
+            from diffralib.params import phil_to_params
+
+            return phil_to_params(text)
         raise ValueError(f"No params file format for {self.implementation}")
 
     def resolve_params(self, inputs: Any, text: str | None) -> dict[str, str]:
         """The user inputs' keywords, then the node's params file (it wins)."""
         params, self.notes = self._params_from_inputs(inputs)
+        params.update(self.options)
         if text:
             params.update(self.parse_params(text))
         return params
 
     def _params_from_inputs(self, inputs: Any) -> tuple[dict[str, str], list[str]]:
         """Known symmetry (ProcessingInputs) as keywords, and notes for the log."""
-        if self.implementation != "xds" or self._kind != StepKind.INDEX:
+        if self.implementation != "xds" or self._kind not in (StepKind.INDEX, StepKind.SCALE):
             return {}, []
+        params: dict[str, str] = {}
+        if self._kind == StepKind.SCALE:
+            d_min = getattr(inputs, "d_min", None)
+            d_max = getattr(inputs, "d_max", None)
+            if d_min or d_max:
+                params["INCLUDE_RESOLUTION_RANGE"] = f"{d_max or 999:g} {d_min or 0:g}"
+            if getattr(inputs, "anomalous", False):
+                params["FRIEDEL'S_LAW"] = "FALSE"
         space_group = getattr(inputs, "space_group", None)
         unit_cell = getattr(inputs, "unit_cell", None)
         if not space_group and not unit_cell:
-            return {}, []
+            return params, []
         if not (space_group and unit_cell):
-            return {}, ["[inputs] XDS needs both a space group and a cell; neither used"]
+            return params, ["[inputs] XDS needs both a space group and a cell; neither used"]
         from cctbx import sgtbx
 
         number = sgtbx.space_group_info(space_group).type().number()
         cell = " ".join(f"{v:g}" for v in unit_cell)
-        return {"SPACE_GROUP_NUMBER": str(number), "UNIT_CELL_CONSTANTS": cell}, []
+        return {**params, "SPACE_GROUP_NUMBER": str(number), "UNIT_CELL_CONSTANTS": cell}, []
 
     def submit_to_pool(
         self,
@@ -146,11 +197,13 @@ class BackendStep(DataProcessingStep):
         upstream: StepResult | None = None,
     ) -> Future[StepResult]:
         files = {}
-        for slot, label in self._inputs.items():
-            path = upstream.output_files.get(label) if upstream is not None else None
-            path = path or getattr(dataset, label.replace(".", "_"), None)
-            if path:
-                files[slot] = os.path.abspath(path)
+        for slot, labels in self._inputs.items():
+            for label in _labels(labels):
+                path = upstream.output_files.get(label) if upstream is not None else None
+                path = path or getattr(dataset, label.replace(".", "_"), None)
+                if path:
+                    files[slot] = os.path.abspath(path)
+                    break
         return pool.submit(
             _run_backend_step,
             self.implementation,

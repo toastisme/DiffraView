@@ -7,7 +7,7 @@ import { useRotationRefineContext } from "@/contexts/rotation/RotationRefineCont
 import { useRotationIntegrateContext } from "@/contexts/rotation/RotationIntegrateContext"
 import { useRotationScaleContext } from "@/contexts/rotation/RotationScaleContext"
 import { serverMessage, StepName } from "@/lib/protocol"
-import { steps, updateNode } from "@/lib/pipelineGraph"
+import { steps } from "@/lib/pipelineGraph"
 import { findSpotsArgs, indexArgs, integrateArgs, refineArgs, scaleArgs, StepArgs } from "./rotationStepArgs"
 
 type TabStep = "find_spots" | "index" | "refine" | "integrate" | "scale"
@@ -24,10 +24,10 @@ function sameParams(a: Record<string, string>, b: Record<string, string>) {
 
 // Keeps the pipeline's step nodes and the rotation step tabs as one: node
 // params fill the tabs (pipeline.apply_params), then tab edits go to the
-// nodes; the Software menu and node implementations follow each other.
+// nodes; each step runs with its node's program.
 export function RotationPipelineSync() {
   const { serverWS, currentFileKey, backendFor, stepBackends, setStepBackend, backendArgs, capabilities } = useRootContext()
-  const { pipeline, editPipeline, nodeTypes, applyRequest, applySent, paramsApplied, requestApply } = usePipelineContext()
+  const { pipeline, editPipeline, applyRequest, applySent, paramsApplied, requestApply } = usePipelineContext()
   const findSpots = useRotationFindSpotsContext()
   const index = useRotationIndexContext()
   const refine = useRotationRefineContext()
@@ -91,32 +91,16 @@ export function RotationPipelineSync() {
     })
   }, [paramsApplied, argsKey, backendArgs])
 
-  // Backend each step node was last matched with, by node id
-  const synced = useRef<Record<string, string>>({})
   const supports = (backend: string, step: string) => (capabilities.backends[backend] ?? []).includes(step as StepName)
 
   useEffect(() => {
     for (const node of pipeline ? steps(pipeline) : []) {
       const backend = node.implementation.toUpperCase()
-      if (synced.current[node.id] === backend) continue
-      synced.current[node.id] = backend
       if (backendFor(node.id as StepName) !== backend && supports(backend, node.id)) {
         setStepBackend(node.id as StepName, backend)
       }
     }
-  }, [pipeline, capabilities])
-
-  useEffect(() => {
-    for (const node of pipeline ? steps(pipeline) : []) {
-      const backend = backendFor(node.id as StepName)
-      if (synced.current[node.id] === backend) continue
-      synced.current[node.id] = backend
-      const implementation = backend.toLowerCase()
-      if (nodeTypes.some((t) => t.kind === node.kind && t.implementation === implementation)) {
-        editPipeline((p) => updateNode(p, node.id, { implementation, params: {} }))
-      }
-    }
-  }, [stepBackends])
+  }, [pipeline, capabilities, stepBackends])
 
   return null
 }

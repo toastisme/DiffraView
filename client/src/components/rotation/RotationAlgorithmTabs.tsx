@@ -66,8 +66,8 @@ export function RotationAlgorithmTabs() {
     progress: importProgress,
   } = useImportContext();
   const { pipeline, scripts, selectedNodeId, setSelectedNodeId } = usePipelineContext();
-  // Tabs for the steps some backend can run (the Software menu picks which,
-  // per tab); before import every node's, disabled until there is data
+  // Tabs for the steps some backend can run (the pipeline node picks which);
+  // before import every node's, disabled until there is data
   const steps: string[] = Object.values(capabilities.backends).flat();
   const shown = (step: string) => capabilities.experimentType === null || steps.includes(step);
 

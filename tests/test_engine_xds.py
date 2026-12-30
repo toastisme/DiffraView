@@ -144,5 +144,50 @@ def test_xds_chain(centroid_images, tmp_path):
     }
 
 
+
+@pytest.mark.skipif(
+    not (xds_program() and shutil.which("dials.import")), reason="needs XDS and DIALS"
+)
+def test_xds_template_chain(centroid_images, tmp_path):
+    """xia2 3dii: XDS to XSCALE, then the CCP4 export (DIALS export without CCP4)."""
+    from diffralib.ccp4 import tools
+    from diffraview.pipeline.graph_chain import check_pipeline, load_template
+    from diffraview.pipeline.pipeline_runner import run_import_find_index_chain
+
+    work = str(tmp_path)
+    results = {}
+    chain = run_import_find_index_chain(
+        [str(p) for p in centroid_images],
+        work,
+        dataset_name="centroid",
+        pipeline=check_pipeline(load_template("xia2_xds")),
+        phil_overrides={"spotfinder": "MINIMUM_NUMBER_OF_PIXELS_IN_A_SPOT= 4\n"},
+        on_step_result=lambda name, result: results.setdefault(name, result),
+    )
+    assert chain.ok, results
+    assert "refiner" not in results and "symmetry" not in results
+    scaled = results["scaler"]
+    assert os.path.isfile(scaled.output_files["xscale.hkl"])
+    # 9 images: too few repeats for a meaningful CC1/2
+    assert "cc_half" in scaled.output_metrics and scaled.output_metrics["isigma"] > 0
+    assert "pointless" in scaled.log_text or not tools.available()
+    with open(os.path.join(work, "diffraview_state.json")) as f:
+        record = json.load(f)
+    nodes = {n["id"]: n["implementation"] for n in record["pipeline"]["nodes"]}
+    exporter = "ccp4" if tools.available() else "dials"
+    assert nodes == {
+        "import": "dials",
+        "find_spots": "xds",
+        "index": "xds",
+        "integrate": "xds",
+        "scale": "xds",
+        "export_scaled": exporter,
+    }
+    assert record["runs"]["integrate"]["artefacts"]["hkl"]["type"]["stage"] == "integrated"
+    if exporter == "ccp4":
+        assert results["exporter"].output_files["merged.mtz"].endswith("merged.mtz")
+        assert results["exporter"].output_metrics["isigma"] > 0
+
+
 if __name__ == "__main__":
     unittest.main()

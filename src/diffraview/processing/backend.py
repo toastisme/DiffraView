@@ -8,11 +8,15 @@ from collections.abc import Callable
 from diffralib import backend as lib
 from diffralib.dials.pipelines import default_pipeline
 from diffralib.kinds import ExperimentType as LibExperimentType
+from diffralib.kinds import StepKind
 
 from ..app_types import ExperimentType, SoftwareBackend
 from .runner import run_command
 from .steps import StepId, StepInputs, StepOutputs, StepResult
 
+# Steps only the pipeline engine runs with a program other than DIALS (they
+# read that program's own files)
+_ENGINE_ONLY = frozenset({StepKind.SCALE, StepKind.EXPORT})
 # Steps that write no .expt/.refl, marked as done by their input files
 _DONE_WITH_INPUTS = (StepId.EXPORT_SCALED, StepId.MERGE, StepId.EXPORT)
 
@@ -50,6 +54,8 @@ class Backend:
 
     def supports(self, step_id: StepId, experiment_type: ExperimentType | None) -> bool:
         kind = self._kind(step_id, experiment_type)
+        if kind in _ENGINE_ONLY and self.name != SoftwareBackend.DIALS:
+            return False
         return kind is not None and self.lib.supports(kind, _lib_type(experiment_type))
 
     def log_file(self, step_id, experiment_type) -> str | None:

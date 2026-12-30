@@ -257,10 +257,11 @@ def pipeline_from_switches(
 
 
 def record_step_names(pipeline: Pipeline, determine_symmetry: bool) -> list[str]:
-    """The steps a run of pipeline records (symmetry runs with the scale)."""
+    """The steps a run of pipeline records (symmetry runs with a DIALS scale)."""
     scripts_ = pipeline_scripts(pipeline)
     names = [name for name in pipeline_steps(pipeline) if name not in scripts_]
-    if determine_symmetry and "scaler" in names:
+    dials_scale = "scaler" not in pipeline_implementations(pipeline)
+    if determine_symmetry and "scaler" in names and dials_scale:
         names.insert(names.index("scaler"), "symmetry")
     return names
 
@@ -694,9 +695,11 @@ class _IntegratorRunner(_StepRunner):
     required = "integrated.expt"
 
     def dataset(self, inputs: NodeInputs) -> Any:
+        # A program other than DIALS can integrate the indexed files
+        files = inputs.files
         return IntegrateDataset(
-            refined_expt=inputs.files["refined.expt"],
-            refined_refl=inputs.files["refined.refl"],
+            refined_expt=files.get("refined.expt") or files["indexed.expt"],
+            refined_refl=files.get("refined.refl") or files["indexed.refl"],
             **self._scalars(),
         )
 
@@ -727,6 +730,9 @@ class _ScalerRunner(_StepRunner):
         )
 
     def run(self, node: Node, inputs: NodeInputs) -> NodeOutcome:
+        if isinstance(self.step, BackendStep):
+            # It finds the symmetry and cuts the resolution itself (_backend_options)
+            return super().run(node, inputs)
         context = self.context
         dataset = self.dataset(inputs)
         # Params are worked out from the P1 integrated data, as in training
@@ -846,7 +852,9 @@ _RUNNERS: dict[str, type[_StepRunner]] = {
 def _make_step(name: str, context: _ChainContext) -> Any:
     work_dir = context.work_dir
     if name in context.implementations:
-        return BackendStep(name, context.implementations[name], work_dir)
+        implementation = context.implementations[name]
+        options = _backend_options(name, implementation, context)
+        return BackendStep(name, implementation, work_dir, options)
     if name == "import":
         return ImportStep(work_dir=work_dir)
     if name == "exporter":
@@ -859,6 +867,23 @@ def _make_step(name: str, context: _ChainContext) -> Any:
         "scaler": ScalerStep,
     }
     return classes[name](work_dir=work_dir)
+
+
+def _backend_options(name: str, implementation: str, context: _ChainContext) -> dict[str, str]:
+    """The chain's switches as a backend step's params (README "Pipelines")."""
+    if name == "scaler" and implementation == "xds":
+        options = {"symmetry": "pointless" if context.determine_symmetry else "correct"}
+        if context.resolution_cutoff and context.inputs.d_min is None:
+            options["cc_half"] = f"{context.inputs.cc_half:g}"
+        return options
+    if name == "exporter" and implementation == "ccp4":
+        options = {}
+        if context.inputs.anomalous:
+            options["anomalous"] = "true"
+        if context.small_molecule:
+            options["small_molecule"] = "true"
+        return options
+    return {}
 
 
 def run_pipeline(

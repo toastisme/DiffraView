@@ -77,6 +77,10 @@ def get_backend(implementation: str) -> Any:
         from diffralib.xds.backend import XDSBackend
 
         return XDSBackend()
+    if implementation == "ccp4":
+        from diffralib.ccp4.backend import CCP4Backend
+
+        return CCP4Backend()
     raise ValueError(f"No backend for {implementation!r}")
 
 
@@ -133,11 +137,17 @@ def check_pipeline(pipeline: Pipeline, check_installed: bool = True) -> Pipeline
                 f"Only one {_LABELS[step]} node can run in a pipeline (id {node_id(step)!r})."
             )
     steps = sorted((by_kind[n.kind] for n in processing), key=CHAIN_STEPS.index)
-    if steps != CHAIN_STEPS[: len(steps)]:
+    chain = CHAIN_STEPS
+    integrate = next((n for n in processing if n.kind == StepKind.INTEGRATE), None)
+    if "refiner" not in steps and integrate is not None and integrate.implementation != DIALS:
+        # XDS refines as it integrates
+        chain = [s for s in CHAIN_STEPS if s != "refiner"]
+    if steps != chain[: len(steps)]:
         raise ValueError(
             f"Unsupported pipeline shape {[_LABELS[s] for s in steps]!r} — only Spot "
             "Finding, optionally followed in order by any prefix of Indexing -> "
-            "Refinement -> Integration -> Scaling -> Export, is runnable today."
+            "Refinement -> Integration -> Scaling -> Export, is runnable today "
+            "(XDS integration needs no Refinement)."
         )
     ids = [node_id(step) for step in steps]
     links = {(e.source, e.target) for e in pipeline.edges if e.source in ids and e.target in ids}
@@ -500,24 +510,44 @@ TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
 TEMPLATES = {
     "xia2_dials": "xia2's dials pipeline: DIALS from spot finding to export",
     "xia2_xds": (
-        "xia2's XDS pipelines: XDS spot finding, indexing and integration, "
-        "DIALS refinement, scaling and export"
+        "xia2's 3dii pipeline: XDS from spot finding to scaling (pointless, CORRECT, "
+        "XSCALE), then CCP4's aimless, ctruncate and freerflag (DIALS export "
+        "without CCP4)"
     ),
 }
 
 
-def load_template(template_id: str) -> Pipeline:
+def load_template(template_id: str, check_installed: bool = True) -> Pipeline:
+    """A template; a node whose program isn't here runs its `ui.fallback` program."""
     if template_id not in TEMPLATES:
         raise ValueError(f"No pipeline template {template_id!r}")
     with open(os.path.join(TEMPLATES_DIR, f"{template_id}.json")) as f:
-        return read_graph(json.load(f))
+        pipeline = read_graph(json.load(f))
+    if check_installed:
+        _use_fallbacks(pipeline)
+    return pipeline
+
+
+def _use_fallbacks(pipeline: Pipeline) -> None:
+    registry = default_registry()
+    for node in pipeline.nodes:
+        fallback = node.ui.get("fallback")
+        if not fallback or node.implementation == DIALS:
+            continue
+        if get_backend(node.implementation).supports(node.kind, EXPERIMENT_TYPE):
+            continue
+        node.implementation = fallback
+        slots = registry.get(node.kind, fallback, EXPERIMENT_TYPE).inputs
+        for edge in list(pipeline.inputs_of(node.id)):
+            if is_data_edge(edge) and edge.target_slot not in slots:
+                pipeline.edges.remove(edge)
 
 
 def pipeline_templates(check_installed: bool = True) -> list[dict]:
     """[{id, name, description, available, reason}]: available if its programs are here."""
     result = []
     for template_id, description in TEMPLATES.items():
-        pipeline = load_template(template_id)
+        pipeline = load_template(template_id, check_installed)
         reason = None
         try:
             check_pipeline(pipeline, check_installed)

@@ -205,6 +205,10 @@ def load_mask(processing_dir: str) -> dict | None:
 # The pipeline engine's records
 
 DIALS = "dials"
+# XDS' files the XDS scale and CCP4 export read
+XDS_ASCII_HKL = "xds_ascii.hkl"
+XSCALE_HKL = "xscale.hkl"
+_HKL_STAGES = {XDS_ASCII_HKL: Stage.INTEGRATED, XSCALE_HKL: Stage.SCALED}
 # DiffraProc processes rotation data
 EXPERIMENT_TYPE = LibExperimentType.ROTATION
 
@@ -350,6 +354,10 @@ def _artefacts(step_name: str, result: StepResult, folder: str) -> dict[str, lib
         relative = lib_record.relative_path(path, folder)
         if label in labels:
             artefacts[labels[label]] = _artefact(node, labels[label], relative)
+        elif label in _HKL_STAGES:
+            artefacts["hkl"] = lib_record.Artefact(
+                ArtefactType(DataKind.HKL, _HKL_STAGES[label]), relative
+            )
         elif step_name == "exporter":
             # merged.mtz is the step's hkl output; the other formats by name
             slot = "hkl" if label == "merged.mtz" else label

@@ -158,7 +158,7 @@ export interface Capabilities {
   backendParams: Record<string, Partial<Record<StepName, ParamDefinition[]>>>;
 }
 
-// Algorithm tab (value) -> the step its Run button runs, set in the Software menu
+// Algorithm tab (value) -> the step its Run button runs
 export const TAB_STEPS: Record<string, StepName> = {
   "import": "import", "find-spots": "find_spots", "index": "index",
   "refine": "refine", "integrate": "integrate", "scale": "scale",

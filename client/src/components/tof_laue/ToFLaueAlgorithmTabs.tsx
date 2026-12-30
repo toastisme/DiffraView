@@ -50,7 +50,7 @@ export function ToFLaueAlgorithmTabs() {
     status: importStatus,
     progress: importProgress,
   } = useImportContext();
-  // Tabs for the steps some backend can run (the Software menu picks which, per tab)
+  // Tabs for the steps some backend can run
   const steps: string[] = Object.values(capabilities.backends).flat();
   const shown = (step: string) => steps.includes(step);
 

@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "name": "xia2 XDS",
+ "name": "xia2 XDS (3dii)",
  "nodes": [
   {
    "id": "import",
@@ -36,9 +36,9 @@
    }
   },
   {
-   "id": "refine",
-   "kind": "refine",
-   "implementation": "dials",
+   "id": "integrate",
+   "kind": "integrate",
+   "implementation": "xds",
    "params": {},
    "label": "",
    "ui": {
@@ -47,8 +47,8 @@
    }
   },
   {
-   "id": "integrate",
-   "kind": "integrate",
+   "id": "scale",
+   "kind": "scale",
    "implementation": "xds",
    "params": {},
    "label": "",
@@ -58,25 +58,15 @@
    }
   },
   {
-   "id": "scale",
-   "kind": "scale",
-   "implementation": "dials",
+   "id": "export_scaled",
+   "kind": "export",
+   "implementation": "ccp4",
    "params": {},
    "label": "",
    "ui": {
     "x": 1200,
-    "y": 0
-   }
-  },
-  {
-   "id": "export_scaled",
-   "kind": "export",
-   "implementation": "dials",
-   "params": {},
-   "label": "",
-   "ui": {
-    "x": 1440,
-    "y": 0
+    "y": 0,
+    "fallback": "dials"
    }
   }
  ],
@@ -102,24 +92,12 @@
   {
    "source": "index",
    "source_slot": "experiments",
-   "target": "refine",
+   "target": "integrate",
    "target_slot": "experiments"
   },
   {
    "source": "index",
    "source_slot": "reflections",
-   "target": "refine",
-   "target_slot": "reflections"
-  },
-  {
-   "source": "refine",
-   "source_slot": "experiments",
-   "target": "integrate",
-   "target_slot": "experiments"
-  },
-  {
-   "source": "refine",
-   "source_slot": "reflections",
    "target": "integrate",
    "target_slot": "reflections"
   },
@@ -136,6 +114,12 @@
    "target_slot": "reflections"
   },
   {
+   "source": "integrate",
+   "source_slot": "hkl",
+   "target": "scale",
+   "target_slot": "hkl"
+  },
+  {
    "source": "scale",
    "source_slot": "experiments",
    "target": "export_scaled",
@@ -146,10 +130,14 @@
    "source_slot": "reflections",
    "target": "export_scaled",
    "target_slot": "reflections"
+  },
+  {
+   "source": "scale",
+   "source_slot": "hkl",
+   "target": "export_scaled",
+   "target_slot": "hkl"
   }
  ],
  "inputs": {},
- "ui": {
-  "groups": []
- }
+ "ui": {}
 }

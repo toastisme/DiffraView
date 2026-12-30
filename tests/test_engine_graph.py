@@ -261,19 +261,38 @@ class RecordPipelineTest(unittest.TestCase):
         check_pipeline(pipeline, check_installed=False)
 
 
+def _edges(pipeline):
+    return {(e.source, e.source_slot, e.target, e.target_slot) for e in pipeline.edges}
+
+
 class TemplateTests(unittest.TestCase):
     def test_templates_run(self):
-        for template_id in TEMPLATES:
-            pipeline = check_pipeline(load_template(template_id), check_installed=False)
-            self.assertEqual(
-                pipeline_steps(pipeline),
-                ["import", "spotfinder", "indexer", "refiner", "integrator", "scaler", "exporter"],
-            )
-        xds = {n.id: n.implementation for n in load_template("xia2_xds").nodes}
+        steps = ["import", "spotfinder", "indexer", "refiner", "integrator", "scaler", "exporter"]
+        dials = check_pipeline(load_template("xia2_dials", False), check_installed=False)
+        self.assertEqual(pipeline_steps(dials), steps)
+        xds = check_pipeline(load_template("xia2_xds", False), check_installed=False)
+        self.assertEqual(pipeline_steps(xds), [s for s in steps if s != "refiner"])
         self.assertEqual(
-            [xds[n] for n in ("find_spots", "index", "refine", "integrate", "scale")],
-            ["xds", "xds", "dials", "xds", "dials"],
+            [xds.node(n).implementation for n in xds.order()[1:]],
+            ["xds", "xds", "xds", "xds", "ccp4"],
         )
+        self.assertIn(("integrate", "hkl", "scale", "hkl"), _edges(xds))
+
+    def test_template_fallback(self):
+        from unittest import mock
+
+        with mock.patch("diffralib.ccp4.tools.available", return_value=False), mock.patch(
+            "diffralib.xds.backend.xds_program", return_value="/usr/bin/xds_par"
+        ):
+            pipeline = check_pipeline(load_template("xia2_xds"), check_installed=False)
+        self.assertEqual(pipeline.node("export_scaled").implementation, "dials")
+        self.assertNotIn(("scale", "hkl", "export_scaled", "hkl"), _edges(pipeline))
+
+    def test_xds_integrate_needs_no_refine(self):
+        graph = load_template("xia2_xds", False)
+        graph.node("integrate").implementation = "dials"
+        with self.assertRaises(ValueError):
+            check_pipeline(graph, check_installed=False)
 
     def test_templates_listed(self):
         listed = pipeline_templates(check_installed=False)

@@ -1,6 +1,6 @@
 """
 Steps run by XDS (DiffraLib's XDS backend) between DIALS ones on the
-centroid_test_data X-ray images, and the Software menu's per-step backends
+centroid_test_data X-ray images, and the per-step backends
 when the folder is reopened. Skipped if XDS is not installed.
 """
 
