@@ -228,7 +228,10 @@ produced them, so each processing step can be run by a different program.
   mask to the input experiments with `dials.apply_mask` (a temporary
   `masked.expt`). The polygons are recorded
   in `diffraview_state.json` and shown again when the folder is reopened.
-  Clear removes the polygons and any stored mask.
+  Clear removes the polygons and any stored mask. A pipeline run on this
+  computer keeps the mask drawn before it: each step's dataset shows the
+  polygons, and once the run ends a stored mask is stored again in the run's
+  folder. The pipeline's own steps don't use the mask yet.
 - Reciprocal space mesh draws image data as an isosurface
 
 ### Pipelines

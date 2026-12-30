@@ -28,6 +28,7 @@ from ..pipeline.processing_inputs import ProcessingInputs
 from ..pipeline.remote import remote_config, ssh_executor
 from ..pipeline.run_spec import RunSpec
 from ..processing.folders import default_root, new_processing_dir
+from ..processing.steps import StepId
 from ..router import Run, command
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,8 @@ class PipelineHandlers:
     _pipeline_watcher: runs.RunWatcher | None = None
     # The followed run's dataset opened by _show_run_step
     _live_file_key: str | None = None
+    # The mask drawn before the run (polygons, stored), kept in each step's dataset
+    _run_mask: tuple[list, bool] | None = None
     _pipeline_watch_task: asyncio.Task | None = None
 
     async def _pipeline_state(self, params: dict) -> None:
@@ -125,6 +128,10 @@ class PipelineHandlers:
     def _follow(self, host, entry: dict, show_steps: bool = False) -> None:
         self._stop_following()
         self._live_file_key = None
+        current = self.file_manager.selected_file
+        self._run_mask = None
+        if show_steps and current is not None and current.mask_polygons:
+            self._run_mask = (list(current.mask_polygons), current.mask is not None)
         on_step = self._show_run_step if show_steps else None
         watcher = runs.RunWatcher(host, entry, self._pipeline_state, on_step)
         self._pipeline_watcher = watcher
@@ -137,6 +144,7 @@ class PipelineHandlers:
             raise
         except Exception as e:  # noqa: BLE001 - e.g. ssh failing mid-run
             await self._pipeline_error(f"Lost track of the run: {e}")
+        await self._store_run_mask()
         await self._send_runs()
 
     async def _show_run_step(self, folder: str, node: str) -> None:
@@ -153,9 +161,29 @@ class PipelineHandlers:
                 key, folder, "DIALS", file_key=key or os.path.basename(folder)
             )
             manager.add_additional_data_to_processing_reflections()
+            if self._run_mask is not None and not manager.selected_file.mask_polygons:
+                manager.selected_file.mask_polygons = list(self._run_mask[0])
             await self.load_active_state(restore_pipeline=False)
         except Exception as e:  # noqa: BLE001 - the run goes on
             logger.warning("Could not show %s of %s: %s", node, folder, e)
+
+    async def _store_run_mask(self) -> None:
+        """Stores the carried-over mask in the run's dataset once the run has stopped writing it."""
+        mask, self._run_mask = self._run_mask, None
+        active_file = self.file_manager.selected_file
+        key = self._live_file_key
+        if mask is None or not mask[1] or key is None or active_file is None:
+            return
+        if active_file.file_key != key or active_file.mask is not None:
+            return
+        if not active_file.steps[StepId.IMPORT].outputs:
+            return
+        try:
+            active_file.mask_polygons = list(mask[0])
+            await active_file.store_mask()
+            await self.send_mask_state()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Could not store the mask in %s: %s", active_file.processing_dir, e)
 
     def _stop_following(self) -> None:
         if self._pipeline_watch_task is not None:

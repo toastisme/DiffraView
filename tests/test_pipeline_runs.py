@@ -267,3 +267,58 @@ async def import_sets_pipeline_images(image_folder, tmp_path):
 
 def test_import_sets_pipeline_images(server, image_folder, tmp_path):
     asyncio.run(import_sets_pipeline_images(image_folder, tmp_path))
+
+
+FIND_SPOTS = {
+    "schema_version": 1,
+    "name": "",
+    "nodes": [
+        {"id": "import", "kind": "import", "implementation": "dials", "params": {}},
+        {"id": "find_spots", "kind": "find_spots", "implementation": "dials", "params": {}},
+    ],
+    "edges": [
+        {
+            "source": "import",
+            "source_slot": "experiments",
+            "target": "find_spots",
+            "target_slot": "experiments",
+        }
+    ],
+}
+
+
+async def mask_kept_in_rerun(image_folder):
+    """The mask drawn before a run is shown in, and stored in, the run's dataset."""
+    images = sorted(str(p) for p in image_folder.glob("*.cbf"))[:2]
+    polygons = [{"panel": 0, "points": [[10, 10], [200, 10], [200, 200]]}]
+    async with connected_client() as c:
+        await c.run_until_quiet(
+            "file.import_images",
+            timeout=300,
+            until=state_seen("pipeline", has="imageInputs"),
+            paths=images,
+            backend="DIALS",
+            args={},
+        )
+        await c.run_until_quiet("mask.update", quiet=0.5, polygons=polygons)
+        await c.run_until_quiet(
+            "mask.store", timeout=120, until=state_seen("experiment_viewer", maskStored=True)
+        )
+        msgs, viewer_msgs = await c.run_until_quiet(
+            "pipeline.run",
+            timeout=300,
+            until=lambda g, v: run_state("finished", "failed")(g, v)
+            and state_seen("experiment_viewer", maskStored=True)(g, v),
+            imageDirs=images,
+            pipeline=FIND_SPOTS,
+        )
+        run = pipeline_state(msgs)["run"]
+        assert run["state"] == "finished", pipeline_state(msgs).get("error")
+        assert ("experiment_viewer", "mask.set_polygons") in viewer_msgs
+        folder = Path(run["workDir"])
+        assert (folder / "pixels.mask").is_file()
+        assert manifest.load_mask(str(folder))["polygons"] == polygons
+
+
+def test_mask_kept_in_rerun(server, image_folder):
+    asyncio.run(mask_kept_in_rerun(image_folder))

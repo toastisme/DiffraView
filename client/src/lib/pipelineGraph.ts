@@ -192,7 +192,8 @@ function autoConnect(pipeline: Pipeline, target: string, candidates: string[], s
 }
 
 // Connects source to target: a script sets target's params; anything else
-// feeds target's inputs from source or what it reads. null if nothing fits.
+// feeds target's inputs from source or what it reads. null if nothing fits
+// or a required input would be left unfed (e.g. index straight from import).
 export function connect(pipeline: Pipeline, source: string, target: string, specOf: SpecOf): Pipeline | null {
   if (source === target) return null
   const sourceNode = pipeline.nodes.find((n) => n.id === source)
@@ -210,7 +211,11 @@ export function connect(pipeline: Pipeline, source: string, target: string, spec
   if (upstream(pipeline, source).includes(target)) return null
   const added = autoConnect(pipeline, target, [...upstream(pipeline, source), source], specOf)
   if (!added.some((e) => e.source === source)) return null
-  return { ...pipeline, edges: [...pipeline.edges, ...added] }
+  const edges = [...pipeline.edges, ...added]
+  const inputs = Object.entries(specOf(targetNode)?.inputs ?? {})
+  const fed = (slot: string) => edges.some((e) => e.target === target && e.target_slot === slot)
+  if (inputs.some(([slot, spec]) => !spec.optional && !fed(slot))) return null
+  return { ...pipeline, edges }
 }
 
 // Processing nodes (not import or scripts) in pipeline order
