@@ -9,6 +9,7 @@ custom_scripts/ on earlier outputs and may set params of later steps
 
 from __future__ import annotations
 
+import json
 import os
 from itertools import pairwise
 from typing import Any
@@ -491,3 +492,44 @@ def log_filename(step_name: str, implementations: dict[str, str] | None = None) 
     if implementation == DIALS:
         return None
     return get_backend(implementation).log_file(step_kind(step_name), EXPERIMENT_TYPE)
+
+
+TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")
+
+# Template id -> description; the pipeline is templates/<id>.json
+TEMPLATES = {
+    "xia2_dials": "xia2's dials pipeline: DIALS from spot finding to export",
+    "xia2_xds": (
+        "xia2's XDS pipelines: XDS spot finding, indexing and integration, "
+        "DIALS refinement, scaling and export"
+    ),
+}
+
+
+def load_template(template_id: str) -> Pipeline:
+    if template_id not in TEMPLATES:
+        raise ValueError(f"No pipeline template {template_id!r}")
+    with open(os.path.join(TEMPLATES_DIR, f"{template_id}.json")) as f:
+        return read_graph(json.load(f))
+
+
+def pipeline_templates(check_installed: bool = True) -> list[dict]:
+    """[{id, name, description, available, reason}]: available if its programs are here."""
+    result = []
+    for template_id, description in TEMPLATES.items():
+        pipeline = load_template(template_id)
+        reason = None
+        try:
+            check_pipeline(pipeline, check_installed)
+        except ValueError as e:
+            reason = str(e)
+        result.append(
+            {
+                "id": template_id,
+                "name": pipeline.name,
+                "description": description,
+                "available": reason is None,
+                "reason": reason,
+            }
+        )
+    return result

@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch"
 import { usePipelineContext, type BrowseField, type SweepPrep } from "@/contexts/pipeline/PipelineContext"
 import { useRootContext } from "@/contexts/RootContext"
 import type { Pipeline } from "@/lib/diffralib"
-import { serverMessage, type PipelineRun, type PipelineRunState } from "@/lib/protocol"
+import { serverMessage, type PipelineRun, type PipelineRunState, type PipelineTemplate } from "@/lib/protocol"
 import { addNode, connect, newPipeline, specLookup } from "@/lib/pipelineGraph"
 import { ProcessingInputsPanel } from "./ProcessingInputsPanel"
 
@@ -24,6 +24,62 @@ const RUN_STATE_COLOR: Record<PipelineRunState, string> = {
   finished: "#10b981",
   failed: "#ef4444",
   stopped: "hsl(215, 16%, 65%)",
+}
+
+function LoadPipelineMenu({ templates, disabled, onTemplate, onFile }: {
+  templates: PipelineTemplate[]
+  disabled: boolean
+  onTemplate: (id: string) => void
+  onFile: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onClickOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener("mousedown", onClickOutside)
+    return () => window.removeEventListener("mousedown", onClickOutside)
+  }, [open])
+
+  const choose = (action: () => void) => {
+    setOpen(false)
+    action()
+  }
+  const item = "flex w-full flex-col items-start gap-0.5 px-3 py-1.5 text-left text-xs hover:bg-muted transition-colors disabled:opacity-50 disabled:hover:bg-transparent"
+  return (
+    <div ref={ref} className="relative">
+      <Button variant="secondary" size="sm" onClick={() => setOpen((o) => !o)} disabled={disabled} data-testid="load-pipeline">
+        <FolderOpen className="mr-1.5" size={16} />
+        Load Pipeline
+        <ChevronDown className="ml-1.5" size={14} />
+      </Button>
+      {open && (
+        <div className="absolute z-50 mt-1 left-0 w-72 rounded-md border border-border bg-card shadow-xl py-1" data-testid="load-pipeline-menu">
+          {templates.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={item}
+              disabled={!t.available}
+              title={t.reason ?? undefined}
+              onClick={() => choose(() => onTemplate(t.id))}
+              data-testid={`template-${t.id}`}
+            >
+              <span className="font-medium">{t.name}</span>
+              <span className="text-muted-foreground">{t.reason ?? t.description}</span>
+            </button>
+          ))}
+          {templates.length > 0 && <div className="my-1 border-t border-border" />}
+          <button type="button" className={item} onClick={() => choose(onFile)} data-testid="load-pipeline-file">
+            <span className="font-medium">From file…</span>
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function AttachRunMenu({ runs, onAttach, onForget }: {
@@ -350,7 +406,7 @@ export function PipelineSetupTrigger() {
 export function PipelineSetupTab() {
   const { serverWS } = useRootContext()
   const {
-    pipeline, setPipeline, graphPath, nodeTypes, scripts, run, runs, datasets, stepResults, log, error,
+    pipeline, setPipeline, graphPath, nodeTypes, templates, scripts, run, runs, datasets, stepResults, log, error,
     setError, hosts, running,
     imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
     determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
@@ -410,10 +466,12 @@ export function PipelineSetupTab() {
             <Plus className="mr-1.5" size={16} />
             New Pipeline
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => send("pipeline.load_graph")} disabled={running}>
-            <FolderOpen className="mr-1.5" size={16} />
-            Load Pipeline
-          </Button>
+          <LoadPipelineMenu
+            templates={templates}
+            disabled={running}
+            onTemplate={(id) => send("pipeline.load_template", { id })}
+            onFile={() => send("pipeline.load_graph")}
+          />
           <Button
             variant="secondary"
             size="sm"

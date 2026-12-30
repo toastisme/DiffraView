@@ -38,7 +38,7 @@ export type ServerRequestType =
   | "pipeline.run" | "pipeline.cancel" | "pipeline.list_runs" | "pipeline.attach"
   | "pipeline.detach" | "pipeline.forget" | "pipeline.list_hosts" | "pipeline.add_host"
   | "pipeline.list_scripts" | "pipeline.browse" | "pipeline.export_summary"
-  | "pipeline.node_types" | "pipeline.load_graph" | "pipeline.save_graph"
+  | "pipeline.node_types" | "pipeline.load_template" | "pipeline.load_graph" | "pipeline.save_graph"
   | "pipeline.apply_params";
 
 export function serverMessage(
@@ -94,6 +94,7 @@ export interface PipelineState {
   browsed?: { field: string; paths: string[] };
   exported?: string;
   nodeTypes?: PipelineNodeType[];
+  templates?: PipelineTemplate[];
   graph?: Pipeline;  // a loaded graph file
   graphPath?: string;
   recordPipeline?: Pipeline;  // the opened folder's pipeline
@@ -104,6 +105,15 @@ export interface PipelineState {
 export interface PipelineNodeType extends StepSpec {
   nodeId: string;
   available: boolean;
+}
+
+// A built-in pipeline (pipeline/templates/); reason says why it can't run here
+export interface PipelineTemplate {
+  id: string;
+  name: string;
+  description: string;
+  available: boolean;
+  reason: string | null;
 }
 
 // Steps a backend can run (StepId in processing/steps.py)

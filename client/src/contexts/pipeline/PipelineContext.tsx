@@ -2,7 +2,7 @@
 // and the followed run (state target `pipeline`; README "Pipelines").
 import React, { createContext, useContext, useRef, useState } from "react"
 import type { Pipeline } from "@/lib/diffralib"
-import type { PipelineNodeType, PipelineRun, PipelineStepResult } from "@/lib/protocol"
+import type { PipelineNodeType, PipelineRun, PipelineStepResult, PipelineTemplate } from "@/lib/protocol"
 import { layout, ScriptDeclaration } from "@/lib/pipelineGraph"
 
 export interface SweepPrep {
@@ -83,6 +83,7 @@ interface PipelineContextType {
   selectedNodeId: string | null
   setSelectedNodeId: (id: string | null) => void
   nodeTypes: PipelineNodeType[]
+  templates: PipelineTemplate[]
   scripts: ScriptDeclaration[]
 
   // The followed run
@@ -146,6 +147,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [graphPath, setGraphPath] = useState<string | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [nodeTypes, setNodeTypes] = useState<PipelineNodeType[]>([])
+  const [templates, setTemplates] = useState<PipelineTemplate[]>([])
   const [scripts, setScripts] = useState<ScriptDeclaration[]>([])
   const [run, setRun] = useState<PipelineRun | null>(null)
   const [datasets, setDatasets] = useState<{ index: number; count: number; name: string | null }>(
@@ -232,6 +234,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     hostAdded: setHostAdded,
     scripts: setScripts,
     nodeTypes: setNodeTypes,
+    templates: setTemplates,
     graph: setPipeline,
     recordPipeline: setPipeline,
     graphPath: setGraphPath,
@@ -258,7 +261,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     <PipelineContext.Provider
       value={{
         pipeline, setPipeline, editPipeline, graphPath, selectedNodeId, setSelectedNodeId,
-        nodeTypes, scripts,
+        nodeTypes, templates, scripts,
         run, datasets, activeStep, stepResults, log, summary, error, setError, runs, hosts, hostAdded,
         exported, running: run?.state === "running",
         imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,

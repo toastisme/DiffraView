@@ -147,3 +147,20 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await expect(algorithmTab(page, "Index")).toBeEnabled({ timeout: 120_000 });
   expect(await tabNames(page)).toEqual(["Import", "Find Spots", "Index"]);
 });
+
+test("Load Pipeline offers xia2 templates, then a file", async ({ page }) => {
+  await page.goto(`/?port=${SERVER_PORT}`);
+  await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
+  await page.getByTestId("load-pipeline").click();
+  const items = page.getByTestId("load-pipeline-menu").getByRole("button");
+  await expect(items.first()).toContainText("xia2 DIALS");
+  await expect(items.last()).toHaveText("From file…");
+  await expect(page.getByTestId("template-xia2_xds")).toContainText("xia2 XDS");
+
+  await page.getByTestId("template-xia2_dials").click();
+  await expect(page.getByTestId("load-pipeline-menu")).toHaveCount(0);
+  await page.getByTestId("pipeline-graph-tab").click();
+  for (const node of ["find_spots", "index", "refine", "integrate", "scale", "export_scaled"]) {
+    await expect(page.getByTestId(`graph-node-${node}`)).toBeVisible();
+  }
+});

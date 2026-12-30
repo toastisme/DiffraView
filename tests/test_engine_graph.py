@@ -10,10 +10,14 @@ from diffralib.pipeline import PARAMS_SLOT, Edge, Node, Pipeline
 from diffraview.pipeline.graph_chain import (
     check_pipeline,
     from_legacy_graph,
+    TEMPLATES,
     graph_pipeline,
+    load_template,
     node_phil,
     node_types,
     pipeline_from_record,
+    pipeline_steps,
+    pipeline_templates,
     read_graph,
 )
 from diffraview.pipeline.remote.remote_runner import spec_from_args
@@ -255,3 +259,27 @@ class RecordPipelineTest(unittest.TestCase):
         self.assertEqual(pipeline.node("refine").params, {})
         self.assertEqual(pipeline.node("integrate").params, {"integration.profile.fitting": "True"})
         check_pipeline(pipeline, check_installed=False)
+
+
+class TemplateTests(unittest.TestCase):
+    def test_templates_run(self):
+        for template_id in TEMPLATES:
+            pipeline = check_pipeline(load_template(template_id), check_installed=False)
+            self.assertEqual(
+                pipeline_steps(pipeline),
+                ["import", "spotfinder", "indexer", "refiner", "integrator", "scaler", "exporter"],
+            )
+        xds = {n.id: n.implementation for n in load_template("xia2_xds").nodes}
+        self.assertEqual(
+            [xds[n] for n in ("find_spots", "index", "refine", "integrate", "scale")],
+            ["xds", "xds", "dials", "xds", "dials"],
+        )
+
+    def test_templates_listed(self):
+        listed = pipeline_templates(check_installed=False)
+        self.assertEqual([t["id"] for t in listed], list(TEMPLATES))
+        self.assertTrue(all(t["available"] and t["name"] for t in listed))
+
+    def test_unknown_template(self):
+        with self.assertRaises(ValueError):
+            load_template("../secrets")

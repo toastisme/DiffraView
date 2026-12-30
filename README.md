@@ -412,8 +412,19 @@ The client and server exchange JSON over a WebSocket
     a run and follows it; `philOverrides` and `models` are keyed by node id.
     `pipeline.cancel {runId}` stops it (default: the followed run).
   - `pipeline.node_types` (`nodeTypes`: StepSpec JSON with `nodeId` and
-    `available`), `pipeline.load_graph {paths}` (`graph`, `graphPath`) and
+    `available`; `templates`: `[{id, name, description, available, reason}]`),
+    `pipeline.load_template {id}` (`graph`, `graphPath` null),
+    `pipeline.load_graph {paths}` (`graph`, `graphPath`) and
     `pipeline.save_graph {pipeline, paths}` (`graphPath`).
+  - Templates: Load Pipeline's menu lists the built-in pipelines in
+    `pipeline/templates/` (listed in `graph_chain.TEMPLATES`), then From
+    file… for a file dialog. xia2 DIALS is xia2's `dials` pipeline (DIALS from
+    spot finding to export); xia2 XDS follows xia2's XDS pipelines with XDS
+    spot finding, indexing and integration but DIALS refinement (the engine
+    needs a refine step before integrate) and DIALS scaling and export, as
+    there is no XSCALE node. Symmetry runs before scaling as in xia2, and
+    Pipeline Setup's options default to xia2's. A template whose programs
+    aren't installed is shown disabled with the reason.
   - `pipeline.list_runs`, `pipeline.attach {runId}`, `pipeline.detach` and
     `pipeline.forget {runId}` list started runs, follow one, stop following,
     and remove one from the list.

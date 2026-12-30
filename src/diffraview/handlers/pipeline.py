@@ -20,8 +20,10 @@ from ..pipeline.graph_chain import (
     check_pipeline,
     graph_pipeline,
     list_scripts,
+    load_template,
     node_types,
     pipeline_from_record,
+    pipeline_templates,
     read_graph,
 )
 from ..pipeline.processing_inputs import ProcessingInputs
@@ -312,8 +314,19 @@ class PipelineHandlers:
 
     @command("pipeline.node_types")
     async def list_pipeline_node_types(self, msg):
-        types = await asyncio.get_running_loop().run_in_executor(None, node_types)
-        await self._pipeline_state({"nodeTypes": types})
+        loop = asyncio.get_running_loop()
+        types = await loop.run_in_executor(None, node_types)
+        templates = await loop.run_in_executor(None, pipeline_templates)
+        await self._pipeline_state({"nodeTypes": types, "templates": templates})
+
+    @command("pipeline.load_template", status=PIPELINE)
+    async def load_pipeline_template(self, msg):
+        try:
+            pipeline = load_template(str(msg.get("id")))
+        except (OSError, ValueError) as e:
+            await self._pipeline_error(str(e))
+            return
+        await self._pipeline_state({"graph": pipeline.to_json(), "graphPath": None})
 
     @command("pipeline.load_graph", run=Run.TASK, status=PIPELINE)
     async def load_pipeline_graph(self, msg):

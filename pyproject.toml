@@ -40,7 +40,7 @@ where = ["src"]
 # The built web client (copied in by `npm run build:web` in client/) and the
 # scripts custom pipeline nodes can run.
 [tool.setuptools.package-data]
-diffraview = ["web/**/*", "custom_scripts/*.py"]
+diffraview = ["web/**/*", "custom_scripts/*.py", "pipeline/templates/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
