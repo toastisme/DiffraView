@@ -116,6 +116,10 @@ async def run_local_pipeline(image_folder, work_dir):
         assert ("experiment_viewer", "reflections.update") in viewer_msgs
         assert ("rlv", "reflections.update") in viewer_msgs
         assert "recordPipeline" not in state
+        # Loaded once; later steps update it in place
+        assert viewer_msgs.count(("experiment_viewer", "experiment.update")) == 1
+        assert viewer_msgs.count(("experiment_viewer", "experiment.clear")) == 1
+        assert viewer_msgs.count(("experiment_viewer", "reflections.update")) > 1
 
         listed = (await c.request("pipeline.list_runs", "pipeline"))["runs"]
         (run,) = [r for r in listed if r["runId"] == state["run"]["runId"]]

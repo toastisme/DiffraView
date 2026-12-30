@@ -207,9 +207,11 @@ class FileHandlers:
             )
             raise
 
-    async def load_active_state(self, restore_pipeline: bool = True):
+    async def load_active_state(self, restore_pipeline: bool = True, reload_images: bool = True):
         """restore_pipeline False (a run being followed): the pipeline and the
-        tabs keep what is being edited, not the folder's recorded ones."""
+        tabs keep what is being edited, not the folder's recorded ones.
+        reload_images False (the same images, a run's next step): the viewers
+        keep their images and view, and get the new reflections."""
 
         if self.file_manager.selected_file is None:
             return
@@ -407,34 +409,29 @@ class FileHandlers:
         # The viewer drops an unfinished polygon when the experiment is sent
         self.file_manager.selected_file.mask_drawing = False
         experiment_viewer_params.update(self.file_manager.selected_file.mask_state())
-        experiment_viewer_params["status"] = Status.Loading.value
+        if reload_images:
+            experiment_viewer_params["status"] = Status.Loading.value
         await self.update_state("experiment_viewer", experiment_viewer_params)
 
-        # Send experiment to viewers
-        await self.send_viewer("experiment_viewer", "images.loading")
-
         expt = self.file_manager.get_expt_json()
+        if reload_images:
+            await self.send_viewer("experiment_viewer", "images.loading")
+            await self.send_experiment_viewer_settings()
+            await self.send_viewer("experiment_viewer", "experiment.update", {"expt": expt})
 
-        # Send experiment details
-        await self.send_experiment_viewer_settings()
-        experiment_viewer_msg = {"expt": expt}
-        await self.send_viewer(
-            "experiment_viewer",
-            "experiment.update",
-            experiment_viewer_msg,
-        )
+            # The image range first, so the viewer only draws reflections in it
+            await self.announce_image_range()
 
-        # The image range first, so the viewer only draws reflections in it
-        await self.announce_image_range()
+            mask_polygons = self.file_manager.selected_file.mask_polygons
+            if mask_polygons:
+                await self.send_viewer(
+                    "experiment_viewer", "mask.set_polygons", {"polygons": mask_polygons}
+                )
 
-        mask_polygons = self.file_manager.selected_file.mask_polygons
-        if mask_polygons:
-            await self.send_viewer(
-                "experiment_viewer", "mask.set_polygons", {"polygons": mask_polygons}
-            )
-
-        # Send refl data before images as images take the longest
-        await self.send_viewer("rlv", "experiment.new", expt)
+            # Send refl data before images as images take the longest
+            await self.send_viewer("rlv", "experiment.new", expt)
+        else:
+            await self.send_viewer("rlv", "experiment.update", expt)
 
         if refl_data is not None:
             await self.send_viewer(
@@ -462,6 +459,8 @@ class FileHandlers:
                 {"refl_msgpack": root_params["calculatedReflectionTableMsgpack"]},
             )
 
+        if not reload_images:
+            return
         # Send images one panel at a time
         await self.send_images(report_progress=True, announce=False)
 

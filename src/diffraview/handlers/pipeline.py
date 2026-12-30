@@ -218,6 +218,8 @@ class PipelineHandlers:
     _pipeline_watcher: runs.RunWatcher | None = None
     # The followed run's dataset opened by _show_run_step
     _live_file_key: str | None = None
+    # (folder, experiments, images) last shown of the followed run
+    _live_shown: tuple | None = None
     # The mask drawn before the run (polygons, stored), kept in each step's dataset
     _run_mask: tuple[list, bool] | None = None
     _pipeline_watch_task: asyncio.Task | None = None
@@ -236,6 +238,7 @@ class PipelineHandlers:
     def _follow(self, host, entry: dict, show_steps: bool = False) -> None:
         self._stop_following()
         self._live_file_key = None
+        self._live_shown = None
         current = self.file_manager.selected_file
         self._run_mask = None
         if show_steps and current is not None and current.mask_polygons:
@@ -264,14 +267,19 @@ class PipelineHandlers:
         if not os.path.isfile(os.path.join(folder, lib_record.RECORD_FILENAME)):
             return
         try:
-            await self.clear_experiment()
             self._live_file_key = manager.replace_active_processing_folder(
                 key, folder, "DIALS", file_key=key or os.path.basename(folder)
             )
             manager.add_additional_data_to_processing_reflections()
             if self._run_mask is not None and not manager.selected_file.mask_polygons:
                 manager.selected_file.mask_polygons = list(self._run_mask[0])
-            await self.load_active_state(restore_pipeline=False)
+            # The same images as the last step's: updated in place, not reloaded
+            shown = (folder, manager.get_num_experiments(), manager.get_num_images())
+            reload_images = key is None or shown != self._live_shown
+            self._live_shown = shown
+            if reload_images:
+                await self.clear_experiment()
+            await self.load_active_state(restore_pipeline=False, reload_images=reload_images)
         except Exception as e:  # noqa: BLE001 - the run goes on
             logger.warning("Could not show %s of %s: %s", node, folder, e)
 
