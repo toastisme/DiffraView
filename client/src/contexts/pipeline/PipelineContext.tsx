@@ -65,6 +65,13 @@ export interface PipelineSummary {
 }
 
 // importImages: the Import tab's pick, which replaces the images
+// Pipeline Setup's inputs saved in a pipeline file
+export interface SavedInputs {
+  images?: string[]
+  processingFolder?: string
+  host?: string
+}
+
 export type BrowseField = "imageDirs" | "importImages" | "workDir" | "reference" | "incidentRun" | "emptyRun"
   | "detectorCalibration"
 
@@ -179,6 +186,8 @@ interface PipelineContextType {
   setPipeline: (pipeline: Pipeline | null) => void
   editPipeline: (edit: (pipeline: Pipeline) => Pipeline | null) => void
   graphPath: string | null
+  savedInputs: SavedInputs | null
+  applySavedInputs: (accept: boolean) => void
   selectedNodeId: string | null
   setSelectedNodeId: (id: string | null) => void
   nodeTypes: PipelineNodeType[]
@@ -259,6 +268,7 @@ const PipelineContext = createContext<PipelineContextType | undefined>(undefined
 export const PipelineProvider = ({ children }: { children: React.ReactNode }) => {
   const [pipeline, setPipelineState] = useState<Pipeline | null>(null)
   const [graphPath, setGraphPath] = useState<string | null>(null)
+  const [savedInputs, setSavedInputs] = useState<SavedInputs | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [nodeTypes, setNodeTypes] = useState<PipelineNodeType[]>([])
   const [templates, setTemplates] = useState<PipelineTemplate[]>([])
@@ -322,6 +332,16 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     setPipelineState((prev) => (prev === null ? prev : edit(prev) ?? prev))
   }
 
+  // Accepted: the saved inputs replace Pipeline Setup's (and so are imported)
+  const applySavedInputs = (accept: boolean) => {
+    const inputs = savedInputs
+    setSavedInputs(null)
+    if (!accept || !inputs) return
+    if (inputs.host && hosts.some((h) => h.name === inputs.host)) setHost(inputs.host)
+    if (inputs.images) setImageDirs(inputs.images)
+    if (inputs.processingFolder) setWorkDir(inputs.processingFolder)
+  }
+
   const runPayload = () => ({
     pipeline,
     host,
@@ -378,6 +398,8 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     graph: setPipeline,
     recordPipeline: setPipeline,
     graphPath: setGraphPath,
+    // Saved with the pipeline loaded; used once the user accepts (applySavedInputs)
+    graphInputs: setSavedInputs,
     browsed: onBrowsed,
     // What Import last imported: the images a run processes
     imageInputs: (paths: string[]) => {
@@ -403,7 +425,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   return (
     <PipelineContext.Provider
       value={{
-        pipeline, setPipeline, editPipeline, graphPath, selectedNodeId, setSelectedNodeId,
+        pipeline, setPipeline, editPipeline, graphPath, savedInputs, applySavedInputs, selectedNodeId, setSelectedNodeId,
         nodeTypes, templates, scripts,
         run, datasets, activeStep, stepResults, log, nodeLogs,
         runningNode: run?.state === "running" ? activeStep?.node ?? null : null,

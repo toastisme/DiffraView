@@ -536,8 +536,14 @@ The client and server exchange JSON over a WebSocket
     experimentType}]`, a template for another type unavailable;
     `nodeTypesFor`),
     `pipeline.load_template {id}` (`graph`, `graphPath` null),
-    `pipeline.load_graph {paths}` (`graph`, `graphPath`) and
-    `pipeline.save_graph {pipeline, paths}` (`graphPath`).
+    `pipeline.load_graph {paths}` (`graph`, `graphPath`, `graphInputs`) and
+    `pipeline.save_graph {pipeline, inputs, paths}` (`graphPath`).
+  - Saved inputs: Save Pipeline asks whether to include Pipeline Setup's
+    images, processing folder and host (`inputs`
+    `{images, processingFolder, host}`, kept in the file's `ui.inputs`).
+    Loading a file with them sends `graphInputs` (taken out of `graph`) and
+    asks whether to use them, as they are then imported; otherwise Pipeline
+    Setup's are kept.
   - Templates: Load Pipeline's menu lists the built-in pipelines in
     `pipeline/templates/` (listed in `graph_chain.TEMPLATES`), then From
     file… for a file dialog. xia2 DIALS is xia2's `dials` pipeline (DIALS from

@@ -478,7 +478,10 @@ class PipelineHandlers:
         except (OSError, ValueError) as e:
             await self._pipeline_error(f"Could not open {paths[0]}: {e}")
             return
-        await self._pipeline_state({"graph": pipeline.to_json(), "graphPath": paths[0]})
+        inputs = _saved_inputs(pipeline.ui.pop(SAVED_INPUTS, None))
+        await self._pipeline_state(
+            {"graph": pipeline.to_json(), "graphPath": paths[0], "graphInputs": inputs or None}
+        )
 
     @command("pipeline.save_graph", run=Run.TASK, status=PIPELINE)
     async def save_pipeline_graph(self, msg):
@@ -487,6 +490,11 @@ class PipelineHandlers:
         except ValueError as e:
             await self._pipeline_error(str(e))
             return
+        inputs = _saved_inputs(msg.get("inputs"))
+        if inputs:
+            pipeline.ui[SAVED_INPUTS] = inputs
+        else:
+            pipeline.ui.pop(SAVED_INPUTS, None)
         path = select_save_path(msg, "Save Pipeline", "pipeline.json", "Pipeline (*.json)|*.json")
         if path is None:
             return
@@ -593,6 +601,24 @@ def _shown_images(manager) -> tuple | None:
 def _write_text(path: str, text: str) -> None:
     with open(path, "w") as f:
         f.write(text)
+
+
+# Pipeline Setup's images, processing folder and host, if saved with a pipeline
+SAVED_INPUTS = "inputs"
+
+
+def _saved_inputs(value) -> dict:
+    """The valid parts of saved inputs ({images, processingFolder, host})."""
+    if not isinstance(value, dict):
+        return {}
+    inputs = {}
+    images = value.get("images")
+    if isinstance(images, list) and images and all(isinstance(p, str) for p in images):
+        inputs["images"] = images
+    for key in ("processingFolder", "host"):
+        if isinstance(value.get(key), str) and value[key].strip():
+            inputs[key] = value[key].strip()
+    return inputs
 
 
 def _read_graph_file(path: str):

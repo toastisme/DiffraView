@@ -18,6 +18,7 @@ import { TOFExportPanel } from "./TOFExportPanel"
 import { TOFMantidPanel } from "./TOFMantidPanel"
 import { resumableNode } from "@/lib/resumeRun"
 import { ResumeRunDialog } from "./ResumeRunDialog"
+import { LoadInputsDialog, SavePipelineDialog } from "./SavePipelineDialog"
 
 const RUN_STATE_LABEL: Record<PipelineRunState, string> = {
   running: "Running",
@@ -413,7 +414,7 @@ export function PipelineSetupTrigger() {
 export function PipelineSetupTab() {
   const { serverWS } = useRootContext()
   const {
-    pipeline, setPipeline, graphPath, nodeTypes, templates, scripts, run, runs, datasets, stepResults, log, error,
+    pipeline, setPipeline, graphPath, savedInputs, applySavedInputs, nodeTypes, templates, scripts, run, runs, datasets, stepResults, log, error,
     setError, hosts, running,
     imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
     determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
@@ -422,6 +423,7 @@ export function PipelineSetupTab() {
   const { status: importStatus } = useImportContext()
   const [addingHost, setAddingHost] = useState(false)
   const [resumeNode, setResumeNode] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const logRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -458,6 +460,13 @@ export function PipelineSetupTab() {
   const remote = host !== "local"
   const importing = importStatus === Status.Loading
   const otherRuns = runs.filter((r) => !r.followed)
+  const hasInputs = imageDirs.length > 0 || !!workDir.trim()
+  const savePipeline = (includeInputs: boolean) => {
+    setSaving(false)
+    const inputs = includeInputs ? { images: imageDirs, processingFolder: workDir.trim(), host } : undefined
+    send("pipeline.save_graph", { pipeline, inputs })
+  }
+
   const canRun = !!pipeline && !running && kinds.size > 1 && imageDirs.length > 0 && !!workDir.trim() && !importing
 
   const runPipeline = () => {
@@ -493,8 +502,9 @@ export function PipelineSetupTab() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => send("pipeline.save_graph", { pipeline })}
+            onClick={() => (hasInputs ? setSaving(true) : savePipeline(false))}
             disabled={!pipeline}
+            data-testid="save-pipeline"
           >
             <Save className="mr-1.5" size={16} />
             Save Pipeline
@@ -694,6 +704,23 @@ export function PipelineSetupTab() {
           />
         )}
       </CardContent>
+      <SavePipelineDialog
+        open={saving}
+        images={imageDirs}
+        processingFolder={workDir.trim()}
+        onSave={savePipeline}
+        onCancel={() => setSaving(false)}
+      />
+      <LoadInputsDialog
+        inputs={savedInputs}
+        onAnswer={(accept) => {
+          const folder = savedInputs?.processingFolder
+          if (accept && folder && (savedInputs?.host ?? "local") === "local") {
+            send("file.set_processing_dir", { path: folder })
+          }
+          applySavedInputs(accept)
+        }}
+      />
       <ResumeRunDialog
         open={resumeNode !== null}
         node={resumeNode}

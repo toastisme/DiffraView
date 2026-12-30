@@ -203,6 +203,55 @@ test("Import waits for a processing folder, then imports", async ({ page }) => {
   await expect(page.getByTestId("image-inputs")).toContainText(path.basename(image));
 });
 
+test("A pipeline saved with its inputs asks to use them when loaded", async ({ page }) => {
+  test.setTimeout(300_000);
+  const root = path.dirname(workDir);
+  const folder = path.join(root, "saved_inputs_work");
+  const pipelinePath = path.join(root, "saved_inputs.json");
+  const node = (id: string) => ({ id, kind: id, implementation: "dials", params: {}, label: "", ui: {} });
+  fs.writeFileSync(pipelinePath, JSON.stringify({
+    schema_version: 1, name: "", inputs: {},
+    ui: { inputs: { images: [imageDir], processingFolder: folder, host: "local" } },
+    nodes: [node("import"), node("find_spots")],
+    edges: [{ source: "import", source_slot: "experiments", target: "find_spots", target_slot: "experiments" }],
+  }));
+
+  await page.goto(`/?port=${SERVER_PORT}`);
+  await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
+  await page.waitForTimeout(2000);
+  await sendToServer(page, "file.set_processing_dir", { path: "" });
+  const setup = page.getByTestId("pipeline-setup");
+
+  // Kept: nothing is set or imported
+  await sendToServer(page, "pipeline.load_graph", { paths: [pipelinePath] });
+  await expect(page.getByTestId("load-inputs-dialog")).toContainText(imageDir);
+  await page.getByTestId("load-inputs-skip").click();
+  await expect(page.getByTestId("load-inputs-dialog")).toHaveCount(0);
+  await expect(setup).not.toContainText(folder);
+  expect(fs.existsSync(folder)).toBe(false);
+
+  // Used: Pipeline Setup's images and folder are set, and imported
+  await sendToServer(page, "pipeline.load_graph", { paths: [pipelinePath] });
+  await page.getByTestId("load-inputs-use").click();
+  await expect(page.getByTestId("image-inputs")).toContainText("images");
+  await expect(setup).toContainText(folder);
+  await expect.poll(
+    () => (fs.existsSync(folder) ? fs.readdirSync(folder).filter((n) => n.startsWith("dv_")).length : 0),
+    { timeout: 120_000 },
+  ).toBe(1);
+  // The import finishes before the page closes
+  await view(page, "details");
+  await expect(page.getByTestId("import-images")).toContainText("centroid", { timeout: 120_000 });
+  await view(page, "pipeline");
+
+  // Saving offers to include them
+  await page.getByTestId("save-pipeline").click();
+  await expect(page.getByTestId("save-pipeline-dialog")).toContainText(folder);
+  await expect(page.getByTestId("save-pipeline-inputs")).toBeChecked();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("save-pipeline-dialog")).toHaveCount(0);
+});
+
 test("Run after a failed run offers to resume from the failed step", async ({ page }) => {
   test.setTimeout(600_000);
   const root = path.dirname(workDir);

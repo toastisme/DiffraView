@@ -82,6 +82,28 @@ async def save_and_open_graph(c, folder):
     return pipeline
 
 
+async def graph_saves_inputs(tmp_path):
+    """Pipeline Setup's inputs saved with a pipeline are set again when it is opened."""
+    path = str(tmp_path / "chain.json")
+    inputs = {"images": [str(tmp_path / "images")], "processingFolder": str(tmp_path), "host": "local"}
+    async with connected_client() as c:
+        await c.request("pipeline.save_graph", "pipeline", pipeline=graph(CHAIN), inputs=inputs, paths=[path])
+        assert json.loads(Path(path).read_text())["ui"]["inputs"] == inputs
+        opened = await c.request("pipeline.load_graph", "pipeline", paths=[path])
+        assert opened["graphInputs"] == inputs
+        assert "inputs" not in opened["graph"]["ui"]
+        # Saved again without them
+        await c.request("pipeline.save_graph", "pipeline", pipeline=opened["graph"], paths=[path])
+        assert "inputs" not in json.loads(Path(path).read_text())["ui"]
+        opened = await c.request("pipeline.load_graph", "pipeline", paths=[path])
+        assert opened["graphInputs"] is None
+        await c.run_until_quiet("file.set_processing_dir", quiet=0.5, path="")
+
+
+def test_graph_saves_inputs(server, tmp_path):
+    asyncio.run(graph_saves_inputs(tmp_path))
+
+
 async def run_local_pipeline(image_folder, work_dir):
     async with connected_client() as c:
         pipeline = await save_and_open_graph(c, work_dir.parent)
