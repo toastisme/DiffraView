@@ -204,6 +204,9 @@ interface PipelineContextType {
   nodeLogs: Record<string, string>
   // The followed run's node being run, if it is running
   runningNode: string | null
+  // Nodes the followed run failed, until run again from their tab
+  failedNodes: Set<string>
+  clearFailedNode: (id: string) => void
   summary: PipelineSummary | null
   error: string | null
   setError: (error: string | null) => void
@@ -279,6 +282,9 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   )
   const [activeStep, setActiveStep] = useState<{ node: string; dataset: string | null } | null>(null)
   const [stepResults, setStepResults] = useState<PipelineStepResult[]>([])
+  const [clearedFailures, setClearedFailures] = useState<{ runId: string | null; nodes: string[] }>(
+    { runId: null, nodes: [] }
+  )
   const [log, setLog] = useState("")
   const [nodeLogs, setNodeLogs] = useState<Record<string, string>>({})
   const [summary, setSummary] = useState<PipelineSummary | null>(null)
@@ -340,6 +346,14 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     if (inputs.host && hosts.some((h) => h.name === inputs.host)) setHost(inputs.host)
     if (inputs.images) setImageDirs(inputs.images)
     if (inputs.processingFolder) setWorkDir(inputs.processingFolder)
+  }
+
+  const runId = run?.runId ?? null
+  const cleared = clearedFailures.runId === runId ? clearedFailures.nodes : []
+  const failedNodes = new Set(stepResults.filter((r) => !r.ok && !cleared.includes(r.node)).map((r) => r.node))
+  const clearFailedNode = (id: string) => {
+    if (!failedNodes.has(id)) return
+    setClearedFailures((prev) => ({ runId, nodes: [...(prev.runId === runId ? prev.nodes : []), id] }))
   }
 
   const runPayload = () => ({
@@ -429,6 +443,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         nodeTypes, templates, scripts,
         run, datasets, activeStep, stepResults, log, nodeLogs,
         runningNode: run?.state === "running" ? activeStep?.node ?? null : null,
+        failedNodes, clearFailedNode,
         summary, error, setError, runs, hosts, hostAdded,
         exported, running: run?.state === "running",
         imageDirs, setImageDirs, workDir, setWorkDir, importedInputs, host, setHost,

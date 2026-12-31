@@ -65,7 +65,7 @@ export function RotationAlgorithmTabs() {
     status: importStatus,
     progress: importProgress,
   } = useImportContext();
-  const { pipeline, scripts, selectedNodeId, setSelectedNodeId, runningNode } = usePipelineContext();
+  const { pipeline, scripts, selectedNodeId, setSelectedNodeId, runningNode, failedNodes, clearFailedNode } = usePipelineContext();
   // Tabs for the steps some backend can run (the pipeline node picks which);
   // before import every node's, disabled until there is data
   const steps: string[] = Object.values(capabilities.backends).flat();
@@ -95,6 +95,17 @@ export function RotationAlgorithmTabs() {
   const running = runningNode ? nodes.get(runningNode) : undefined;
   const runningTab = running ? nodeTabValue(running) : null;
 
+  // Tabs of the nodes the followed run failed: failed until run again here
+  const failedTabs = new Map<string, string>();
+  for (const id of failedNodes) {
+    const node = nodes.get(id);
+    const value = node && nodeTabValue(node);
+    if (value) failedTabs.set(value, id);
+  }
+  const tabStatus = (value: string, own: Status) =>
+    runningTab === value ? Status.Loading
+      : own === Status.Default && failedTabs.has(value) ? Status.Failed : own;
+
   const cancelActiveTask = () => {
     serverWS.current?.send(serverMessage(runningNode ? "pipeline.cancel" : "session.cancel"));
   };
@@ -106,6 +117,18 @@ export function RotationAlgorithmTabs() {
     integrate: useRotationIntegrateContext(),
     scale: useRotationScaleContext(),
   };
+
+  // Running a failed node's step from its tab clears its failure
+  const ownLoading = [
+    ...(importStatus === Status.Loading ? ["import"] : []),
+    ...tabs.flatMap((t) => t.kind === "step" && states[t.tab.step].status === Status.Loading ? [t.tab.value] : []),
+  ].join();
+  useEffect(() => {
+    for (const value of ownLoading.split(",")) {
+      const id = failedTabs.get(value);
+      if (id) clearFailedNode(id);
+    }
+  }, [ownLoading]);
 
   // Back to Import if the open tab's node went, or no backend can run its step
   useEffect(() => {
@@ -137,17 +160,17 @@ export function RotationAlgorithmTabs() {
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
       <RotationPipelineSync />
       <ScrollableTabsList className="flex gap-2 xl:gap-10 w-full">
-        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(runningTab === "import" ? Status.Loading : importStatus)}>
+        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(tabStatus("import", importStatus))}>
           <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
           <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
         </ProgressTabTrigger>
         {tabs.map((t) => t.kind === "script" ? (
-          <TabsTrigger key={t.value} value={t.value} className={`min-w-fit ${triggerClassName(runningTab === t.value ? Status.Loading : Status.Default)}`}>
+          <TabsTrigger key={t.value} value={t.value} className={`min-w-fit ${triggerClassName(tabStatus(t.value, Status.Default))}`}>
             <TabLoadingIndicator loading={runningTab === t.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
           </TabsTrigger>
         ) : (
-          <ProgressTabTrigger key={t.tab.value} value={t.tab.value} progress={states[t.tab.step].progress} disabled={!states[t.tab.step].enabled && runningTab !== t.tab.value} className={triggerClassName(runningTab === t.tab.value ? Status.Loading : states[t.tab.step].status)} data-testid={`tab-${t.tab.value}`}>
+          <ProgressTabTrigger key={t.tab.value} value={t.tab.value} progress={states[t.tab.step].progress} disabled={!states[t.tab.step].enabled && runningTab !== t.tab.value} className={triggerClassName(tabStatus(t.tab.value, states[t.tab.step].status))} data-testid={`tab-${t.tab.value}`}>
             <TabLoadingIndicator loading={states[t.tab.step].status === Status.Loading || runningTab === t.tab.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={t.tab.icon} style={{ marginRight: '5px', marginTop: "0px" }} />{t.tab.label}
           </ProgressTabTrigger>

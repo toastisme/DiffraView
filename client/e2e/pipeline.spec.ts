@@ -298,7 +298,8 @@ test("Run after a failed run offers to resume from the failed step", async ({ pa
   await unitCell.fill("");
   await page.getByTestId("run-pipeline").click();
   await expect(page.getByTestId("resume-run-dialog")).toBeVisible();
-  await expect(page.getByTestId("run-resume")).toHaveText("Resume from Index (DIALS)");
+  await expect(page.getByTestId("run-resume")).toHaveText("Resume from Last Step");
+  await expect(page.getByTestId("resume-run-dialog")).toContainText("Index (DIALS)");
   await page.getByTestId("run-resume").click();
   await expect(page.getByTestId("resume-run-dialog")).toHaveCount(0);
   await expect(page.getByTestId("run-progress")).toHaveAttribute("data-state", "finished", { timeout: 300_000 });

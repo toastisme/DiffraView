@@ -82,7 +82,7 @@ export function ToFLaueAlgorithmTabs() {
     status: importStatus,
     progress: importProgress,
   } = useImportContext();
-  const { pipeline, scripts, selectedNodeId, setSelectedNodeId, runningNode } = usePipelineContext();
+  const { pipeline, scripts, selectedNodeId, setSelectedNodeId, runningNode, failedNodes, clearFailedNode } = usePipelineContext();
   // Tabs for the steps some backend can run
   const steps: string[] = Object.values(capabilities.backends).flat();
   const shown = (step: string) => steps.includes(step);
@@ -130,6 +130,29 @@ export function ToFLaueAlgorithmTabs() {
     integrate: useToFLaueIntegrateContext(),
   };
 
+  // Tabs of the nodes the followed run failed: failed until run again here
+  const failedTabs = new Map<string, string>();
+  for (const id of failedNodes) {
+    const node = nodes.get(id);
+    const value = node && tabValueOf(node);
+    if (value) failedTabs.set(value, id);
+  }
+  const tabStatus = (value: string, own: Status) =>
+    runningTab === value ? Status.Loading
+      : own === Status.Default && failedTabs.has(value) ? Status.Failed : own;
+
+  // Running a failed node's step from its tab clears its failure
+  const ownLoading = [
+    ...(importStatus === Status.Loading ? ["import"] : []),
+    ...tabs.flatMap((t) => t.kind === "step" && states[t.tab.step].status === Status.Loading ? [t.tab.value] : []),
+  ].join();
+  useEffect(() => {
+    for (const value of ownLoading.split(",")) {
+      const id = failedTabs.get(value);
+      if (id) clearFailedNode(id);
+    }
+  }, [ownLoading]);
+
   // Back to Import if the open tab's node went, or no backend can run its step
   useEffect(() => {
     if (!tabValues.has(activeTab)) {
@@ -157,14 +180,14 @@ export function ToFLaueAlgorithmTabs() {
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
       <ToFLauePipelineSync />
       <ScrollableTabsList className="flex gap-2 xl:gap-10 w-full">
-        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(runningTab === "import" ? Status.Loading : importStatus)}>
+        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(tabStatus("import", importStatus))}>
           <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
           <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
         </ProgressTabTrigger>
         {tabs.map((t) => {
           if (t.kind === "script") {
             return (
-              <TabsTrigger key={t.value} value={t.value} className={triggerClassName(runningTab === t.value ? Status.Loading : Status.Default)}>
+              <TabsTrigger key={t.value} value={t.value} className={triggerClassName(tabStatus(t.value, Status.Default))}>
                 <TabLoadingIndicator loading={runningTab === t.value} onCancel={cancelActiveTask} />
                 <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
               </TabsTrigger>
@@ -173,7 +196,7 @@ export function ToFLaueAlgorithmTabs() {
           if (t.kind === "node") {
             const loading = runningTab === t.value;
             return (
-              <TabsTrigger key={t.value} value={t.value} className={`min-w-fit ${triggerClassName(loading ? Status.Loading : Status.Default)}`} data-testid={`tab-${t.value}`}>
+              <TabsTrigger key={t.value} value={t.value} className={`min-w-fit ${triggerClassName(tabStatus(t.value, Status.Default))}`} data-testid={`tab-${t.value}`}>
                 <TabLoadingIndicator loading={loading} onCancel={cancelActiveTask} />
                 <FontAwesomeIcon icon={NODE_TABS[t.node.kind]?.icon ?? faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{nodeLabel(t.node)}
               </TabsTrigger>
@@ -182,7 +205,7 @@ export function ToFLaueAlgorithmTabs() {
           const { step, value, label, icon } = t.tab;
           const loading = states[step].status === Status.Loading || runningTab === value;
           return (
-            <ProgressTabTrigger key={value} value={value} progress={states[step].progress} disabled={!states[step].enabled && runningTab !== value} className={triggerClassName(loading ? Status.Loading : states[step].status)} data-testid={`tab-${value}`}>
+            <ProgressTabTrigger key={value} value={value} progress={states[step].progress} disabled={!states[step].enabled && runningTab !== value} className={triggerClassName(loading ? Status.Loading : tabStatus(value, states[step].status))} data-testid={`tab-${value}`}>
               <TabLoadingIndicator loading={loading} onCancel={cancelActiveTask} />
               <FontAwesomeIcon icon={icon} style={{ marginRight: '5px', marginTop: "0px" }} />{label}
             </ProgressTabTrigger>

@@ -12,7 +12,7 @@ import { useRootContext } from "@/contexts/RootContext"
 import { useImportContext } from "@/contexts/ImportContext"
 import { Status } from "@/types"
 import type { Pipeline } from "@/lib/diffralib"
-import { serverMessage, type PipelineRun, type PipelineRunState, type PipelineTemplate } from "@/lib/protocol"
+import { serverMessage, type PipelineRun, type PipelineRunState, type PipelineStepResult, type PipelineTemplate } from "@/lib/protocol"
 import { addNode, connect, newPipeline, specLookup } from "@/lib/pipelineGraph"
 import { ProcessingInputsPanel } from "./ProcessingInputsPanel"
 import { TOFCorrectionsPanel } from "./TOFCorrectionsPanel"
@@ -539,6 +539,9 @@ export function PipelineSetupTab() {
   const totalSteps = pipeline?.nodes.length ?? 1
   const progressPct = !run ? 0 : run.state === "finished" ? 100
     : Math.min(100, (stepResults.length / (totalSteps * Math.max(1, datasets.count))) * 100)
+  // The progress while a step ran, before its result counted
+  const pctBefore = (r: PipelineStepResult) =>
+    Math.min(100, (stepResults.indexOf(r) / (totalSteps * Math.max(1, datasets.count))) * 100)
   const sweep = (patch: Partial<SweepPrep>) => setSweepPrep(patch)
 
   return (
@@ -752,7 +755,8 @@ export function PipelineSetupTab() {
             key={`${r.dataset}/${r.node}`}
             variant="secondary"
             size="sm"
-            className={`${NODE_STATUS_BG} text-red-500`}
+            className={NODE_STATUS_BG}
+            style={{ color: progressColor(pctBefore(r)) }}
             onClick={() => openNodeTab(r.node)}
             title="Open its tab in the Details view"
           >

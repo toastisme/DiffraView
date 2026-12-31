@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { DIALOG_NO_SLIDE } from "@/components/ui/dialogNoSlide"
 import type { SavedInputs } from "@/contexts/pipeline/PipelineContext"
 
 interface SavePipelineDialogProps {
@@ -64,15 +65,6 @@ export function SavePipelineDialog({ open, images, processingFolder, onSave, onC
   )
 }
 
-// Fades and zooms in, without the dialog's slide from the corner (inline, so
-// it beats the dialog's slide classes)
-const NO_SLIDE = {
-  "--tw-enter-translate-x": "0",
-  "--tw-enter-translate-y": "0",
-  "--tw-exit-translate-x": "0",
-  "--tw-exit-translate-y": "0",
-} as React.CSSProperties
-
 interface LoadInputsDialogProps {
   inputs: SavedInputs | null
   onAnswer: (accept: boolean) => void
@@ -83,12 +75,12 @@ export function LoadInputsDialog({ inputs, onAnswer }: LoadInputsDialogProps) {
   const images = inputs?.images ?? []
   return (
     <Dialog open={inputs !== null} onOpenChange={(isOpen) => { if (!isOpen) onAnswer(false) }}>
-      <DialogContent data-testid="load-inputs-dialog" style={NO_SLIDE}>
+      <DialogContent data-testid="load-inputs-dialog" style={DIALOG_NO_SLIDE}>
         <DialogHeader>
           <DialogTitle>Use the pipeline's saved inputs?</DialogTitle>
           <DialogDescription>
-            This pipeline was saved with its images and processing folder. Using them replaces Pipeline
-            Setup's and imports the images.
+            This pipeline was saved with its images and processing folder. Using them replaces the Pipeline
+            tab's and imports the images.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1 text-sm text-muted-foreground min-w-0">
