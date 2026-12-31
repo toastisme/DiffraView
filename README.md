@@ -245,7 +245,8 @@ the GUI: each step a DIALS step class (`*_step.py`) or a DiffraLib backend
 walked in pipeline order (`pipeline_walker.py`, `pipeline_runner.py`). Each
 folder's images are imported together and processed jointly. It adds xia2's
 extras (sweep preparation, beam centre checks, symmetry, resolution cutoff,
-export formats), the processing report and summary table, and writes
+export formats), the processing report and summary table (each dataset's
+row rewritten after each of its steps, `pipeline/run.py`), and writes
 `diffraview_state.json`, so DiffraView opens the folders it makes.
 
 - **Pipelines and graph files** are DiffraLib `Pipeline` JSON

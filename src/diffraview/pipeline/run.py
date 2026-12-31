@@ -21,13 +21,15 @@ from typing import Any
 
 from ..execution import slurm
 from ..execution.steps import executor_env
-from ..processing.manifest import node_id, pipeline_steps, step_name
+from ..processing.manifest import CHAIN_STEPS, node_id, pipeline_steps, step_name
 from .graph_chain import node_phil, step_logs
-from .pipeline_runner import plan_datasets, run_pipeline_datasets
+from .pipeline_runner import ChainResult, plan_datasets, run_pipeline_datasets
 from .pipeline_summary import summarize_live_row, summarize_run, write_summary
 from .pipeline_walker import FAILED, PASSED_ON_FILES
 from .run_spec import RunSpec, run_dir, status_path
 from .step import StepResult
+
+CHAIN_ATTRS = dict(CHAIN_STEPS)
 
 # How often a running job touches its heartbeat file. The status file only
 # changes between steps, and a process killed by a scheduler, the OOM killer
@@ -168,8 +170,29 @@ def execute(
     _stop_on_sigterm(status_file, status)
     os.environ.update(executor_env(spec.step_executor))
 
+    plans_by_name: dict[str, tuple[int, Any]] = {}
+    chain_so_far: dict[str, dict[str, StepResult]] = {}
+
+    def set_row(index: int, plan_entry, chain, scaling_pending: bool) -> None:
+        row = summarize_live_row(index, plan_entry, chain, per_image, scaling_pending)
+        summary = status.setdefault("summary", {"rows": [], "csvPath": None})
+        summary["rows"] = [r for r in summary["rows"] if r.get("index") != index] + [row]
+        summary["rows"].sort(key=lambda r: r.get("index", 0))
+        summary["csvPath"] = write_summary(summary["rows"], spec.work_dir)
+
     def on_step_result(dataset: str, step: str, result: StepResult) -> None:
         status["steps"][f"{dataset}/{step}"] = step_result_json(step, result, dataset)
+        # The dataset's row so far, so Pipeline Report fills in step by step
+        done = chain_so_far.setdefault(dataset, {})
+        if step in CHAIN_ATTRS:
+            done[step] = result
+        if dataset in plans_by_name and "import" in done:
+            index, plan_entry = plans_by_name[dataset]
+            chain = ChainResult(
+                import_result=done["import"],
+                **{CHAIN_ATTRS[n]: r for n, r in done.items() if n != "import"},
+            )
+            set_row(index, plan_entry, chain, run_scaling and "scaler" not in done)
         write_status(status_file, status)
 
     def on_dataset_start(index: int, n_datasets: int, name: str, _dir: str) -> None:
@@ -180,10 +203,7 @@ def execute(
         write_status(status_file, status)
 
     def on_dataset_done(index: int, plan_entry, chain) -> None:
-        row = summarize_live_row(index, plan_entry, chain, per_image, per_image and run_scaling)
-        summary = status.setdefault("summary", {"rows": [], "csvPath": None})
-        summary["rows"].append(row)
-        summary["csvPath"] = write_summary(summary["rows"], spec.work_dir)
+        set_row(index, plan_entry, chain, per_image and run_scaling)
         write_status(status_file, status)
 
     pipeline = spec.load_pipeline()
@@ -196,6 +216,7 @@ def execute(
         status["step_logs"] = step_logs(pipeline, spec.data_type())
         plans = plan(spec.image_dirs, spec.work_dir)
         status["dataset_names"] = [p.name for p in plans]
+        plans_by_name.update({p.name: (i, p) for i, p in enumerate(plans)})
         status["dataset_dirs"] = {p.name: p.output_dir for p in plans}
         status["n_datasets"] = len(plans)
         write_status(status_file, status)
