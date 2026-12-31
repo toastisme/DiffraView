@@ -264,7 +264,13 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self._set_current_files()
         self._on_experiment_type_known()
         self._load_command_history()
-        self._update_workflow_state(last_step)
+        # The furthest step that has a state: a pipeline may end with steps after
+        # integrate (cosym, scale, export) that have none
+        done = [step_id for step_id, step in self.steps.items() if step.outputs]
+        for step_id in reversed(done):
+            if step_id in STEP_WORKFLOW_STATE:
+                self._update_workflow_state(step_id)
+                break
 
     def _on_experiment_type_known(self):
         self.experiment_type = self._get_experiment_type()

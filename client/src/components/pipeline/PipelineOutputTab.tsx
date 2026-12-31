@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Download, FolderOpen, Table } from 'lucide-react'
-import { TabsTrigger } from '@/components/ui/tabs'
+import { ProgressTabTrigger } from '@/components/ui/ProgressTabTrigger'
 import { Button } from '@/components/ui/button'
-import { usePipelineContext, type PipelineSummaryRow } from '@/contexts/pipeline/PipelineContext'
+import { usePipelineContext, type PipelineSummary, type PipelineSummaryRow } from '@/contexts/pipeline/PipelineContext'
 import { useRootContext } from '@/contexts/RootContext'
 import { useImportContext } from '@/contexts/ImportContext'
 import { serverMessage } from '@/lib/protocol'
@@ -14,8 +14,7 @@ type Format = 'int' | 'yesno' | 'text' | 'path' | number
 // Keys and headers match pipeline/pipeline_summary.py's COLUMNS; a number is
 // the decimal places shown.
 const COLUMNS: { key: string; header: string; format: Format }[] = [
-  { key: 'wellNum', header: 'well num', format: 'int' },
-  { key: 'jobNum', header: 'job num', format: 'int' },
+  { key: 'imageset', header: 'imageset', format: 'int' },
   { key: 'solved', header: 'solved', format: 'yesno' },
   { key: 'dMin', header: 'high res limit', format: 2 },
   { key: 'dMax', header: 'low res limit', format: 2 },
@@ -62,6 +61,9 @@ const HEADER_TITLES: Record<string, string> = {
   cellVolume: 'Å³',
 }
 
+// The cell's errors, shown only when the run was given a unit cell
+const ERROR_KEYS = new Set(['aErr', 'bErr', 'cErr', 'alphaErr', 'betaErr', 'gammaErr'])
+
 const isNumeric = (format: Format) => typeof format === 'number' || format === 'int'
 
 function Cell({ row, column }: { row: PipelineSummaryRow; column: (typeof COLUMNS)[number] }) {
@@ -105,7 +107,10 @@ const CELL_KEYS = new Set(['a', 'aErr', 'b', 'bErr', 'c', 'cErr', 'alpha', 'alph
 // One per input folder (each folder's datasets are scaled together). A lone
 // combined row stays pinned to the bottom of the table; several can't all
 // pin to the same spot, so they flow after the dataset rows instead.
-function CombinedRow({ row, sticky }: { row: PipelineSummaryRow; sticky: boolean }) {
+// Its label spans the imageset column
+const LABEL_SPAN = 1
+
+function CombinedRow({ row, sticky, columns }: { row: PipelineSummaryRow; sticky: boolean; columns: typeof COLUMNS }) {
   const groupName = row.groupName ? String(row.groupName) : null
   return (
     <tr
@@ -116,10 +121,10 @@ function CombinedRow({ row, sticky }: { row: PipelineSummaryRow; sticky: boolean
           : 'Merging statistics over every dataset, from the one dials.scale run on all of them together.'
       }
     >
-      <td colSpan={2} className="px-2 py-1.5 whitespace-nowrap border-t-2 border-border">
+      <td colSpan={LABEL_SPAN} className="px-2 py-1.5 whitespace-nowrap border-t-2 border-border">
         {groupName ? `All in ${groupName} (scaled together)` : 'All (scaled together)'}
       </td>
-      {COLUMNS.slice(2).map(column => (
+      {columns.slice(LABEL_SPAN).map(column => (
         <td
           key={column.key}
           className={`px-2 py-1.5 whitespace-nowrap border-t-2 border-border ${
@@ -149,13 +154,28 @@ interface RowMenu {
   row: PipelineSummaryRow
 }
 
+// Flashes when the table changes (the server resends it unchanged too)
+function useReportUpdates(summary: PipelineSummary | null) {
+  const content = summary?.rows?.length
+    ? JSON.stringify([summary.rows, summary.combinedGroups, summary.reports])
+    : null
+  const last = useRef<string | null>(null)
+  const [flash, setFlash] = useState(0)
+  useEffect(() => {
+    if (content && content !== last.current) setFlash(n => n + 1)
+    last.current = content
+  }, [content])
+  return flash
+}
+
 export function PipelineOutputTrigger() {
   const { summary } = usePipelineContext()
+  const flash = useReportUpdates(summary)
   return (
-    <TabsTrigger value="pipeline_output" className="flex-1" disabled={!summary?.rows?.length} data-testid="pipeline-output-tab">
+    <ProgressTabTrigger value="pipeline_output" progress={0} flash={flash} className="flex-1" disabled={!summary?.rows?.length} data-testid="pipeline-output-tab">
       <Table className="size-4 mr-1.5" />
       Pipeline Report
-    </TabsTrigger>
+    </ProgressTabTrigger>
   )
 }
 
@@ -168,6 +188,7 @@ export function PipelineOutputPanel() {
   const remoteHost = summary?.host && summary.host !== 'local' ? summary.host : null
   const reports = (summary?.reports ?? []) as ProcessingReportData[]
   const status = running ? 'running' : 'idle'
+  const columns = summary?.unitCellGiven ? COLUMNS : COLUMNS.filter(c => !ERROR_KEYS.has(c.key))
 
   const exportPipelineSummary = () => serverWS.current?.send(serverMessage('pipeline.export_summary'))
 
@@ -251,7 +272,7 @@ export function PipelineOutputPanel() {
             <table className="text-xs tabular-nums border-collapse">
               <thead className="sticky top-0 z-10 bg-muted">
                 <tr>
-                  {COLUMNS.map(column => (
+                  {columns.map(column => (
                     <th
                       key={column.key}
                       title={HEADER_TITLES[column.key]}
@@ -267,7 +288,7 @@ export function PipelineOutputPanel() {
               <tbody>
                 {rows.map((row, index) => (
                   <tr
-                    key={String(row.dataset ?? index)}
+                    key={`${row.dataset ?? index}:${row.imageset ?? 0}`}
                     title={row.dataset ? String(row.dataset) : undefined}
                     data-testid="output-row"
                     className={`even:bg-muted/40 hover:bg-accent/60 ${
@@ -278,7 +299,7 @@ export function PipelineOutputPanel() {
                       setMenu({ x: e.clientX, y: e.clientY, row })
                     }}
                   >
-                    {COLUMNS.map(column => (
+                    {columns.map(column => (
                       <td
                         key={column.key}
                         className={`px-2 py-1 whitespace-nowrap border-b border-border/60 ${
@@ -295,6 +316,7 @@ export function PipelineOutputPanel() {
                     key={String(row.group ?? i)}
                     row={row}
                     sticky={combinedGroups.length === 1}
+                    columns={columns}
                   />
                 ))}
               </tbody>

@@ -24,7 +24,7 @@ from ..execution.steps import executor_env
 from ..processing.manifest import CHAIN_STEPS, node_id, pipeline_steps, step_name
 from .graph_chain import node_phil, step_logs
 from .pipeline_runner import ChainResult, plan_datasets, run_pipeline_datasets
-from .pipeline_summary import summarize_live_row, summarize_run, write_summary
+from .pipeline_summary import summarize_live_rows, summarize_run, write_summary
 from .pipeline_walker import FAILED, PASSED_ON_FILES
 from .run_spec import RunSpec, run_dir, status_path
 from .step import StepResult
@@ -170,14 +170,18 @@ def execute(
     _stop_on_sigterm(status_file, status)
     os.environ.update(executor_env(spec.step_executor))
 
+    # unitCellGiven: Pipeline Report shows the cell's errors only then
+    def new_summary() -> dict:
+        return {"rows": [], "csvPath": None, "unitCellGiven": bool(spec.processing_inputs().unit_cell)}
+
     plans_by_name: dict[str, tuple[int, Any]] = {}
     chain_so_far: dict[str, dict[str, StepResult]] = {}
 
     def set_row(index: int, plan_entry, chain, scaling_pending: bool) -> None:
-        row = summarize_live_row(index, plan_entry, chain, per_image, scaling_pending)
-        summary = status.setdefault("summary", {"rows": [], "csvPath": None})
-        summary["rows"] = [r for r in summary["rows"] if r.get("index") != index] + [row]
-        summary["rows"].sort(key=lambda r: r.get("index", 0))
+        rows = summarize_live_rows(index, plan_entry, chain, per_image, scaling_pending)
+        summary = status.setdefault("summary", new_summary())
+        summary["rows"] = [r for r in summary["rows"] if r.get("index") != index] + rows
+        summary["rows"].sort(key=lambda r: (r.get("index", 0), r.get("imageset") or 0))
         summary["csvPath"] = write_summary(summary["rows"], spec.work_dir)
 
     def on_step_result(dataset: str, step: str, result: StepResult) -> None:
@@ -240,6 +244,7 @@ def execute(
         )
         status["status"] = "finished" if result.ok else "failed"
         status["summary"] = summarize_run(spec.work_dir, per_image_result=result)
+        status["summary"]["unitCellGiven"] = new_summary()["unitCellGiven"]
     except Exception:
         status["status"] = "error"
         status["error"] = traceback.format_exc()

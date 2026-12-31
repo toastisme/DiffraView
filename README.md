@@ -245,8 +245,11 @@ the GUI: each step a DIALS step class (`*_step.py`) or a DiffraLib backend
 walked in pipeline order (`pipeline_walker.py`, `pipeline_runner.py`). Each
 folder's images are imported together and processed jointly. It adds xia2's
 extras (sweep preparation, beam centre checks, symmetry, resolution cutoff,
-export formats), the processing report and summary table (each dataset's
-row rewritten after each of its steps, `pipeline/run.py`), and writes
+export formats), the processing report and summary table (a row per imageset of
+each dataset's imported.expt, or per experiment without imagesets, matched in
+later files by image paths and range; rewritten after each step,
+`pipeline/run.py`; the cell's errors shown only when the run was given a unit
+cell), and writes
 `diffraview_state.json`, so DiffraView opens the folders it makes.
 
 - **Pipelines and graph files** are DiffraLib `Pipeline` JSON
@@ -366,7 +369,8 @@ row rewritten after each of its steps, `pipeline/run.py`), and writes
     (`pipeline/useShowNode.ts`, `StepTabMenu`); it flashes when a pipeline
     is loaded (`ProgressTabTrigger`'s `flash`, for updates too quick for a
     spinner). Pipeline Report
-    (shown in every mode, disabled until a run has results) is the summary
+    (shown in every mode, disabled until a run has results; its heading
+    flashes whenever the table or report changes) is the summary
     table and processing report;
     right-click a row to open its dataset here (switching to Details). The
     Pipeline and Pipeline Graph tabs are shown before import and in modes

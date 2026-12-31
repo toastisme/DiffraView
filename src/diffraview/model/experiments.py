@@ -364,7 +364,10 @@ class ExperimentModel:
     def get_crystal_summary(self):
         if self.current_expt_file is None:
             return ""
-        all_crystal_params = self.get_crystal_params(self.get_expt_json())
+        # The latest crystal model, incl. symmetry and scaling's (not current files)
+        latest = [self.step_output(s, "expt") for s in self.steps]
+        expt_file = next((p for p in reversed(latest) if p and isfile(p)), None)
+        all_crystal_params = self.get_crystal_params(self.get_expt_json(expt_file))
         crystal_summary = []
         for crystal_params in all_crystal_params:
             summary = ""

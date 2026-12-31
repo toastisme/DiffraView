@@ -686,7 +686,11 @@ class ReflectionModel:
             (num_integrated / num_calculated_reflections) * 100, 2
         )
 
-        return f"{num_observed_reflections} observed ({percentage_indexed}% indexed) | {num_calculated_reflections} calculated ({percentage_integrated}% integrated)"
+        summary = f"{num_observed_reflections} observed ({percentage_indexed}% indexed) | {num_calculated_reflections} calculated ({percentage_integrated}% integrated)"
+        num_exported = self._num_exported(integrated_refl_table)
+        if num_exported is not None:
+            summary += f" | ({round(num_exported / num_calculated_reflections * 100, 2)}% exported)"
+        return summary
 
     def get_exported_reflections_summary(self, integration_type: str):
         if self.current_refl_file is None:
@@ -727,6 +731,17 @@ class ReflectionModel:
 
         return f"{num_observed_reflections} observed ({percentage_indexed}% indexed) | {num_calculated_reflections} calculated ({percentage_integrated}% integrated) | ({percentage_exported}% exported)"
 
+    def _num_exported(self, integrated_table) -> int | None:
+        """Reflections exported: the interactive Export's column, else the
+        count a recorded (pipeline) export gave."""
+        if "exported" in integrated_table:
+            return integrated_table["exported"].count(True)
+        for step_id in (StepId.EXPORT, StepId.EXPORT_SCALED):
+            run = self.steps[step_id].run
+            if run is not None and run.succeeded and "num_exported" in run.metrics:
+                return int(run.metrics["num_exported"])
+        return None
+
     def get_reflections_summary(self):
         if self.current_refl_file is None:
             return ""
@@ -754,7 +769,13 @@ class ReflectionModel:
                 percentage_integrated = round(
                     (num_integrated / num_reflections) * 100, 2
                 )
-                return f"{num_reflections} observed ({percentage_indexed}% indexed, {percentage_integrated}% integrated)"
+                num_exported = self._num_exported(i_refl_table)
+                exported = (
+                    f", {round(num_exported / num_reflections * 100, 2)}% exported"
+                    if num_exported is not None
+                    else ""
+                )
+                return f"{num_reflections} observed ({percentage_indexed}% indexed, {percentage_integrated}% integrated{exported})"
             return f"{num_reflections} observed ({percentage_indexed}% indexed)"
 
         else:

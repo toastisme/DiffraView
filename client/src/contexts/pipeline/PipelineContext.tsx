@@ -59,6 +59,7 @@ export interface PipelineSummary {
   combined?: PipelineSummaryRow | null
   combinedGroups?: PipelineSummaryRow[]
   csvPath: string | null
+  unitCellGiven?: boolean
   host?: string | null
   reports?: unknown[]
   reportPath?: string | null

@@ -25,22 +25,16 @@ from __future__ import annotations
 
 import csv
 import os
-import re
 from collections.abc import Iterable
 from typing import Any
 
 from .pipeline_runner import ChainResult, PerImageResult, PlannedDataset
 from .step import StepResult
 
-# Image files are named like `048_4CT_00038_w00281.nxs`: job 38, well 281.
-# A name that doesn't match leaves both columns blank.
-WELL_JOB_RE = re.compile(r"_(?P<job>\d+)_w(?P<well>\d+)\.[^./]+$")
-
 # (wire key, CSV/table header), in table order. The frontend's column list in
 # PipelineOutputTab.tsx must match these keys.
 COLUMNS: list[tuple[str, str]] = [
-    ("wellNum", "well num"),
-    ("jobNum", "job num"),
+    ("imageset", "imageset"),
     ("solved", "solved"),
     ("dMin", "high res limit"),
     ("dMax", "low res limit"),
@@ -82,10 +76,6 @@ def _empty_row(dataset: str, data_location: str, output_location: str) -> dict[s
         dataLocation=data_location,
         outputLocation=output_location,
     )
-    match = WELL_JOB_RE.search(os.path.basename(data_location))
-    if match:
-        row["wellNum"] = int(match["well"])
-        row["jobNum"] = int(match["job"])
     return row
 
 
@@ -135,10 +125,58 @@ def _matching_experiment_ids(experiments: Any, data_location: str | None) -> lis
     return ids
 
 
-def _fill_spots(row: dict[str, Any], indexed_refl: str, cache: _Cache) -> None:
+def _group_key(experiments: Any, i: int) -> Any:
+    """Experiment i's row: its imageset (paths and image range), or the
+    experiment itself if it has none."""
+    imageset = experiments[i].imageset
+    if imageset is None:
+        return ("experiment", i)
+    try:
+        paths = tuple(imageset.paths())
+    except Exception:  # noqa: BLE001
+        paths = ()
+    scan = experiments[i].scan
+    return (paths, tuple(scan.get_image_range()) if scan is not None else None)
+
+
+def _groups(experiments: Any) -> list[tuple[Any, list[int]]]:
+    """(key, experiment indices) per imageset (else per experiment), in order."""
+    groups: dict[Any, list[int]] = {}
+    for i in range(len(experiments)):
+        groups.setdefault(_group_key(experiments, i), []).append(i)
+    return list(groups.items())
+
+
+def _ids_for(experiments: Any, key: Any) -> list[int]:
+    return [i for i in range(len(experiments)) if _group_key(experiments, i) == key]
+
+
+def _fill_spots(
+    row: dict[str, Any], indexed_expt: str, indexed_refl: str, key: Any, n_groups: int, cache: _Cache
+) -> None:
     table = cache.reflections(indexed_refl)
-    n_indexed = table.get_flags(table.flags.indexed).count(True)
-    n_total = len(table)
+    experiments = cache.experiments(indexed_expt)
+    indexed = table.get_flags(table.flags.indexed)
+    ids = _ids_for(experiments, key)
+    imagesets = experiments.imagesets()
+    imageset_ids = sorted(
+        {imagesets.index(experiments[i].imageset) for i in ids if experiments[i].imageset is not None}
+    )
+    if "imageset_id" in table and imageset_ids:
+        mine = table["imageset_id"] == imageset_ids[0]
+        for k in imageset_ids[1:]:
+            mine |= table["imageset_id"] == k
+    elif n_groups == 1:
+        mine = None
+    else:
+        # Without imageset ids, unindexed spots can't be placed
+        from dials.array_family import flex
+
+        mine = flex.bool(len(table), False)
+        for i in ids:
+            mine |= table["id"] == i
+    n_total = len(table) if mine is None else mine.count(True)
+    n_indexed = indexed.count(True) if mine is None else (indexed & mine).count(True)
     row["numIndexed"] = n_indexed
     row["numUnindexed"] = n_total - n_indexed
     row["pctIndexed"] = 100.0 * n_indexed / n_total if n_total else None
@@ -214,22 +252,71 @@ def summarize_chain(
     match_location: str | None = None,
     cache: _Cache | None = None,
     scaling_pending: bool = False,
-) -> dict[str, Any]:
+) -> list[dict[str, Any]]:
     """
-    One table row for one dataset's chain. `match_location` is the image file
-    used to pick this dataset's experiments out of a shared (cohort) scaled
-    output; None takes every experiment in it.
+    One dataset's chain's table rows: one per imageset in its imported.expt
+    (per experiment if it has no imagesets), matched in later steps' files by
+    image paths and range. `match_location` is the image file used to pick
+    this dataset's experiments out of a shared (cohort) scaled output; None
+    takes every experiment in it.
 
-    `scaling_pending`: the cohort scale hasn't run yet (a live per-image row),
-    so an indexed dataset's `solved` is None -- unknown -- rather than False.
+    `scaling_pending`: the cohort scale hasn't run yet (a live row), so an
+    indexed dataset's `solved` is None -- unknown -- rather than False.
     """
     cache = cache or _Cache()
-    row = _empty_row(dataset, data_location, output_location)
+    base = next(
+        (
+            path
+            for path in (
+                _output(chain.import_result, "imported.expt"),
+                _output(chain.indexer_result, "indexed.expt"),
+            )
+            if path
+        ),
+        None,
+    )
+    try:
+        groups = _groups(cache.experiments(base)) if base else []
+    except Exception as exc:  # noqa: BLE001
+        print(f"[summary] {dataset}: cannot read {base}: {exc}")
+        groups = []
+    if not groups:
+        row = _empty_row(dataset, data_location, output_location)
+        row["imageset"] = 0
+        return [row]
+    return [
+        _summarize_group(
+            dataset, chain, k, key, len(groups), data_location, output_location,
+            match_location, cache, scaling_pending,
+        )
+        for k, (key, _ids) in enumerate(groups)
+    ]
 
+
+def _summarize_group(
+    dataset: str,
+    chain: ChainResult,
+    imageset: int,
+    key: Any,
+    n_groups: int,
+    data_location: str,
+    output_location: str,
+    match_location: str | None,
+    cache: _Cache,
+    scaling_pending: bool,
+) -> dict[str, Any]:
+    paths = key[0] if key[0] != "experiment" else ()
+    location = paths[0] if n_groups > 1 and paths else data_location
+    row = _empty_row(dataset, location, output_location)
+    row["imageset"] = imageset
+
+    indexed_expt = _output(chain.indexer_result, "indexed.expt")
     indexed_refl = _output(chain.indexer_result, "indexed.refl")
-    if indexed_refl:
+    has_indexed = False
+    if indexed_expt and indexed_refl:
         try:
-            _fill_spots(row, indexed_refl, cache)
+            has_indexed = bool(_ids_for(cache.experiments(indexed_expt), key))
+            _fill_spots(row, indexed_expt, indexed_refl, key, n_groups, cache)
         except Exception as exc:  # noqa: BLE001
             print(f"[summary] {dataset}: spot counts unavailable: {exc}")
 
@@ -237,13 +324,15 @@ def summarize_chain(
     scaled_expt = _output(chain.scaler_result, "scaled.expt")
     scaled_refl = _output(chain.scaler_result, "scaled.refl")
     scaled = False
-    if indexed_refl and scaled_expt and scaled_refl:
+    if has_indexed and scaled_expt and scaled_refl:
         try:
             from dials.array_family import flex
             from dxtbx.model.experiment_list import ExperimentList
 
             experiments = cache.experiments(scaled_expt)
-            ids = _matching_experiment_ids(experiments, match_location)
+            ids = _ids_for(experiments, key)
+            if match_location is not None:
+                ids = [i for i in ids if i in _matching_experiment_ids(experiments, match_location)]
             if ids:
                 table = cache.reflections(scaled_refl)
                 selection = flex.bool(len(table), False)
@@ -254,8 +343,8 @@ def summarize_chain(
                 crystal = experiments[ids[0]].crystal
         except Exception as exc:  # noqa: BLE001
             print(f"[summary] {dataset}: merging statistics unavailable: {exc}")
-    row["solved"] = bool(indexed_refl) and scaled
-    if scaling_pending and indexed_refl and not scaled:
+    row["solved"] = has_indexed and scaled
+    if scaling_pending and has_indexed and not scaled:
         row["solved"] = None
 
     if crystal is None:
@@ -266,8 +355,11 @@ def summarize_chain(
             path = _output(result, label)
             if path:
                 try:
-                    crystal = cache.experiments(path)[0].crystal
-                    break
+                    experiments = cache.experiments(path)
+                    ids = _ids_for(experiments, key)
+                    if ids:
+                        crystal = experiments[ids[0]].crystal
+                        break
                 except Exception as exc:  # noqa: BLE001
                     print(f"[summary] {dataset}: cannot read {path}: {exc}")
     if crystal is not None:
@@ -306,10 +398,6 @@ def summarize_cohort(
     row = _empty_row(COMBINED_DATASET, data_location, output_location)
     row["group"] = group
     row["groupName"] = os.path.basename(data_location.rstrip("/")) if group else None
-    row["wellNum"] = row["jobNum"] = None
-    jobs = {r.get("jobNum") for r in rows}
-    if len(jobs) == 1:
-        row["jobNum"] = jobs.pop()
     row["solved"] = sum(1 for r in rows if r.get("solved"))
     row["nDatasets"] = len(rows)
     for key in ("numIndexed", "numUnindexed"):
@@ -359,7 +447,7 @@ def summarize_per_image(result: PerImageResult, work_dir: str) -> list[dict[str,
     for name, chain in result.datasets:
         data_path = result.data_paths.get(name, "")
         plan = result.plans.get(name)
-        row = summarize_chain(
+        dataset_rows = summarize_chain(
             name,
             chain,
             data_location=data_path,
@@ -369,26 +457,27 @@ def summarize_per_image(result: PerImageResult, work_dir: str) -> list[dict[str,
             match_location=(data_path or None) if result.per_image else None,
             cache=cache,
         )
-        row["group"] = plan.cohort if plan else None
-        rows.append(row)
+        for row in dataset_rows:
+            row["group"] = plan.cohort if plan else None
+        rows.extend(dataset_rows)
     return rows
 
 
-def summarize_live_row(
+def summarize_live_rows(
     index: int,
     plan: PlannedDataset,
     chain: ChainResult,
     per_image: bool,
     scaling_pending: bool,
-) -> dict[str, Any]:
+) -> list[dict[str, Any]]:
     """
-    The row for one dataset the moment its own chain finishes
-    (run_pipeline_datasets' on_dataset_done), tagged with its `index`.
-    `scaling_pending`: its folder's cohort scale is still to come. Never
-    raises: falls back to the bare row so the table still gains the dataset.
+    One dataset's rows so far (pipeline/run.py, after each of its steps),
+    tagged with its `index`. `scaling_pending`: its folder's cohort scale is
+    still to come. Never raises: falls back to a bare row so the table still
+    gains the dataset.
     """
     try:
-        row = summarize_chain(
+        rows = summarize_chain(
             plan.name,
             chain,
             data_location=plan.data_location,
@@ -398,10 +487,11 @@ def summarize_live_row(
         )
     except Exception as exc:  # noqa: BLE001
         print(f"[summary] {plan.name}: {exc}")
-        row = _empty_row(plan.name, plan.data_location, plan.output_dir)
-    row["index"] = index
-    row["group"] = plan.cohort
-    return row
+        rows = [_empty_row(plan.name, plan.data_location, plan.output_dir)]
+    for row in rows:
+        row["index"] = index
+        row["group"] = plan.cohort
+    return rows
 
 
 def summarize_single(
@@ -410,7 +500,7 @@ def summarize_single(
     """The one row for a run_import_find_index_chain run (all images as one dataset)."""
     paths = list(image_paths)
     data_location = paths[0] if len(paths) == 1 else ", ".join(paths)
-    return [summarize_chain(dataset, chain, data_location, work_dir)]
+    return summarize_chain(dataset, chain, data_location, work_dir)
 
 
 def write_csv(rows: list[dict[str, Any]], path: str) -> None:
