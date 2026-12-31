@@ -4,19 +4,42 @@ import { faChevronLeft, faChevronRight } from "@fortawesome/free-solid-svg-icons
 import { TabsList } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 
+// The edges tabs are shown within (inside the list's padding)
+function edges(el: HTMLElement) {
+  const rect = el.getBoundingClientRect()
+  const style = getComputedStyle(el)
+  return {
+    left: rect.left + parseFloat(style.paddingLeft),
+    right: rect.right - parseFloat(style.paddingRight),
+  }
+}
+
+// Scrolls just enough to show tab whole, flush with the nearer edge
+function reveal(el: HTMLElement, tab: Element) {
+  const { left, right } = edges(el)
+  const rect = tab.getBoundingClientRect()
+  if (rect.left < left) el.scrollTo({ left: el.scrollLeft - (left - rect.left), behavior: "smooth" })
+  else if (rect.right > right) el.scrollTo({ left: el.scrollLeft + (rect.right - right), behavior: "smooth" })
+}
+
 // A TabsList that scrolls sideways, with arrows, when its tabs don't fit
 export function ScrollableTabsList({
   className,
   children,
   ...props
 }: React.ComponentPropsWithoutRef<typeof TabsList>) {
+  const outerRef = React.useRef<HTMLDivElement>(null)
   const listRef = React.useRef<HTMLDivElement>(null)
+  const [overflow, setOverflow] = React.useState(false)
   const [canLeft, setCanLeft] = React.useState(false)
   const [canRight, setCanRight] = React.useState(false)
 
   const update = React.useCallback(() => {
     const el = listRef.current
-    if (!el) return
+    const outer = outerRef.current
+    if (!el || !outer) return
+    // Against the whole bar, so showing the arrows doesn't keep them shown
+    setOverflow(el.scrollWidth > outer.clientWidth + 1)
     setCanLeft(el.scrollLeft > 1)
     setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
   }, [])
@@ -24,12 +47,7 @@ export function ScrollableTabsList({
   const showActive = React.useCallback(() => {
     const el = listRef.current
     const active = el?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
-    if (!el || !active) return
-    const left = active.offsetLeft - el.offsetLeft
-    const right = left + active.offsetWidth
-    if (left < el.scrollLeft) el.scrollTo({ left, behavior: "smooth" })
-    else if (right > el.scrollLeft + el.clientWidth)
-      el.scrollTo({ left: right - el.clientWidth, behavior: "smooth" })
+    if (el && active) reveal(el, active)
   }, [])
 
   React.useEffect(() => {
@@ -39,6 +57,7 @@ export function ScrollableTabsList({
     const observeTabs = () => {
       resize.disconnect()
       resize.observe(el)
+      if (outerRef.current) resize.observe(outerRef.current)
       Array.from(el.children).forEach((c) => resize.observe(c))
     }
     observeTabs()
@@ -56,27 +75,35 @@ export function ScrollableTabsList({
     }
   }, [update, showActive])
 
-  const scrollBy = (direction: number) => {
+  // The next tab not wholly shown, in that direction, is brought in whole
+  const step = (direction: number) => {
     const el = listRef.current
-    if (el) el.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: "smooth" })
+    if (!el) return
+    const { left, right } = edges(el)
+    const tabs = Array.from(el.children)
+    const next = direction > 0
+      ? tabs.find((t) => t.getBoundingClientRect().right > right + 1)
+      : [...tabs].reverse().find((t) => t.getBoundingClientRect().left < left - 1)
+    if (next) reveal(el, next)
   }
 
-  const arrow = (direction: number, visible: boolean) =>
-    visible && (
+  const arrow = (direction: number, enabled: boolean) =>
+    overflow && (
       <button
         type="button"
         tabIndex={-1}
         aria-label={direction < 0 ? "Previous tabs" : "Next tabs"}
         data-testid={direction < 0 ? "tabs-scroll-left" : "tabs-scroll-right"}
-        className="shrink-0 h-full px-2 text-muted-foreground hover:text-foreground"
-        onClick={() => scrollBy(direction)}
+        className="shrink-0 h-full px-2 text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:hover:text-muted-foreground"
+        disabled={!enabled}
+        onClick={() => step(direction)}
       >
         <FontAwesomeIcon icon={direction < 0 ? faChevronLeft : faChevronRight} className="h-3" />
       </button>
     )
 
   return (
-    <div className="flex items-center w-full h-10 rounded-md bg-muted">
+    <div ref={outerRef} className="flex items-center w-full h-10 rounded-md bg-muted">
       {arrow(-1, canLeft)}
       <TabsList
         ref={listRef}

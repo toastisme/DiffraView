@@ -204,6 +204,12 @@ interface PipelineContextType {
   nodeLogs: Record<string, string>
   // The followed run's node being run, if it is running
   runningNode: string | null
+  // The Pipeline view's tab (pipeline-setup, pipeline_graph, pipeline_output)
+  pipelineTab: string
+  setPipelineTab: (tab: string) => void
+  // A node Pipeline Designer centres on (seq: each request, so the same node again)
+  focusNode: { id: string; seq: number } | null
+  requestFocus: (id: string) => void
   // Nodes the followed run failed, until run again from their tab
   failedNodes: Set<string>
   clearFailedNode: (id: string) => void
@@ -273,6 +279,9 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [graphPath, setGraphPath] = useState<string | null>(null)
   const [savedInputs, setSavedInputs] = useState<SavedInputs | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [pipelineTab, setPipelineTab] = useState("pipeline-setup")
+  const [focusNode, setFocusNode] = useState<{ id: string; seq: number } | null>(null)
+  const requestFocus = (id: string) => setFocusNode((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))
   const [nodeTypes, setNodeTypes] = useState<PipelineNodeType[]>([])
   const [templates, setTemplates] = useState<PipelineTemplate[]>([])
   const [scripts, setScripts] = useState<ScriptDeclaration[]>([])
@@ -443,7 +452,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         nodeTypes, templates, scripts,
         run, datasets, activeStep, stepResults, log, nodeLogs,
         runningNode: run?.state === "running" ? activeStep?.node ?? null : null,
-        failedNodes, clearFailedNode,
+        failedNodes, clearFailedNode, pipelineTab, setPipelineTab, focusNode, requestFocus,
         summary, error, setError, runs, hosts, hostAdded,
         exported, running: run?.state === "running",
         imageDirs, setImageDirs, workDir, setWorkDir, importedInputs, host, setHost,

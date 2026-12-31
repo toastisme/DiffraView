@@ -6,6 +6,8 @@ import {
 } from "@/lib/pipelineGraph"
 import { AnnotationOverlay } from "./AnnotationOverlay"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
+import { usePluginContext } from "@/contexts/PluginContext"
+import { useShowNode } from "./useShowNode"
 import { Button } from "@/components/ui/button"
 import { GraphNode } from "./GraphNode"
 import { GraphEdges, PendingConnection } from "./GraphEdges"
@@ -37,12 +39,28 @@ const itemClass =
 export function GraphCanvas() {
   const {
     pipeline, setPipeline, editPipeline, nodeTypes, scripts, selectedNodeId, setSelectedNodeId,
-    activeStep, running, annotations,
+    activeStep, running, annotations, focusNode,
   } = usePipelineContext()
+  const { activePlugin } = usePluginContext()
+  const { showInDetails } = useShowNode()
 
   const containerRef = useRef<HTMLDivElement>(null)
   const [pan, setPan] = useState({ x: 40, y: 80 })
   const [zoom, setZoom] = useState(1)
+
+  // Centres on a requested node, once the canvas is shown (next frame)
+  useEffect(() => {
+    const node = focusNode && pipeline?.nodes.find((n) => n.id === focusNode.id)
+    if (!node) return
+    const frame = requestAnimationFrame(() => {
+      const el = containerRef.current
+      if (!el) return
+      const { width, height } = el.getBoundingClientRect()
+      const { x, y } = position(node)
+      setPan({ x: width / 2 - (x + NODE_WIDTH / 2) * zoom, y: height / 2 - (y + NODE_HEIGHT / 2) * zoom })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [focusNode])
   const [pending, setPending] = useState<PendingConnection | null>(null)
   const [picker, setPicker] = useState<PickerState | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -308,7 +326,6 @@ export function GraphCanvas() {
               onCompleteConnection={onCompleteConnection}
               onDelete={(id) => editPipeline((p) => removeNode(p, id))}
               onContextMenu={(nodeId, x, y) => {
-                if (running) return
                 closeMenus()
                 setNodeMenu({ ...toMenu(x, y), nodeId })
               }}
@@ -331,7 +348,19 @@ export function GraphCanvas() {
 
       {nodeMenu && (
         <div className={menuClass} style={{ left: nodeMenu.screenX, top: nodeMenu.screenY }} onMouseDown={(e) => e.stopPropagation()}>
-          {selected.has(nodeMenu.nodeId) && selected.size >= 2 && (
+          {activePlugin === null && (
+            <button
+              className={itemClass}
+              onClick={() => {
+                showInDetails(nodeMenu.nodeId)
+                setNodeMenu(null)
+              }}
+              data-testid="show-node-in-details"
+            >
+              Show Tab in Details
+            </button>
+          )}
+          {!running && selected.has(nodeMenu.nodeId) && selected.size >= 2 && (
             <button
               className={itemClass}
               onClick={() => {
@@ -347,7 +376,7 @@ export function GraphCanvas() {
               Group {selected.size} selected nodes
             </button>
           )}
-          {nodeMenu.nodeId !== IMPORT && (
+          {!running && nodeMenu.nodeId !== IMPORT && (
             <button
               className={`${itemClass} text-destructive`}
               onClick={() => {
@@ -358,7 +387,7 @@ export function GraphCanvas() {
               Remove node
             </button>
           )}
-          {nodeMenu.nodeId === IMPORT && !(selected.has(nodeMenu.nodeId) && selected.size >= 2) && (
+          {!running && nodeMenu.nodeId === IMPORT && !(selected.has(nodeMenu.nodeId) && selected.size >= 2) && (
             <p className="px-3 py-1.5 text-xs text-muted-foreground">Import can't be removed</p>
           )}
         </div>

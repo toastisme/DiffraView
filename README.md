@@ -359,7 +359,10 @@ export formats), the processing report and summary table, and writes
     Processing Settings the host, and Input Parameters every other option
     (xia2's, TOF corrections, Mantid, export). Pipeline Designer is the graph
     (`GraphCanvas`): drag from a node's output to link it or to add a node,
-    right-click for menus (add node, group, remove a link). Pipeline Report
+    right-click for menus (add node, group, remove a link; a node's Show
+    Tab in Details). Right-clicking a Details tab offers Show Step in
+    Pipeline, which picks its node in Pipeline Designer and centres on it
+    (`pipeline/useShowNode.ts`, `StepTabMenu`). Pipeline Report
     (shown in every mode) is the summary table and processing report;
     right-click a row to open its dataset here (switching to Details). The
     Pipeline and Pipeline Designer tabs are shown before import and in modes

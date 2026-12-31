@@ -1,7 +1,8 @@
-import { ReactNode, useState } from "react"
+import { ReactNode } from "react"
 import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { ScrollableTabsList } from "@/components/ui/ScrollableTabsList"
 import { useRootContext } from "@/contexts/RootContext"
+import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { PipelineSetupTab, PipelineSetupTrigger } from "./PipelineSetupTab"
 import { PipelineGraphPanel, PipelineGraphTrigger } from "./PipelineGraphTab"
 import { PipelineOutputPanel, PipelineOutputTrigger } from "./PipelineOutputTab"
@@ -12,7 +13,7 @@ import { PipelineOutputPanel, PipelineOutputTrigger } from "./PipelineOutputTab"
 export function PipelineAlgorithmTabs() {
   const { capabilities } = useRootContext()
   const hasPipeline = capabilities.experimentType === null || capabilities.features.includes("pipeline")
-  const [tab, setTab] = useState("pipeline-setup")
+  const { pipelineTab: tab, setPipelineTab: setTab } = usePipelineContext()
   const value = hasPipeline ? tab : "pipeline_output"
 
   const panels: { id: string; panel: ReactNode }[] = [

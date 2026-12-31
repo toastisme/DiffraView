@@ -16,10 +16,13 @@ interface ProgressTabTriggerProps extends React.ComponentProps<typeof TabsTrigge
   progress: number;
 }
 
-export function ProgressTabTrigger({ progress, style, className, children, ...props }: ProgressTabTriggerProps) {
+export const ProgressTabTrigger = React.forwardRef<
+  React.ElementRef<typeof TabsTrigger>,
+  ProgressTabTriggerProps
+>(function ProgressTabTrigger({ progress, style, className, children, ...props }, ref) {
   // overflow: hidden lets a flex item shrink below its label; min-w-fit stops that
   return (
-    <TabsTrigger style={{ position: "relative", overflow: "hidden", ...style }} className={cn("min-w-fit", className)} {...props}>
+    <TabsTrigger ref={ref} style={{ position: "relative", overflow: "hidden", ...style }} className={cn("min-w-fit", className)} {...props}>
       {progress > 0 && (
         <span
           style={{
@@ -39,4 +42,4 @@ export function ProgressTabTrigger({ progress, style, className, children, ...pr
       {children}
     </TabsTrigger>
   );
-}
+});

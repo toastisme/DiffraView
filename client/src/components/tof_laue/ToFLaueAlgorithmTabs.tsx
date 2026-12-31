@@ -12,6 +12,7 @@ import { ScriptTab } from "@/components/pipeline/ScriptTab"
 import { PipelineNodeTab } from "@/components/pipeline/PipelineNodeTab"
 import { nodeLabel } from "@/components/pipeline/nodeStyle"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
+import { StepTabMenu } from "@/components/pipeline/StepTabMenu"
 import { isScript, order } from "@/lib/pipelineGraph"
 import type { PipelineNode } from "@/lib/diffralib"
 import { ToFLaueFindSpotsTab } from "@/components/tof_laue/ToFLaueFindSpotsTab"
@@ -130,6 +131,13 @@ export function ToFLaueAlgorithmTabs() {
     integrate: useToFLaueIntegrateContext(),
   };
 
+  // Each tab's node, for its right-click menu
+  const tabNode = new Map<string, string>();
+  for (const node of pipeline?.nodes ?? []) {
+    const value = tabValueOf(node);
+    if (value && !tabNode.has(value)) tabNode.set(value, node.id);
+  }
+
   // Tabs of the nodes the followed run failed: failed until run again here
   const failedTabs = new Map<string, string>();
   for (const id of failedNodes) {
@@ -180,35 +188,43 @@ export function ToFLaueAlgorithmTabs() {
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
       <ToFLauePipelineSync />
       <ScrollableTabsList className="flex gap-2 xl:gap-10 w-full">
-        <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(tabStatus("import", importStatus))}>
-          <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
-          <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
-        </ProgressTabTrigger>
+        <StepTabMenu nodeId={tabNode.get("import")}>
+          <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(tabStatus("import", importStatus))}>
+            <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
+            <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
+          </ProgressTabTrigger>
+        </StepTabMenu>
         {tabs.map((t) => {
           if (t.kind === "script") {
             return (
-              <TabsTrigger key={t.value} value={t.value} className={triggerClassName(tabStatus(t.value, Status.Default))}>
+              <StepTabMenu key={t.value} nodeId={t.nodeId}>
+              <TabsTrigger value={t.value} className={triggerClassName(tabStatus(t.value, Status.Default))}>
                 <TabLoadingIndicator loading={runningTab === t.value} onCancel={cancelActiveTask} />
                 <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
               </TabsTrigger>
+              </StepTabMenu>
             );
           }
           if (t.kind === "node") {
             const loading = runningTab === t.value;
             return (
-              <TabsTrigger key={t.value} value={t.value} className={`min-w-fit ${triggerClassName(tabStatus(t.value, Status.Default))}`} data-testid={`tab-${t.value}`}>
+              <StepTabMenu key={t.value} nodeId={t.node.id}>
+              <TabsTrigger value={t.value} className={`min-w-fit ${triggerClassName(tabStatus(t.value, Status.Default))}`} data-testid={`tab-${t.value}`}>
                 <TabLoadingIndicator loading={loading} onCancel={cancelActiveTask} />
                 <FontAwesomeIcon icon={NODE_TABS[t.node.kind]?.icon ?? faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{nodeLabel(t.node)}
               </TabsTrigger>
+              </StepTabMenu>
             );
           }
           const { step, value, label, icon } = t.tab;
           const loading = states[step].status === Status.Loading || runningTab === value;
           return (
-            <ProgressTabTrigger key={value} value={value} progress={states[step].progress} disabled={!states[step].enabled && runningTab !== value} className={triggerClassName(loading ? Status.Loading : tabStatus(value, states[step].status))} data-testid={`tab-${value}`}>
+            <StepTabMenu key={value} nodeId={tabNode.get(value)}>
+            <ProgressTabTrigger value={value} progress={states[step].progress} disabled={!states[step].enabled && runningTab !== value} className={triggerClassName(loading ? Status.Loading : tabStatus(value, states[step].status))} data-testid={`tab-${value}`}>
               <TabLoadingIndicator loading={loading} onCancel={cancelActiveTask} />
               <FontAwesomeIcon icon={icon} style={{ marginRight: '5px', marginTop: "0px" }} />{label}
             </ProgressTabTrigger>
+            </StepTabMenu>
           );
         })}
       </ScrollableTabsList>
