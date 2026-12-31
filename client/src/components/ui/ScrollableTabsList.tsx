@@ -57,10 +57,15 @@ export function ScrollableTabsList({
   React.useEffect(() => {
     const el = listRef.current
     if (!el) return
-    // Again after resizing: shown arrows narrow the list
+    // Again after resizing (shown arrows narrow the list); next frame, as the
+    // arrows resize it again (else "ResizeObserver loop" errors)
+    let frame = 0
     const resize = new ResizeObserver(() => {
-      update()
-      showActive()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        update()
+        showActive()
+      })
     })
     const observeTabs = () => {
       resize.disconnect()
@@ -78,6 +83,7 @@ export function ScrollableTabsList({
     update()
     showActive()
     return () => {
+      cancelAnimationFrame(frame)
       resize.disconnect()
       mutations.disconnect()
     }
