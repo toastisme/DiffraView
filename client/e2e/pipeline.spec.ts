@@ -5,7 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 // Build a pipeline in the graph, check the algorithm tabs follow it, run it
-// and open its dataset from Pipeline Output. Needs the centroid_test_data
+// and open its dataset from Pipeline Report. Needs the centroid_test_data
 // images the pytest suite downloads (tests/data/dials_data).
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CENTROID_DIR = path.join(__dirname, "..", "..", "tests", "data", "dials_data", "centroid_test_data");
@@ -52,24 +52,24 @@ async function tabNames(page: Page): Promise<string[]> {
   return (await tabs.allInnerTexts()).map((t) => t.trim());
 }
 
-test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline Output", async ({ page }) => {
+test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline Report", async ({ page }) => {
   test.setTimeout(600_000);
   await page.goto(`/?port=${SERVER_PORT}`);
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
 
   // The Pipeline view first: Pipeline Setup, the graph and the output
-  await expect(algorithmTab(page, "Pipeline Setup")).toBeVisible();
+  await expect(algorithmTab(page, "Pipeline")).toBeVisible();
   await expect(page.getByTestId("pipeline-graph-tab")).toBeVisible();
   await expect(page.getByTestId("pipeline-output-tab")).toBeVisible();
   await expect(algorithmTab(page, "Import")).toHaveCount(0);
   // Details before import: Import only
   await view(page, "details");
   await expect(algorithmTab(page, "Import")).toBeVisible();
-  await expect(algorithmTab(page, "Pipeline Setup")).toHaveCount(0);
+  await expect(algorithmTab(page, "Pipeline")).toHaveCount(0);
   await expect(algorithmTab(page, "Find Spots")).toHaveCount(0);
 
   await view(page, "pipeline");
-  await algorithmTab(page, "Pipeline Setup").click();
+  await algorithmTab(page, "Pipeline").click();
   await page.getByTestId("new-pipeline").click();
   await page.getByTestId("pipeline-graph-tab").click();
   await expect(page.getByTestId("graph-node-find_spots")).toBeVisible();
@@ -86,7 +86,7 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
 
   // The imported images are what a run processes
   await view(page, "pipeline");
-  await algorithmTab(page, "Pipeline Setup").click();
+  await algorithmTab(page, "Pipeline").click();
   await expect(page.getByTestId("image-inputs")).toContainText(`${imageDir} (${images.length} images)`);
 
   // Import shows the images; back to the graph. Drag from Find Spots' output to empty canvas, then pick Index
@@ -122,7 +122,7 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await expect(page.getByTestId("graph-node-index")).toBeVisible();
 
   // Run it
-  await algorithmTab(page, "Pipeline Setup").click();
+  await algorithmTab(page, "Pipeline").click();
   await sendToServer(page, "pipeline.browse", { field: "imageDirs", paths: [imageDir] });
   await sendToServer(page, "pipeline.browse", { field: "workDir", paths: [workDir] });
   await expect(page.getByText(workDir)).toBeVisible();
@@ -134,15 +134,15 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   // A server that ran pipelines before still follows its last run
   const detach = page.getByRole("button", { name: "Detach" });
   if (await detach.isVisible()) await detach.click();
-  await expect(page.getByTestId("run-state")).toHaveCount(0);
+  await expect(page.getByTestId("run-progress")).toHaveCount(0);
   await page.getByTestId("run-pipeline").click();
-  await expect(page.getByTestId("run-state")).toHaveText("Finished", { timeout: 300_000 });
+  await expect(page.getByTestId("run-progress")).toHaveAttribute("data-state", "finished", { timeout: 300_000 });
   // Its dataset was opened as it ran
   expect(await tabNames(page)).toEqual(["Import", "Find Spots", "Index"]);
   await expect(algorithmTab(page, "Index")).toBeEnabled({ timeout: 60_000 });
   await view(page, "pipeline");
 
-  // Open its dataset from Pipeline Output
+  // Open its dataset from Pipeline Report
   await page.getByTestId("pipeline-output-tab").click();
   const row = page.getByTestId("output-row").first();
   await expect(row).toBeVisible({ timeout: 60_000 });
@@ -273,7 +273,7 @@ test("Run after a failed run offers to resume from the failed step", async ({ pa
   await page.waitForTimeout(2000);
   await sendToServer(page, "pipeline.load_graph", { paths: [pipelinePath] });
   await expect(page.getByTestId("pipeline-graph-tab")).toBeVisible();
-  await algorithmTab(page, "Pipeline Setup").click();
+  await algorithmTab(page, "Pipeline").click();
   await sendToServer(page, "pipeline.browse", { field: "imageDirs", paths: [imageDir] });
   await sendToServer(page, "pipeline.browse", { field: "workDir", paths: [resumeDir] });
   await expect(page.getByTestId("run-pipeline")).toBeEnabled({ timeout: 120_000 });
@@ -285,13 +285,13 @@ test("Run after a failed run offers to resume from the failed step", async ({ pa
   const before = runFolders();
 
   // A cell the data doesn't have: indexing fails
-  await page.getByRole("button", { name: /xia2 Input Parameters/ }).click();
+  await page.getByTestId("input-parameters").click();
   const spaceGroup = page.getByPlaceholder("e.g. P 21 21 21");
   const unitCell = page.getByPlaceholder("a b c alpha beta gamma");
   await spaceGroup.fill("P1");
   await unitCell.fill("10 11 12 90 90 90");
   await page.getByTestId("run-pipeline").click();
-  await expect(page.getByTestId("run-state")).toHaveText("Failed", { timeout: 300_000 });
+  await expect(page.getByTestId("run-progress")).toHaveAttribute("data-state", "failed", { timeout: 300_000 });
 
   // Fixed, then resumed from indexing in the same folder
   await spaceGroup.fill("");
@@ -301,12 +301,12 @@ test("Run after a failed run offers to resume from the failed step", async ({ pa
   await expect(page.getByTestId("run-resume")).toHaveText("Resume from Index (DIALS)");
   await page.getByTestId("run-resume").click();
   await expect(page.getByTestId("resume-run-dialog")).toHaveCount(0);
-  await expect(page.getByTestId("run-state")).toHaveText("Finished", { timeout: 300_000 });
+  await expect(page.getByTestId("run-progress")).toHaveAttribute("data-state", "finished", { timeout: 300_000 });
   expect(runFolders()).toBe(before + 1);
 
   // A finished run asks nothing
   await page.getByTestId("run-pipeline").click();
   await expect(page.getByTestId("resume-run-dialog")).toHaveCount(0);
   await expect.poll(runFolders, { timeout: 30_000 }).toBe(before + 2);
-  await expect(page.getByTestId("run-state")).toHaveText("Finished", { timeout: 300_000 });
+  await expect(page.getByTestId("run-progress")).toHaveAttribute("data-state", "finished", { timeout: 300_000 });
 });

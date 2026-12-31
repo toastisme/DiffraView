@@ -26,7 +26,7 @@ export function RLVTrigger() {
         loading={status === Status.Loading}
         onCancel={() => serverWS.current?.send(serverMessage("rlv.mesh.cancel"))} />
       <FontAwesomeIcon icon={faTh} style={{ marginRight: '5px', marginTop: "0px" }} />
-      Reciprocal Lattice
+      Reciprocal Space
     </ProgressTabTrigger>
   );
 }

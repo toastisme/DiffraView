@@ -17,6 +17,7 @@ export function ProcessingInputsPanel({
   determineSymmetry,
   remote,
   tof,
+  children,
 }: {
   hasIndexing: boolean
   hasScaling: boolean
@@ -24,45 +25,36 @@ export function ProcessingInputsPanel({
   determineSymmetry: boolean
   remote: boolean
   tof: boolean
+  // Pipeline Setup's other options, shown above these fields
+  children?: React.ReactNode
 }) {
   const { processingInputs: inputs, setProcessingInputs, running: sessionLocked } = usePipelineContext()
   const { serverWS } = useRootContext()
   const browseFile = (field: string, title: string) =>
     serverWS.current?.send(serverMessage('pipeline.browse', { field, title }))
   const [open, setOpen] = useState(false)
-  if (!hasIndexing && !hasScaling) return null
+  const hasFields = hasIndexing || hasScaling
+  if (!hasFields && !children) return null
 
   const set = (patch: Partial<ProcessingInputs>) => setProcessingInputs(patch)
-  const nSet = [
-    inputs.spaceGroup,
-    inputs.unitCell,
-    inputs.dMin,
-    inputs.dMax,
-    ...(tof ? [] : [inputs.misigma, inputs.absorptionLevel, inputs.reference]),
-  ].filter(v => v.trim()).length +
-    (inputs.anomalous ? 1 : 0) +
-    (tof ? 0 : (inputs.ccHalf.trim() && inputs.ccHalf.trim() !== '0.3' ? 1 : 0) +
-      (inputs.twoThetaRefine ? 0 : 1) +
-      (inputs.clusterSweeps ? 1 : 0))
 
   return (
     <div className="border border-border rounded-sm">
       <button
         type="button"
-        className="w-full flex items-center gap-2 px-2 py-1.5 text-xs font-medium hover:bg-muted/50"
+        className="w-full flex items-center gap-2 px-2 py-1.5 text-sm font-medium hover:bg-muted/50"
         onClick={() => setOpen(o => !o)}
+        data-testid="input-parameters"
         title={tof
           ? 'What is known about the data: symmetry, anomalous, resolution'
           : 'What xia2 lets you say about the data: known symmetry, anomalous, resolution, absorption, a reference'}
       >
         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? '' : '-rotate-90'}`} />
-        {tof ? 'Input Parameters' : 'xia2 Input Parameters'}
-        <span className="text-muted-foreground font-normal">
-          {nSet ? `(${nSet} set)` : tof ? '(defaults)' : '(xia2 defaults)'}
-        </span>
+        Input Parameters
       </button>
-      {open && (
-        <div className="px-2 pb-2 pt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 items-center text-xs">
+      {open && children && <div className="px-2 pt-1 pb-2 flex flex-col gap-2">{children}</div>}
+      {open && hasFields && (
+        <div className="px-2 pb-2 pt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 items-center text-sm">
           {hasIndexing && (
             <>
               <Field
@@ -79,7 +71,7 @@ export function ProcessingInputsPanel({
                   onChange={e => set({ spaceGroup: e.target.value })}
                   placeholder="e.g. P 21 21 21"
                   disabled={sessionLocked}
-                  className="h-7 text-xs"
+                  className="h-7 text-sm"
                 />
               </Field>
               <Field
@@ -94,7 +86,7 @@ export function ProcessingInputsPanel({
                   onChange={e => set({ unitCell: e.target.value })}
                   placeholder="a b c alpha beta gamma"
                   disabled={sessionLocked}
-                  className="h-7 text-xs"
+                  className="h-7 text-sm"
                 />
               </Field>
             </>
@@ -129,7 +121,7 @@ export function ProcessingInputsPanel({
                     onChange={e => set({ dMax: e.target.value })}
                     placeholder="low (d_max)"
                     disabled={sessionLocked}
-                    className="h-7 text-xs w-24"
+                    className="h-7 text-sm w-24"
                   />
                   <span className="text-muted-foreground">to</span>
                   <Input
@@ -137,7 +129,7 @@ export function ProcessingInputsPanel({
                     onChange={e => set({ dMin: e.target.value })}
                     placeholder="high (d_min)"
                     disabled={sessionLocked}
-                    className="h-7 text-xs w-24"
+                    className="h-7 text-sm w-24"
                   />
                 </div>
               </Field>
@@ -157,7 +149,7 @@ export function ProcessingInputsPanel({
                       onChange={e => set({ ccHalf: e.target.value })}
                       placeholder="0.3"
                       disabled={sessionLocked}
-                      className="h-7 text-xs w-16"
+                      className="h-7 text-sm w-16"
                     />
                     <span className="text-muted-foreground">Mn(I/σ)</span>
                     <Input
@@ -165,7 +157,7 @@ export function ProcessingInputsPanel({
                       onChange={e => set({ misigma: e.target.value })}
                       placeholder="off"
                       disabled={sessionLocked}
-                      className="h-7 text-xs w-16"
+                      className="h-7 text-sm w-16"
                     />
                   </div>
                 </Field>
@@ -180,7 +172,7 @@ export function ProcessingInputsPanel({
                 }
               >
                 <select
-                  className="h-7 w-32 rounded-sm border border-input bg-background px-2 text-xs"
+                  className="h-7 w-32 rounded-sm border border-input bg-background px-2 text-sm"
                   value={inputs.absorptionLevel}
                   onChange={e => set({ absorptionLevel: e.target.value })}
                   disabled={sessionLocked}
@@ -206,7 +198,7 @@ export function ProcessingInputsPanel({
                     onChange={e => set({ reference: e.target.value })}
                     placeholder="none"
                     disabled={sessionLocked}
-                    className="h-7 text-xs"
+                    className="h-7 text-sm"
                   />
                   {!remote && (
                     <Button

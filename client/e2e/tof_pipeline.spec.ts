@@ -79,7 +79,8 @@ test("a TOF pipeline's nodes have Details tabs, loading while they run", async (
   await page.getByTestId("tab-find-spots").click();
   await page.getByPlaceholder("3.0", { exact: true }).fill("4.0");
   await view(page, "pipeline");
-  await page.getByRole("tab", { name: "Pipeline Setup", exact: true }).click();
+  await page.getByRole("tab", { name: "Pipeline", exact: true }).click();
+  await page.getByTestId("input-parameters").click();
   await page.getByTestId("tof-lorentz").click();
 
   // Run it: the running node's tab shows its spinner
@@ -94,7 +95,7 @@ test("a TOF pipeline's nodes have Details tabs, loading while they run", async (
   ).toBeVisible({ timeout: 180_000 });
 
   await view(page, "pipeline");
-  await expect(page.getByTestId("run-state")).toHaveText("Finished", { timeout: 300_000 });
+  await expect(page.getByTestId("run-progress")).toHaveAttribute("data-state", "finished", { timeout: 300_000 });
   const runs = fs.readdirSync(workDir).filter((n) => fs.existsSync(path.join(workDir, n, ".diffraview")));
   const runDir = path.join(workDir, runs[runs.length - 1], ".diffraview");
   const spec = JSON.parse(fs.readFileSync(path.join(runDir, fs.readdirSync(runDir)[0], "spec.json"), "utf8"));
@@ -109,7 +110,7 @@ test("a TOF pipeline's nodes have Details tabs, loading while they run", async (
   await page.locator("#lorentz").click();
   await page.keyboard.press("Escape");
   await view(page, "pipeline");
-  await page.getByRole("tab", { name: "Pipeline Setup", exact: true }).click();
+  await page.getByRole("tab", { name: "Pipeline", exact: true }).click();
   await expect(page.getByTestId("tof-lorentz")).toHaveAttribute("data-state", "unchecked");
 
   // The node tabs show each node's result and log, and no spinner once done

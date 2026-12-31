@@ -240,7 +240,7 @@ export function GraphCanvas() {
     return (
       <div className="dark relative w-full h-full flex items-center justify-center rounded-lg border border-border bg-card text-card-foreground">
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
-          <p className="text-sm">No pipeline. Load one in Pipeline Setup, or start a new one.</p>
+          <p className="text-sm">No pipeline. Load one in the Pipeline tab, or start a new one.</p>
           <Button variant="outline" size="sm" onClick={() => setPipeline(newPipeline())} data-testid="graph-new-pipeline">
             New pipeline
           </Button>

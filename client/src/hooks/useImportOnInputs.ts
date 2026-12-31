@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react"
 import { importArgs, useImportContext } from "@/contexts/ImportContext"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { useRootContext } from "@/contexts/RootContext"
+import { useExperimentViewerContext } from "@/contexts/ExperimentViewerContext"
+import { Status } from "@/types"
 import { serverMessage } from "@/lib/protocol"
 
 const key = (paths: string[]) => JSON.stringify([...paths].sort())
@@ -11,7 +13,8 @@ const key = (paths: string[]) => JSON.stringify([...paths].sort())
 export function useImportOnInputs() {
   const { serverWS } = useRootContext()
   const { imageDirs, importedInputs, workDir, host, running } = usePipelineContext()
-  const { softwareBackend, advancedOptions } = useImportContext()
+  const { softwareBackend, advancedOptions, setStatus: setImportStatus } = useImportContext()
+  const { setStatus: setViewerStatus } = useExperimentViewerContext()
   const requested = useRef<string | null>(null)
 
   useEffect(() => {
@@ -22,6 +25,9 @@ export function useImportOnInputs() {
     const wanted = key(imageDirs) + folder
     if (wanted === requested.current) return
     requested.current = wanted
+    // Shown before the server answers
+    setImportStatus(Status.Loading)
+    setViewerStatus(Status.Loading)
     serverWS.current?.send(serverMessage("file.import_inputs", {
       paths: imageDirs,
       processingDir: folder,

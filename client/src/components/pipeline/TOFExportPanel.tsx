@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { usePipelineContext, type TOFExport } from '@/contexts/pipeline/PipelineContext'
 import { Input } from '@/components/ui/input'
 
-const SELECT = 'h-7 w-36 rounded-sm border border-input bg-background px-2 text-xs'
+const SELECT = 'h-7 w-36 rounded-sm border border-input bg-background px-2 text-sm'
 
 const DIALS_FORMATS = [['shelx', 'SHELX (.hkl)'], ['mtz', 'MTZ (.mtz)']]
 const MANTID_FORMATS = [['shelx', 'SHELX (.hkl)'], ['jana', 'Jana (.int)'], ['gsas', 'GSAS (.hkl)'], ['fullprof', 'Fullprof (.int)']]
@@ -22,12 +22,12 @@ export function TOFExportPanel({ mantid }: { mantid: boolean }) {
         onChange={ev => set({ [key]: ev.target.value })}
         placeholder={placeholder}
         disabled={running}
-        className="h-7 text-xs w-28"
+        className="h-7 text-sm w-28"
       />
     </>
   )
   return (
-    <div className="border border-border rounded-sm px-2 py-1.5 text-xs" data-testid="tof-export">
+    <div className="border border-border rounded-sm px-2 py-1.5 text-sm" data-testid="tof-export">
       <div className="font-medium pb-1.5">Export</div>
       <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 items-center">
         <span

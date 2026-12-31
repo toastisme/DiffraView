@@ -115,10 +115,17 @@ class WorkflowHandlers:
                 self.file_manager.run(step_id, backend_name, _input_from(msg))
             ),
         )
-        await self.active_task_algorithm.task
+        try:
+            await self.active_task_algorithm.task
+        except BaseException:
+            if step_id == StepId.IMPORT:
+                await self.stop_viewer_loading()
+            raise
 
         algorithm_status = self.file_manager.last_algorithm_status()
         if algorithm_status == AlgorithmStatus.cancelled:
+            if step_id == StepId.IMPORT:
+                await self.stop_viewer_loading()
             self.clean_up_after_task()
             return
         finished = algorithm_status == AlgorithmStatus.finished
@@ -185,7 +192,7 @@ class WorkflowHandlers:
 
     async def _prepare_import(self, msg, args):
         await self.clear_experiment()
-        await self.update_state("import", {"status": Status.Loading.value})
+        await self.show_import_loading()
         self.file_manager.add_active_file(msg, self.processing_dir)
         return True
 
@@ -196,6 +203,8 @@ class WorkflowHandlers:
             root_params["currentFileKey"] = self.file_manager.get_current_file_key()
 
     async def _before_import_output(self, output_params, finished):
+        if not finished:
+            await self.stop_viewer_loading()
         # The client routes tab updates by experiment type
         if finished:
             await self.notify(CAPABILITIES, **self.file_manager.get_capabilities())

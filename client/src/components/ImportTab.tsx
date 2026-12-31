@@ -118,7 +118,7 @@ export function ImportTab() {
             </TooltipTrigger>
             <TooltipContent>
               <p>
-                Set the folder where processing files are stored (also Pipeline Setup's). <br/>
+                Set the folder where processing files are stored (also the Pipeline tab's Output). <br/>
                 Each import and pipeline run makes its own dv_&lt;time&gt; folder in it.<br/>
                 Images are imported once it is set.<br/>
                 Current directory: {processingDir === "" ? "None"  : processingDir}

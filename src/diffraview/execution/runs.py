@@ -276,10 +276,12 @@ class RunWatcher:
         count = int(status.get("n_datasets") or 1)
         active = names[index] if index < len(names) else None
         order = self._step_order()
-        done_here = {r["step"] for r in steps.values() if r.get("dataset") == active}
+        here = [r for r in steps.values() if r.get("dataset") == active]
+        done_here = {r["step"] for r in here}
         step = next((s for s in order if s not in done_here), None)
         active_step = None
-        if step is not None:
+        # A failed step ends its dataset: nothing after it runs
+        if step is not None and all(r.get("ok", True) for r in here):
             active_step = {"node": node_id(step), "dataset": active}
         params: dict[str, Any] = {
             "datasets": {"index": index, "count": count, "name": active},

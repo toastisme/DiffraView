@@ -21,7 +21,7 @@ export function ExperimentViewerTrigger() {
       value="experiment_viewer">
       <TabLoadingIndicator loading={status === Status.Loading} />
       <FontAwesomeIcon icon={faAsterisk} style={{ marginRight: '5px', marginTop: "0px" }} />
-      Experiment
+      Detector Space
     </ProgressTabTrigger>
   );
 }

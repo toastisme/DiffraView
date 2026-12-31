@@ -7,7 +7,7 @@ export function PipelineGraphTrigger({ testId = "pipeline-graph-tab" }: { testId
   return (
     <TabsTrigger value="pipeline_graph" className="flex-1" data-testid={testId}>
       <Network className="size-4 mr-1.5" />
-      Pipeline
+      Pipeline Designer
     </TabsTrigger>
   )
 }

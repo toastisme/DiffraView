@@ -30,7 +30,7 @@ test("a plugin's pages get the pipeline, annotate it and run it", async ({ page 
   await page.goto(`/?port=${SERVER_PORT}`);
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
 
-  await page.getByRole("tab", { name: "Pipeline Setup", exact: true }).click();
+  await page.getByRole("tab", { name: "Pipeline", exact: true }).click();
   await page.getByTestId("new-pipeline").click();
   await page.getByTestId("pipeline-graph-tab").click();
   await expect(page.getByTestId("graph-node-find_spots")).toBeVisible();
@@ -74,7 +74,7 @@ test("a plugin's pages get the pipeline, annotate it and run it", async ({ page 
 
   // Unloaded: the algorithm tabs, no plugin tab, no annotations
   await expect(page.getByTestId("plugin-tab-fake")).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Pipeline Setup", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Pipeline", exact: true })).toBeVisible();
   await expect(page.getByTestId("pipeline-graph-viewer-tab")).toHaveCount(0);
   await page.getByTestId("pipeline-graph-tab").click();
   await expect(page.getByTestId("annotation-overlay")).not.toContainText("FakeModel");

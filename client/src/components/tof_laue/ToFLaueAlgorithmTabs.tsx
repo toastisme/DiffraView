@@ -45,10 +45,10 @@ const STEP_TABS: { step: StepTabName; value: string; label: string; icon: IconDe
 
 // Pipeline nodes with no step tab: their icon, and where their options are set
 const NODE_TABS: Record<string, { icon: IconDefinition; note: string }> = {
-  cosym: { icon: faCubes, note: "Consistent indexing and the space group (Pipeline Setup's space group, if given)." },
+  cosym: { icon: faCubes, note: "Consistent indexing and the space group (the Pipeline tab's space group, if given)." },
   lambda_norm: { icon: faWaveSquare, note: "dials.lambda_norm: normalises intensities by wavelength from the equivalents." },
-  scale: { icon: faScaleBalanced, note: "Anomalous and resolution limits from Pipeline Setup's Input Parameters." },
-  export: { icon: faFileExport, note: "Format and filters from Pipeline Setup's Export." },
+  scale: { icon: faScaleBalanced, note: "Anomalous and resolution limits from the Pipeline tab's Input Parameters." },
+  export: { icon: faFileExport, note: "Format and filters from the Pipeline tab's Input Parameters (Export)." },
 }
 
 type PipelineTab =

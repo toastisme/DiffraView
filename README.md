@@ -327,7 +327,7 @@ export formats), the processing report and summary table, and writes
     side branch. Link it to a later processing node (a params link) to let
     it set that step's params (only those it declares under `ADJUSTS`);
     without the link it only reports.
-  - A step's PHIL, lowest to highest precedence: Pipeline Setup's processing
+  - A step's PHIL, lowest to highest precedence: the Pipeline tab's processing
     inputs, params set by scripts, the node's params. A model prediction
     replaces the last two. A script value isn't used if the node sets the
     same parameter, a model predicts the step, or the step isn't run by
@@ -353,14 +353,17 @@ export formats), the processing report and summary table, and writes
 - **The GUI** (rotation and TOF data, mode feature `pipeline`; `components/pipeline/`,
   `contexts/pipeline/PipelineContext.tsx`). The algorithm panel has two
   views, picked beside the logo (`AlgorithmViewToggle`):
-  - **Pipeline** (`PipelineAlgorithmTabs`): Pipeline Setup starts, loads and
-    saves pipelines, picks the host, folders and xia2 options, and runs and
-    follows them. Pipeline is the graph (`GraphCanvas`): drag from a node's
-    output to link it or to add a node, right-click for menus (add node,
-    group, remove a link). Pipeline Output (shown in every mode) is the
-    summary table and processing report; right-click a row to open its
-    dataset here (switching to Details). Setup and the graph are shown
-    before import and in modes with pipelines.
+  - **Pipeline** (`PipelineAlgorithmTabs`): the Pipeline tab
+    (`PipelineSetupTab`) starts, loads and saves pipelines, and runs and
+    follows them; its Input and Output are the images and processing folder,
+    Processing Settings the host, and Input Parameters every other option
+    (xia2's, TOF corrections, Mantid, export). Pipeline Designer is the graph
+    (`GraphCanvas`): drag from a node's output to link it or to add a node,
+    right-click for menus (add node, group, remove a link). Pipeline Report
+    (shown in every mode) is the summary table and processing report;
+    right-click a row to open its dataset here (switching to Details). The
+    Pipeline and Pipeline Designer tabs are shown before import and in modes
+    with pipelines.
   - **Details**: Import and a tab for each pipeline node, in pipeline order,
     as soon as a pipeline is loaded or a node added (before import too,
     disabled until there is data). A script node has a Script tab;
@@ -372,11 +375,11 @@ export formats), the processing report and summary table, and writes
     what was imported (`imageInputs` state, from `_after_import`, or the
     folders of `file.import_folders`, which imports each folder's images,
     as dxtbx recognises them, as its own file). The processing folder is
-    one setting for both views (Import's Processing Folder, Pipeline Setup's
+    one setting for both views (Import's Processing Folder, the Pipeline tab's
     field; `file.set_processing_dir`, `processing_dir` on the server), and
     the client asks for it before anything is imported or run. Import's
     Browse and Folders only pick the images (`pipeline.browse` field
-    `importImages`, which replaces Pipeline Setup's; its Add Images/Add
+    `importImages`, which replaces the Pipeline tab's; its Add Images/Add
     Folder add to them). Once images and the folder are both set, in either
     view, `useImportOnInputs` imports them (`file.import_inputs {paths,
     processingDir}`: one file per folder, picked images grouped by theirs;
@@ -435,7 +438,7 @@ RunSpec's `experiment_type`; import fails if the images are another type.
 The client sends the current dataset's type (`usePipelineDataType`), which
 also picks the node types and templates.
 
-- Pipeline Setup's **Integration Corrections** (`TOFCorrectionsPanel`,
+- The Pipeline tab's **Integration Corrections** (in Input Parameters; `TOFCorrectionsPanel`,
   `processingInputs.tofCorrections`) are `dials.tof_integrate`'s
   `corrections.*`: Lorentz, the incident spectrum (a vanadium run, less an
   empty run) and spherical absorption of the vanadium and the sample.
@@ -450,7 +453,7 @@ also picks the node types and templates.
   systematic_absences.check=True` with the data's d_min. `dials.cosym`
   refuses one run, so one run gets `dials.reindex` or `dials.symmetry`
   alone. The outputs are `symmetrized.expt/.refl`.
-- Pipeline Setup's **Export** (`TOFExportPanel`, `processingInputs.tofExport`,
+- The Pipeline tab's **Export** (in Input Parameters; `TOFExportPanel`, `processingInputs.tofExport`,
   shown with an export node; node id `export_scaled`, as for rotation):
   `dials.export`'s format (SHELX `exported.hkl`, the default, or
   `exported.mtz`), intensity and the `mtz.partiality_threshold` /
@@ -461,14 +464,14 @@ also picks the node types and templates.
   wavelength, and `dials.scale` needs more than one run.
 - **Mantid** (ISIS SXD only; DiffraLib README "Mantid"): find spots, index,
   refine and integrate can be Mantid nodes (`tof_steps.mantid_params_from_inputs`
-  maps Pipeline Setup's inputs), and so can export. Templates: `tof_mantid`
+  maps the Pipeline tab's inputs), and so can export. Templates: `tof_mantid`
   (Mantid to integrate, then DIALS' cosym, `lambda_norm`, scale and export)
   and `tof_mantid_only` (Mantid's `SaveReflections` straight after
   integrate; no scaling). Neither is offered without Mantid.
   - The same Integration Corrections go to a Mantid integrate node (vanadium
     and empty runs, Lorentz, the two spheres), but Mantid applies them to
     each whole run before integrating, not per shoebox; the panel says so.
-  - Pipeline Setup's **Mantid** panel (`TOFMantidPanel`,
+  - The Pipeline tab's **Mantid** panel (`TOFMantidPanel`,
     `processingInputs.tofMantid`, shown with any Mantid node): a detector
     calibration file (`LoadParameterFile` on every run), Calibrate Panels
     (Mantid index fits the banks to the run with most indexed peaks; later
@@ -491,8 +494,8 @@ also picks the node types and templates.
   the whole range). Unit cell and space group are Input Parameters', and
   the Integrate tab's corrections are Integration Corrections': the tab
   follows them, except once they are edited in it (from opening Apply
-  Corrections until Pipeline Setup's change, another dataset opens or a
-  run starts), when they go to Pipeline Setup. Symmetry, `lambda_norm`, scale and export each get a
+  Corrections until the Pipeline tab's change, another dataset opens or a
+  run starts), when they go to the Pipeline tab. Symmetry, `lambda_norm`, scale and export each get a
   `PipelineNodeTab` (program, status, metrics, outputs and the node's log
   for the followed run, `nodeLogs` in the `pipeline` state). The symmetry
   step's log (`cosym.log`) has every program it ran. Without a pipeline the
@@ -538,7 +541,7 @@ The client and server exchange JSON over a WebSocket
     `pipeline.load_template {id}` (`graph`, `graphPath` null),
     `pipeline.load_graph {paths}` (`graph`, `graphPath`, `graphInputs`) and
     `pipeline.save_graph {pipeline, inputs, paths}` (`graphPath`).
-  - Saved inputs: Save Pipeline asks whether to include Pipeline Setup's
+  - Saved inputs: Save Pipeline asks whether to include the Pipeline tab's
     images, processing folder and host (`inputs`
     `{images, processingFolder, host}`, kept in the file's `ui.inputs`).
     Loading a file with them sends `graphInputs` (taken out of `graph`) and
@@ -554,7 +557,7 @@ The client and server exchange JSON over a WebSocket
     (DiffraLib README, "XDS" and "CCP4"). A template node's `ui.fallback` is
     the program it loads with when its own isn't here: without CCP4 the
     export is DIALS'. Symmetry runs before a DIALS scale as in xia2, and
-    Pipeline Setup's options default to xia2's (Determine Symmetry and the
+    the Pipeline tab's options default to xia2's (Determine Symmetry and the
     resolution cutoff set the XDS scale's `symmetry` and `cc_half`). A
     template whose programs aren't installed is shown disabled with the
     reason. TOF (DIALS) is the TOF chain below.

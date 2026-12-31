@@ -64,6 +64,15 @@ export function SavePipelineDialog({ open, images, processingFolder, onSave, onC
   )
 }
 
+// Fades and zooms in, without the dialog's slide from the corner (inline, so
+// it beats the dialog's slide classes)
+const NO_SLIDE = {
+  "--tw-enter-translate-x": "0",
+  "--tw-enter-translate-y": "0",
+  "--tw-exit-translate-x": "0",
+  "--tw-exit-translate-y": "0",
+} as React.CSSProperties
+
 interface LoadInputsDialogProps {
   inputs: SavedInputs | null
   onAnswer: (accept: boolean) => void
@@ -74,7 +83,7 @@ export function LoadInputsDialog({ inputs, onAnswer }: LoadInputsDialogProps) {
   const images = inputs?.images ?? []
   return (
     <Dialog open={inputs !== null} onOpenChange={(isOpen) => { if (!isOpen) onAnswer(false) }}>
-      <DialogContent data-testid="load-inputs-dialog">
+      <DialogContent data-testid="load-inputs-dialog" style={NO_SLIDE}>
         <DialogHeader>
           <DialogTitle>Use the pipeline's saved inputs?</DialogTitle>
           <DialogDescription>
@@ -82,7 +91,7 @@ export function LoadInputsDialog({ inputs, onAnswer }: LoadInputsDialogProps) {
             Setup's and imports the images.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-1 text-xs text-muted-foreground min-w-0">
+        <div className="flex flex-col gap-1 text-sm text-muted-foreground min-w-0">
           {images.length > 0 && (
             <span className="truncate" title={images.join("\n")}>
               Images: {images.length === 1 ? images[0] : `${images[0]} and ${images.length - 1} more`}

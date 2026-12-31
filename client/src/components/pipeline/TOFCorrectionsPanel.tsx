@@ -31,7 +31,7 @@ export function TOFCorrectionsPanel({ remote, mantid }: { remote: boolean; manti
           onChange={e => set({ [field]: e.target.value })}
           placeholder={field === 'incidentRun' ? 'Required' : 'None'}
           disabled={running}
-          className="h-7 text-xs"
+          className="h-7 text-sm"
           data-testid={`tof-${field}`}
         />
         {!remote && (
@@ -64,7 +64,7 @@ export function TOFCorrectionsPanel({ remote, mantid }: { remote: boolean; manti
             value={c[which][key]}
             onChange={e => set({ [which]: { ...c[which], [key]: e.target.value } })}
             disabled={running}
-            className="h-7 text-xs w-28"
+            className="h-7 text-sm w-28"
           />
         </Field>
       ))}
@@ -72,7 +72,7 @@ export function TOFCorrectionsPanel({ remote, mantid }: { remote: boolean; manti
   )
 
   return (
-    <div className="border border-border rounded-sm px-2 py-1.5 text-xs" data-testid="tof-corrections">
+    <div className="border border-border rounded-sm px-2 py-1.5 text-sm" data-testid="tof-corrections">
       <div className="font-medium pb-1.5">Integration Corrections</div>
       {mantid && (
         <div className="text-muted-foreground pb-1.5" data-testid="tof-corrections-mantid">

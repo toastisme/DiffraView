@@ -153,7 +153,7 @@ export function PipelineOutputTrigger() {
   return (
     <TabsTrigger value="pipeline_output" className="flex-1" data-testid="pipeline-output-tab">
       <Table className="size-4 mr-1.5" />
-      Pipeline Output
+      Pipeline Report
     </TabsTrigger>
   )
 }
@@ -210,7 +210,7 @@ export function PipelineOutputPanel() {
         <p className="text-xs text-muted-foreground">
           {status === 'running'
             ? 'Pipeline running — the summary appears when it finishes.'
-            : 'No pipeline output yet — run a pipeline from Pipeline Setup.'}
+            : 'No pipeline output yet — run a pipeline from the Pipeline tab.'}
         </p>
       ) : (
         <>

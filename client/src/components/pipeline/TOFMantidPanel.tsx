@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 
-const SELECT = 'h-7 w-36 rounded-sm border border-input bg-background px-2 text-xs'
+const SELECT = 'h-7 w-36 rounded-sm border border-input bg-background px-2 text-sm'
 
 // Options only Mantid's steps have, for a TOF pipeline with Mantid nodes
 export function TOFMantidPanel({ remote, index, integrate }: { remote: boolean; index: boolean; integrate: boolean }) {
@@ -24,12 +24,12 @@ export function TOFMantidPanel({ remote, index, integrate }: { remote: boolean; 
         onChange={e => set({ [key]: e.target.value })}
         placeholder={placeholder}
         disabled={running}
-        className="h-7 text-xs w-28"
+        className="h-7 text-sm w-28"
       />
     </>
   )
   return (
-    <div className="border border-border rounded-sm px-2 py-1.5 text-xs" data-testid="tof-mantid">
+    <div className="border border-border rounded-sm px-2 py-1.5 text-sm" data-testid="tof-mantid">
       <div className="font-medium pb-1.5">Mantid</div>
       <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 items-center">
         <span
@@ -45,7 +45,7 @@ export function TOFMantidPanel({ remote, index, integrate }: { remote: boolean; 
             onChange={e => set({ detectorCalibration: e.target.value })}
             placeholder="None"
             disabled={running}
-            className="h-7 text-xs"
+            className="h-7 text-sm"
             data-testid="tof-detectorCalibration"
           />
           {!remote && (

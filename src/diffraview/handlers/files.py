@@ -63,6 +63,7 @@ class FileHandlers:
             )
             return
         paths = list(msg.get("paths") or [])
+        await self.show_import_loading()
         groups: dict[str, list[str]] = {}
         for path in paths:
             if os.path.isdir(path):
@@ -84,6 +85,8 @@ class FileHandlers:
             self._announce_import_inputs = True
         if imported:
             await self.update_state("pipeline", {"imageInputs": paths})
+        else:
+            await self.stop_viewer_loading()
 
     @command("file.set_processing_dir", run=Run.INLINE)
     async def set_processing_dir(self, msg):
@@ -172,17 +175,27 @@ class FileHandlers:
         await self.send_viewer("experiment_planner", "experiment.clear")
         await self.send_viewer("shoebox_viewer", "shoebox.clear")
 
+    async def show_import_loading(self, log: str | None = None):
+        """Import and the experiment viewer show loading at once, as an
+        import's first images take a while."""
+        await self.update_state(
+            "import", {"status": Status.Loading.value, **({"log": log} if log else {})}
+        )
+        await self.update_state("experiment_viewer", {"status": Status.Loading.value})
+        await self.send_viewer("experiment_viewer", "images.loading")
+
+    async def stop_viewer_loading(self):
+        """An import failed or stopped: the viewer stops loading (the failure goes to import)."""
+        await self.send_viewer("experiment_viewer", "experiment.clear")
+        await self.update_state("experiment_viewer", {"status": Status.Default.value, "progress": 0})
+
     async def run_dials_import_processing_folder(self, msg):
         await self.clear_experiment()
         software_backend = msg.get("backend", "DIALS")
 
         folder = msg["folder"]
         # Shown at once, as reading (and for xia2, copying) the files takes a while
-        await self.update_state(
-            "import", {"status": Status.Loading.value, "log": f"Opening {folder}"}
-        )
-        await self.update_state("experiment_viewer", {"status": Status.Loading.value})
-        await self.send_viewer("experiment_viewer", "images.loading")
+        await self.show_import_loading(f"Opening {folder}")
         try:
             if is_xia2_run(folder):
                 # Copied into new DiffraView folders, so xia2's files are not changed
@@ -200,11 +213,7 @@ class FileHandlers:
                 self.file_manager.add_additional_data_to_processing_reflections()
             await self.load_active_state()
         except BaseException:
-            # Failed or cancelled: the viewer stops loading (the failure goes to import)
-            await self.send_viewer("experiment_viewer", "experiment.clear")
-            await self.update_state(
-                "experiment_viewer", {"status": Status.Default.value, "progress": 0}
-            )
+            await self.stop_viewer_loading()
             raise
 
     async def load_active_state(self, restore_pipeline: bool = True, reload_images: bool = True):

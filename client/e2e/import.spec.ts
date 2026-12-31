@@ -27,8 +27,8 @@ test("import SXD NaCl: Browse button shows filename and log is populated", async
   await expect(page.getByRole("button", { name: "Browse" })).toBeVisible();
 
   // Before anything is loaded only the viewers every mode has are offered
-  await expect(page.getByRole("tab", { name: "Experiment", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Reciprocal Lattice" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Detector Space", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Reciprocal Space" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Experiment Planner" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Integration Profiler" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Import", exact: true })).toBeVisible();
@@ -85,6 +85,7 @@ test("import SXD NaCl: Browse button shows filename and log is populated", async
   await page.getByTestId("load-pipeline").click();
   await expect(page.getByTestId("template-xia2_dials")).toBeDisabled();
   await page.getByTestId("template-tof_dials").click();
+  await page.getByTestId("input-parameters").click();
   await expect(page.getByTestId("tof-corrections")).toBeVisible();
   await expect(page.getByTestId("tof-export")).toBeVisible();
   await page.getByTestId("tof-export-format").selectOption("mtz");
