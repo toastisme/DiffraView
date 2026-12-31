@@ -37,28 +37,36 @@ export function ScrollableTabsList({
   const update = React.useCallback(() => {
     const el = listRef.current
     const outer = outerRef.current
-    if (!el || !outer) return
+    // Hidden (display: none) measures 0; keep what it was
+    if (!el || !outer || outer.clientWidth === 0) return
     // Against the whole bar, so showing the arrows doesn't keep them shown
     setOverflow(el.scrollWidth > outer.clientWidth + 1)
     setCanLeft(el.scrollLeft > 1)
     setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
   }, [])
 
+  // Tabs may sit in display: contents wrappers (StepTabMenu)
+  const tabsIn = (el: HTMLElement) => Array.from(el.querySelectorAll<HTMLElement>('[role="tab"]'))
+
   const showActive = React.useCallback(() => {
     const el = listRef.current
     const active = el?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
-    if (el && active) reveal(el, active)
+    if (el && active && el.clientWidth > 0) reveal(el, active)
   }, [])
 
   React.useEffect(() => {
     const el = listRef.current
     if (!el) return
-    const resize = new ResizeObserver(update)
+    // Again after resizing: shown arrows narrow the list
+    const resize = new ResizeObserver(() => {
+      update()
+      showActive()
+    })
     const observeTabs = () => {
       resize.disconnect()
       resize.observe(el)
       if (outerRef.current) resize.observe(outerRef.current)
-      Array.from(el.children).forEach((c) => resize.observe(c))
+      tabsIn(el).forEach((c) => resize.observe(c))
     }
     observeTabs()
     const mutations = new MutationObserver((records) => {
@@ -80,7 +88,7 @@ export function ScrollableTabsList({
     const el = listRef.current
     if (!el) return
     const { left, right } = edges(el)
-    const tabs = Array.from(el.children)
+    const tabs = tabsIn(el)
     const next = direction > 0
       ? tabs.find((t) => t.getBoundingClientRect().right > right + 1)
       : [...tabs].reverse().find((t) => t.getBoundingClientRect().left < left - 1)

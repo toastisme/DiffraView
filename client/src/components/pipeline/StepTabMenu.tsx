@@ -8,7 +8,10 @@ export function StepTabMenu({ nodeId, children }: { nodeId: string | null | unde
   if (!nodeId) return children
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      {/* On a wrapper: the trigger's data-state would replace the tab's "active" */}
+      <ContextMenuTrigger asChild>
+        <span className="contents">{children}</span>
+      </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onSelect={() => showInDesigner(nodeId)} data-testid="show-step-in-pipeline">
           Show Step in Pipeline
