@@ -7,7 +7,7 @@ const VIEWS: { view: AlgorithmView; label: string; color: string }[] = [
   { view: "details", label: "Details View", color: "#75bafc" },
 ]
 
-// Pipeline: Pipeline, Pipeline Designer and Pipeline Report; Details: a tab per step
+// Pipeline: Pipeline, Pipeline Graph and Pipeline Report; Details: a tab per step
 export function AlgorithmViewToggle() {
   const { algorithmView, setAlgorithmView } = useRootContext()
   return (

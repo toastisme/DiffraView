@@ -295,7 +295,7 @@ export function ToFLaueFindSpotsTab(){
             <div className="flex flex-wrap items-center gap-4">
               <div>
                 { status !== Status.Loading ? (
-                <Button onClick={findSpots}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop:"0px"}}/>Run </Button>
+                <Button onClick={findSpots} disabled={!findSpotsState.enabled}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop:"0px"}}/>Run </Button>
                 ) : (
                 <Button onClick={cancelFindSpots}><FontAwesomeIcon icon={faStop} style={{ marginRight: '5px', marginTop:"0px"}}/>Stop </Button>
                 )

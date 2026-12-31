@@ -252,7 +252,7 @@ export function RotationIntegrateTab() {
         <div className="flex flex-wrap items-center gap-4">
           <div>
             {(status !== Status.Loading || runningSymmetry) ? (
-              <Button onClick={integrate} disabled={runningSymmetry}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop: "0px" }} />Run </Button>
+              <Button onClick={integrate} disabled={!enabled || runningSymmetry}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop: "0px" }} />Run </Button>
             ) : (
               <Button onClick={cancelIntegrate}><FontAwesomeIcon icon={faStop} style={{ marginRight: '5px', marginTop: "0px" }} />Stop </Button>
             )}

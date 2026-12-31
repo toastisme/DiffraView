@@ -1,7 +1,7 @@
 import { useRootContext } from "@/contexts/RootContext"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 
-// A node's tab in the Details view, or the node in Pipeline Designer
+// A node's tab in the Details view, or the node in Pipeline Graph
 // (picked, so highlighted, and centred). Picking a node opens its Details tab.
 export function useShowNode() {
   const { setAlgorithmView } = useRootContext()

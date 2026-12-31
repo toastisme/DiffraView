@@ -150,8 +150,9 @@ interface RowMenu {
 }
 
 export function PipelineOutputTrigger() {
+  const { summary } = usePipelineContext()
   return (
-    <TabsTrigger value="pipeline_output" className="flex-1" data-testid="pipeline-output-tab">
+    <TabsTrigger value="pipeline_output" className="flex-1" disabled={!summary?.rows?.length} data-testid="pipeline-output-tab">
       <Table className="size-4 mr-1.5" />
       Pipeline Report
     </TabsTrigger>
@@ -206,13 +207,7 @@ export function PipelineOutputPanel() {
     // The whole tab scrolls once a report is under the table; the table keeps
     // its own scroll (and sticky header/combined row) inside a capped height.
     <div className="dark w-full h-full flex flex-col text-sm p-3 gap-2 min-h-0 overflow-auto rounded-lg border border-border bg-card text-card-foreground" data-testid="pipeline-output">
-      {rows.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {status === 'running'
-            ? 'Pipeline running — the summary appears when it finishes.'
-            : 'No pipeline output yet — run a pipeline from the Pipeline tab.'}
-        </p>
-      ) : (
+      {rows.length === 0 ? null : (
         <>
           <div className="flex items-start gap-3">
           <p className="flex-1 min-w-0 text-xs text-muted-foreground">

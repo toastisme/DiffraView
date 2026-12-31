@@ -217,7 +217,7 @@ export function RotationScaleTab() {
         <div className="flex flex-wrap items-center gap-4">
           <div>
             {status !== Status.Loading ? (
-              <Button onClick={scale} disabled={anyInvalid}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop: "0px" }} />Run </Button>
+              <Button onClick={scale} disabled={!enabled || anyInvalid}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop: "0px" }} />Run </Button>
             ) : (
               <Button onClick={cancelScale}><FontAwesomeIcon icon={faStop} style={{ marginRight: '5px', marginTop: "0px" }} />Stop </Button>
             )}

@@ -74,9 +74,9 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await page.getByTestId("pipeline-graph-tab").click();
   await expect(page.getByTestId("graph-node-find_spots")).toBeVisible();
 
-  // Each node has its tab at once, disabled until data is imported
+  // Each node has its tab at once, open before data is imported
   expect(await tabNames(page)).toEqual(["Import", "Find Spots"]);
-  await expect(algorithmTab(page, "Find Spots")).toBeDisabled();
+  await expect(algorithmTab(page, "Find Spots")).toBeEnabled();
 
   await page.waitForTimeout(2000);
   const images = fs.readdirSync(imageDir).sort().map((n) => path.join(imageDir, n));

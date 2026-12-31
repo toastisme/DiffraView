@@ -150,10 +150,7 @@ export function RotationAlgorithmTabs() {
     const node = selectedNodeId ? nodes.get(selectedNodeId) : undefined;
     const value = node && nodeTabValue(node);
     if (!node || !value || !tabValues.has(value)) return;
-    // A step tab only once there is data to run it on
-    if (capabilities.experimentType !== null || isScript(node) || value === "import") {
-      setActiveTab(value);
-    }
+    setActiveTab(value);
   }, [selectedNodeId]);
 
   useEffect(() => {
@@ -183,7 +180,7 @@ export function RotationAlgorithmTabs() {
           </StepTabMenu>
         ) : (
           <StepTabMenu key={t.tab.value} nodeId={tabNode.get(t.tab.value)}>
-          <ProgressTabTrigger value={t.tab.value} progress={states[t.tab.step].progress} disabled={!states[t.tab.step].enabled && runningTab !== t.tab.value} className={triggerClassName(tabStatus(t.tab.value, states[t.tab.step].status))} data-testid={`tab-${t.tab.value}`}>
+          <ProgressTabTrigger value={t.tab.value} progress={states[t.tab.step].progress} className={triggerClassName(tabStatus(t.tab.value, states[t.tab.step].status))} data-testid={`tab-${t.tab.value}`}>
             <TabLoadingIndicator loading={states[t.tab.step].status === Status.Loading || runningTab === t.tab.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={t.tab.icon} style={{ marginRight: '5px', marginTop: "0px" }} />{t.tab.label}
           </ProgressTabTrigger>

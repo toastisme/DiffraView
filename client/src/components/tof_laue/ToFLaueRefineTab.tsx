@@ -162,7 +162,7 @@ export function ToFLaueRefineTab(){
             <div className="flex flex-wrap items-center gap-4">
               <div>
                 { status !== Status.Loading? (
-                <Button onClick={refine}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop:"0px"}}/>Run </Button>
+                <Button onClick={refine} disabled={!refineState.enabled}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop:"0px"}}/>Run </Button>
                 ) : (
                 <Button onClick={cancelRefine}><FontAwesomeIcon icon={faStop} style={{ marginRight: '5px', marginTop:"0px"}}/>Stop </Button>
                 )

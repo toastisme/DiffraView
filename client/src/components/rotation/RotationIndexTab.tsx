@@ -228,7 +228,7 @@ export function RotationIndexTab() {
             {(status === Status.Loading && !runningBravaisSettings) ? (
               <Button onClick={cancelIndex}><FontAwesomeIcon icon={faStop} style={{ marginRight: '5px', marginTop: "0px" }} />Stop </Button>
             ) : (
-              <Button onClick={index}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop: "0px" }} />Run </Button>
+              <Button onClick={index} disabled={!enabled}><FontAwesomeIcon icon={faPlay} style={{ marginRight: '5px', marginTop: "0px" }} />Run </Button>
             )}
           </div>
           <div>

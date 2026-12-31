@@ -220,7 +220,7 @@ export function ToFLaueAlgorithmTabs() {
           const loading = states[step].status === Status.Loading || runningTab === value;
           return (
             <StepTabMenu key={value} nodeId={tabNode.get(value)}>
-            <ProgressTabTrigger value={value} progress={states[step].progress} disabled={!states[step].enabled && runningTab !== value} className={triggerClassName(loading ? Status.Loading : tabStatus(value, states[step].status))} data-testid={`tab-${value}`}>
+            <ProgressTabTrigger value={value} progress={states[step].progress} disabled={!usePipeline && !states[step].enabled && runningTab !== value} className={triggerClassName(loading ? Status.Loading : tabStatus(value, states[step].status))} data-testid={`tab-${value}`}>
               <TabLoadingIndicator loading={loading} onCancel={cancelActiveTask} />
               <FontAwesomeIcon icon={icon} style={{ marginRight: '5px', marginTop: "0px" }} />{label}
             </ProgressTabTrigger>

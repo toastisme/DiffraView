@@ -1,14 +1,16 @@
 import { Network } from "lucide-react"
-import { TabsTrigger } from "@/components/ui/tabs"
+import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
+import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { GraphCanvas } from "./GraphCanvas"
 
 // Also a viewer tab while a plugin's actions page fills the algorithm panel
 export function PipelineGraphTrigger({ testId = "pipeline-graph-tab" }: { testId?: string }) {
+  const { pipeline, pipelineLoads } = usePipelineContext()
   return (
-    <TabsTrigger value="pipeline_graph" className="flex-1" data-testid={testId}>
+    <ProgressTabTrigger value="pipeline_graph" progress={0} flash={pipeline ? pipelineLoads : 0} className="flex-1" data-testid={testId}>
       <Network className="size-4 mr-1.5" />
-      Pipeline Designer
-    </TabsTrigger>
+      Pipeline Graph
+    </ProgressTabTrigger>
   )
 }
 

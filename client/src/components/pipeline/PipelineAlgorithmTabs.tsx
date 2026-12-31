@@ -13,8 +13,10 @@ import { PipelineOutputPanel, PipelineOutputTrigger } from "./PipelineOutputTab"
 export function PipelineAlgorithmTabs() {
   const { capabilities } = useRootContext()
   const hasPipeline = capabilities.experimentType === null || capabilities.features.includes("pipeline")
-  const { pipelineTab: tab, setPipelineTab: setTab } = usePipelineContext()
-  const value = hasPipeline ? tab : "pipeline_output"
+  const { pipelineTab: tab, setPipelineTab: setTab, summary } = usePipelineContext()
+  // Pipeline Report is disabled until there is a report
+  const hasReport = !!summary?.rows?.length
+  const value = !hasPipeline ? "pipeline_output" : tab === "pipeline_output" && !hasReport ? "pipeline-setup" : tab
 
   const panels: { id: string; panel: ReactNode }[] = [
     ...(hasPipeline

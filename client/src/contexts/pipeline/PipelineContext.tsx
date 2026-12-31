@@ -207,7 +207,7 @@ interface PipelineContextType {
   // The Pipeline view's tab (pipeline-setup, pipeline_graph, pipeline_output)
   pipelineTab: string
   setPipelineTab: (tab: string) => void
-  // A node Pipeline Designer centres on (seq: each request, so the same node again)
+  // A node Pipeline Graph centres on (seq: each request, so the same node again)
   focusNode: { id: string; seq: number } | null
   requestFocus: (id: string) => void
   // Nodes the followed run failed, until run again from their tab

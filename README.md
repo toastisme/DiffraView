@@ -357,19 +357,23 @@ export formats), the processing report and summary table, and writes
     (`PipelineSetupTab`) starts, loads and saves pipelines, and runs and
     follows them; its Input and Output are the images and processing folder,
     Processing Settings the host, and Input Parameters every other option
-    (xia2's, TOF corrections, Mantid, export). Pipeline Designer is the graph
+    (xia2's, TOF corrections, Mantid, export). Pipeline Graph is the graph
     (`GraphCanvas`): drag from a node's output to link it or to add a node,
     right-click for menus (add node, group, remove a link; a node's Show
     Tab in Details). Right-clicking a Details tab offers Show Step in
-    Pipeline, which picks its node in Pipeline Designer and centres on it
-    (`pipeline/useShowNode.ts`, `StepTabMenu`). Pipeline Report
-    (shown in every mode) is the summary table and processing report;
+    Pipeline, which picks its node in Pipeline Graph and centres on it
+    (`pipeline/useShowNode.ts`, `StepTabMenu`); it flashes when a pipeline
+    is loaded (`ProgressTabTrigger`'s `flash`, for updates too quick for a
+    spinner). Pipeline Report
+    (shown in every mode, disabled until a run has results) is the summary
+    table and processing report;
     right-click a row to open its dataset here (switching to Details). The
-    Pipeline and Pipeline Designer tabs are shown before import and in modes
+    Pipeline and Pipeline Graph tabs are shown before import and in modes
     with pipelines.
   - **Details**: Import and a tab for each pipeline node, in pipeline order,
-    as soon as a pipeline is loaded or a node added (before import too,
-    disabled until there is data). A script node has a Script tab;
+    as soon as a pipeline is loaded or a node added (before import too). Every
+    node's tab can be opened at any time; its Run button waits until the step
+    can run. A script node has a Script tab;
     `symmetry` shares Integrate's (where symmetry is run) and
     `export_scaled` Scale's. Picking a node in the graph picks its tab.
   - **Images and the processing folder, as in Import:** a run's Images are

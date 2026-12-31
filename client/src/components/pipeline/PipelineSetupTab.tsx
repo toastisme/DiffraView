@@ -461,7 +461,7 @@ export function PipelineSetupTrigger() {
 export function PipelineSetupTab() {
   const { serverWS, setAlgorithmView } = useRootContext()
   const {
-    pipeline, setPipeline, setSelectedNodeId, graphPath, savedInputs, applySavedInputs, nodeTypes, templates, scripts, run, runs, datasets, stepResults, activeStep, log, error,
+    pipeline, setPipeline, setSelectedNodeId, setPipelineTab, graphPath, savedInputs, applySavedInputs, nodeTypes, templates, scripts, run, runs, datasets, stepResults, activeStep, log, error,
     setError, hosts, running,
     imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
     determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
@@ -607,9 +607,22 @@ export function PipelineSetupTab() {
           </div>
         </div>
         {pipeline && (
-          <p className="text-sm text-muted-foreground truncate" title={graphPath ?? undefined}>
-            {graphPath ? `Pipeline file: ${graphPath}` : "Not saved"}
-          </p>
+          <div className="flex items-center gap-2 min-w-0 text-sm text-muted-foreground">
+            <Button
+              variant="secondary"
+              size="sm"
+              className={`${NODE_STATUS_BG} shrink-0`}
+              style={{ color: `rgb(${PROGRESS_FROM.join(",")})` }}
+              onClick={() => {
+                setPipelineTab("pipeline_graph")
+                setAlgorithmView("pipeline")
+              }}
+              data-testid="pipeline-loaded"
+            >
+              Pipeline loaded
+            </Button>
+            {graphPath && <span className="truncate" title={graphPath}>{graphPath}</span>}
+          </div>
         )}
 
         <div className="border-t border-border pt-3">
