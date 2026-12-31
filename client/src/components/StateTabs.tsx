@@ -3,7 +3,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { ScrollableTabsList } from "@/components/ui/ScrollableTabsList"
 import { useRootContext } from "@/contexts/RootContext"
 import { ViewerName } from "@/lib/protocol"
-import { showsViewer, VIEWER_TABS } from "./viewers/registry"
+import { isOptionalViewer, showsViewer, VIEWER_TABS } from "./viewers/registry"
 import { usePluginContext } from "@/contexts/PluginContext"
 import { pluginTabId, PluginViewerPanel, PluginViewerTrigger } from "./viewers/PluginViewerTab"
 import { PipelineGraphPanel, PipelineGraphTrigger } from "./pipeline/PipelineGraphTab"
@@ -14,14 +14,14 @@ import { PipelineGraphPanel, PipelineGraphTrigger } from "./pipeline/PipelineGra
 // algorithm panel the pipeline graph is a viewer tab.
 export function StateTabs() {
 
-  const { activeStateTab, setActiveStateTab, capabilities } = useRootContext();
+  const { activeStateTab, setActiveStateTab, capabilities, openViewers, closeViewer } = useRootContext();
   const { pluginViewerTabs, activePlugin } = usePluginContext();
   const graphTab = activePlugin !== null
     && (capabilities.experimentType === null || capabilities.features.includes("pipeline"));
 
-  const available = VIEWER_TABS.filter((tab) => showsViewer(tab.id, capabilities));
+  const available = VIEWER_TABS.filter((tab) => showsViewer(tab.id, capabilities, openViewers));
   const offered = (id: ViewerName) =>
-    showsViewer(id, capabilities) || pluginViewerTabs.some((tab) => pluginTabId(tab) === id)
+    showsViewer(id, capabilities, openViewers) || pluginViewerTabs.some((tab) => pluginTabId(tab) === id)
     || (graphTab && id === "pipeline_graph");
 
   // Fall back to the first viewer if the active one is no longer offered
@@ -29,7 +29,7 @@ export function StateTabs() {
     if (!offered(activeStateTab)) {
       setActiveStateTab(available[0]?.id ?? "experiment_viewer");
     }
-  }, [capabilities, pluginViewerTabs, graphTab]);
+  }, [capabilities, pluginViewerTabs, graphTab, openViewers]);
 
   const panels = [
     ...VIEWER_TABS.map(({ id, Panel }) => ({ id, panel: <Panel /> })),
@@ -43,7 +43,9 @@ export function StateTabs() {
       value={activeStateTab}
       onValueChange={(value) => setActiveStateTab(value as ViewerName)}>
       <ScrollableTabsList className="flex gap-2 xl:gap-5 w-full">
-        {available.map(({ id, Trigger }) => <Trigger key={id} />)}
+        {available.map(({ id, Trigger }) => (
+          <Trigger key={id} onClose={isOptionalViewer(id) ? () => closeViewer(id) : undefined} />
+        ))}
         {graphTab && <PipelineGraphTrigger testId="pipeline-graph-viewer-tab" />}
         {pluginViewerTabs.map((tab) => <PluginViewerTrigger key={tab.id} tab={tab} />)}
       </ScrollableTabsList>

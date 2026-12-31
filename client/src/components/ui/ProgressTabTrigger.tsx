@@ -2,6 +2,8 @@ import React from "react";
 import { TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/hooks/useTheme";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faXmark } from "@fortawesome/free-solid-svg-icons";
 
 // Inject shimmer keyframes once at module load
 const shimmerStyleEl = document.createElement("style");
@@ -21,6 +23,8 @@ interface ProgressTabTriggerProps extends React.ComponentProps<typeof TabsTrigge
   progress: number;
   /** Change (from 0) to flash the tab once, for updates too quick for a spinner */
   flash?: number;
+  /** Shows a close button on hover */
+  onClose?: () => void;
 }
 
 const HIGHLIGHT = "rgba(255,255,255,0.32)";
@@ -29,11 +33,11 @@ const FLASH_LIGHT = "rgba(15,23,42,0.25)";
 export const ProgressTabTrigger = React.forwardRef<
   React.ElementRef<typeof TabsTrigger>,
   ProgressTabTriggerProps
->(function ProgressTabTrigger({ progress, flash = 0, style, className, children, ...props }, ref) {
+>(function ProgressTabTrigger({ progress, flash = 0, onClose, style, className, children, ...props }, ref) {
   const { isDark } = useTheme();
   // overflow: hidden lets a flex item shrink below its label; min-w-fit stops that
   return (
-    <TabsTrigger ref={ref} style={{ position: "relative", overflow: "hidden", ...style }} className={cn("min-w-fit", className)} {...props}>
+    <TabsTrigger ref={ref} style={{ position: "relative", overflow: "hidden", ...style }} className={cn("min-w-fit group", className)} {...props}>
       {progress > 0 && (
         <span
           style={{
@@ -64,6 +68,25 @@ export const ProgressTabTrigger = React.forwardRef<
         />
       )}
       {children}
+      {onClose && (
+        <span
+          role="button"
+          aria-label="Close tab"
+          title="Close"
+          data-testid="close-tab"
+          className="ml-1.5 -mr-1 inline-flex size-4 items-center justify-center rounded-sm opacity-0 pointer-events-auto group-hover:opacity-70 group-disabled:opacity-100 hover:!opacity-100 hover:bg-muted-foreground/20"
+          // Radix tabs select on pointer down
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onClose();
+          }}
+        >
+          <FontAwesomeIcon icon={faXmark} className="size-3" />
+        </span>
+      )}
     </TabsTrigger>
   );
 });

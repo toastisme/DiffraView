@@ -72,9 +72,14 @@ test("import SXD NaCl: Browse button shows filename and log is populated", async
     page.getByRole("button", { name: "sxd_nacl_run.nxs" })
   ).toBeVisible({ timeout: 120_000 });
 
-  // A TOF dataset adds the planner and profiler (session.capabilities)
-  await expect(page.getByRole("tab", { name: "Experiment Planner" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Integration Profiler" })).toBeVisible();
+  // A TOF dataset offers the planner and profiler in the Utils menu, as tabs
+  // only once opened there
+  await expect(page.getByRole("tab", { name: "Experiment Planner" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Integration Profiler" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Utils" }).click();
+  await expect(page.getByTestId("open-experiment_planner")).toBeVisible();
+  await expect(page.getByTestId("open-integration_profiler")).toBeVisible();
+  await page.keyboard.press("Escape");
   for (const step of ["Find Spots", "Index", "Refine", "Integrate"]) {
     await expect(page.getByRole("tab", { name: step, exact: true })).toBeVisible();
   }

@@ -34,7 +34,7 @@ class ReflectionModel:
 
         if update_cache:
             self.reflection_table_raw = reflection_table_raw
-        return self.reflection_table_raw
+        return reflection_table_raw
 
     def _match_imageset_ids(self, table):
         """

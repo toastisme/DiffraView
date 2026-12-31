@@ -8,6 +8,7 @@ import { ToFLaueReflectionTableSheet } from "@/components/tof_laue/ToFLaueReflec
 import { RotationAlgorithmTabs } from "@/components/rotation/RotationAlgorithmTabs"
 import { RotationReflectionTableSheet } from "@/components/rotation/RotationReflectionTable"
 import { RotationUtilsDialogs, RotationUtilsMenuItems } from "@/components/rotation/RotationUtilsMenu"
+import { ToFLaueUtilsMenuItems } from "@/components/tof_laue/ToFLaueUtilsMenu"
 import { PipelineAlgorithmTabs } from "@/components/pipeline/PipelineAlgorithmTabs"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 
@@ -32,7 +33,7 @@ const MODE_COMPONENTS: Record<ModeName, ModeComponents> = {
   tof_laue: {
     AlgorithmTabs: ToFLaueAlgorithmTabs,
     ReflectionTableSheet: ToFLaueReflectionTableSheet,
-    UtilsMenuItems: Nothing,
+    UtilsMenuItems: ToFLaueUtilsMenuItems,
     UtilsDialogs: Nothing,
   },
   rotation: {

@@ -17,11 +17,12 @@ import { viewerUrl } from "@/lib/server"
 import { serverMessage } from "@/lib/protocol"
 import { useSyncHidden } from "./useSyncHidden"
 
-export function ExperimentPlannerTrigger() {
+export function ExperimentPlannerTrigger({ onClose }: { onClose?: () => void }) {
   const { serverWS } = useRootContext();
   const { status, progress, enabled } = useExperimentPlannerContext();
   return (
     <ProgressTabTrigger
+      onClose={onClose}
       progress={progress}
       className={status === Status.Loading ? "border border-foreground flex-1" : "flex-1"}
       value="experiment_planner"

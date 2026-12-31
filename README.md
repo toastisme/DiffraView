@@ -167,6 +167,11 @@ produced them, so each processing step can be run by a different program.
     `refined_cell.cif` / `.mmcif` / `.p4p` (`output.*` are set by DiffraView
     from `formats`), and sends the input and refined cells with their
     standard uncertainties. The refined experiments are not used by later steps.
+    TOF/Laue adds Experiment Planner and Integration Profiler
+    (`ToFLaueUtilsMenu`): those viewers' tabs are hidden until opened here,
+    and closed from the tab's ✕ on hover (`OPTIONAL_VIEWERS` in
+    `components/viewers/registry.ts`, `openViewers` in `RootContext`; their
+    panels stay mounted).
 - The Scale tab's Export saves the scaled reflections unmerged
   (`export_scaled`, dials.export, with the Integrate tab's export options, as
   MTZ or SHELX `.hkl`) or merged (dials.merge, MTZ only). Both are steps that

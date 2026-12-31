@@ -21,10 +21,11 @@ function borderClass(status: Status, base: string): string {
   return base;
 }
 
-export function IntegrationProfilerTrigger() {
+export function IntegrationProfilerTrigger({ onClose }: { onClose?: () => void }) {
   const { status, progress, enabled } = useIntegrationProfilerContext();
   return (
     <ProgressTabTrigger
+      onClose={onClose}
       progress={progress}
       className={borderClass(status, "flex-1")}
       value="integration_profiler"

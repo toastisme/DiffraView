@@ -8,6 +8,8 @@ export function ErrorHandler() {
   useEffect(() => {
     // Set up the global error handler
     window.onerror = function(message, source, lineno, colno, error) {
+      // A browser notice, not an error: the sizes are delivered next frame
+      if (typeof message === "string" && message.includes("ResizeObserver loop")) return true;
       console.log("onError");
       toast({
         title: "An error occurred",

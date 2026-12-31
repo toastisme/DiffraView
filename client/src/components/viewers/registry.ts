@@ -9,7 +9,7 @@ import { Capabilities } from "@/lib/protocol"
 export interface ViewerTab {
   id: ViewerName;
   // Tab button, showing the viewer's status and progress
-  Trigger: ComponentType;
+  Trigger: ComponentType<{ onClose?: () => void }>;
   // Viewer contents; always mounted, as the embedded viewers must stay
   // connected to the server
   Panel: ComponentType;
@@ -25,6 +25,14 @@ export const VIEWER_TABS: ViewerTab[] = [
   { id: "integration_profiler", Trigger: IntegrationProfilerTrigger, Panel: IntegrationProfilerPanel },
 ];
 
-export function showsViewer(id: ViewerName, capabilities: Capabilities): boolean {
-  return capabilities.viewers.includes(id)
+// Hidden until opened from the Utils menu; their tabs can be closed
+export const OPTIONAL_VIEWERS: { id: ViewerName; label: string }[] = [
+  { id: "experiment_planner", label: "Experiment Planner" },
+  { id: "integration_profiler", label: "Integration Profiler" },
+];
+
+export const isOptionalViewer = (id: ViewerName) => OPTIONAL_VIEWERS.some((v) => v.id === id)
+
+export function showsViewer(id: ViewerName, capabilities: Capabilities, openViewers: ViewerName[]): boolean {
+  return capabilities.viewers.includes(id) && (!isOptionalViewer(id) || openViewers.includes(id))
 }

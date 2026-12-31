@@ -45,6 +45,10 @@ interface RootContextType {
     setShowCalculatedIntegratedReflections: React.Dispatch<React.SetStateAction<boolean>>,
 	setActiveStateTab: React.Dispatch<React.SetStateAction<ViewerName>>;
   activeStateTab: ViewerName
+  // Viewers opened from the Utils menu (OPTIONAL_VIEWERS), shown as closable tabs
+  openViewers: ViewerName[]
+  openViewer: (id: ViewerName) => void
+  closeViewer: (id: ViewerName) => void
   // What the loaded dataset supports (backends, steps, viewers, features)
   capabilities: Capabilities
   // Payload of a workflow.run message, run by the step's backend
@@ -125,6 +129,12 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   const [reflectionTableEnabled, setReflectionTableEnabled] = useState<boolean>(false);
   const [showCalculatedIntegratedReflections, setShowCalculatedIntegratedReflections] = useState<boolean>(false);
   const [activeStateTab, setActiveStateTab] = useState<ViewerName>("experiment_viewer");
+  const [openViewers, setOpenViewers] = useState<ViewerName[]>([]);
+  const openViewer = (id: ViewerName) => {
+    setOpenViewers((open) => (open.includes(id) ? open : [...open, id]));
+    setActiveStateTab(id);
+  };
+  const closeViewer = (id: ViewerName) => setOpenViewers((open) => open.filter((v) => v !== id));
   const [capabilities, setCapabilities] = useState<Capabilities>(DEFAULT_CAPABILITIES);
   const [activeAlgorithmTab, setActiveAlgorithmTab] = useState<string>("import");
   const [algorithmView, setAlgorithmView] = useState<AlgorithmView>("pipeline");
@@ -520,6 +530,9 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
 	setShowCalculatedIntegratedReflections,
 	setActiveStateTab,
   activeStateTab,
+  openViewers,
+  openViewer,
+  closeViewer,
   capabilities,
   stepPayload,
   backendFor,
