@@ -256,30 +256,31 @@ async def run_rotation_pipeline(images, work_dir):
 
         gui_msgs, _ = await c.run_until_quiet(
             "workflow.run",
-            until=state_seen("integrate", has="log"),
+            until=state_seen("symmetry", has="log"),
             step="symmetry",
             args={"normalisation": "ml_iso", "min_cc_half": "0.6"},
         )
-        assert last_params(gui_msgs, "integrate")["status"] == "Default"
-        assert "Best solution" in last_params(gui_msgs, "integrate")["log"]
-        integrate_params = last_params(gui_msgs, "integrate")
-        assert integrate_params["symmetryResultsOpen"] is True
-        candidates = integrate_params["symmetryCandidates"]
+        symmetry_params = last_params(gui_msgs, "symmetry")
+        assert symmetry_params["status"] == "Default"
+        assert "Best solution" in symmetry_params["log"]
+        assert symmetry_params["symmetryResultsOpen"] is True
+        candidates = symmetry_params["symmetryCandidates"]
         assert candidates[0]["recommended"] == "*"
         assert candidates[-1]["pattersonGroup"] == "P -1"
         # Nothing is applied until a candidate is chosen
-        assert set(integrate_params["exportSpaceGroups"]) == {"integrate"}
+        assert not any(gui_key(m) == "integrate" for m in gui_msgs)
 
         async def apply_symmetry(candidate_id):
             gui_msgs, viewer_msgs = await c.run_step(
                 "workflow.run",
-                "integrate",
+                "symmetry",
                 300,
                 step="apply_symmetry",
                 after=viewer_got("rlv", "experiment.update"),
                 id=candidate_id,
             )
-            assert last_params(gui_msgs, "integrate")["status"] == "Default"
+            assert last_params(gui_msgs, "symmetry")["status"] == "Default"
+            assert last_params(gui_msgs, "symmetry")["symmetryCandidates"] == candidates
             assert "calculatedReflectionTable" in last_params(gui_msgs, "root")
             assert ("rlv", "reflections.update_calculated") in viewer_msgs
             assert ("experiment_viewer", "reflections.update_calculated") in viewer_msgs
@@ -350,8 +351,8 @@ async def run_rotation_pipeline(images, work_dir):
             "log": "",
             "status": "Default",
             "reportAvailable": False,
-            "exportEnabled": False,
         }
+        assert last_params(gui_msgs_applied, "export_scaled")["enabled"] is False
         assert "scale" in caps["backends"]["DIALS"]
         gui_msgs, _ = await c.run_step(
             "workflow.run",
@@ -380,7 +381,7 @@ async def run_rotation_pipeline(images, work_dir):
             str(scaled[0].crystal.get_space_group().info())
             == (space_groups["apply_symmetry"])
         )
-        assert scale_params["exportEnabled"] is True
+        assert last_params(gui_msgs, "export_scaled")["enabled"] is True
 
         # Utils > Refine Cell (2θ), of the scaled or integrated files
         assert last_params(gui_msgs, "two_theta_refine") == {
@@ -432,16 +433,16 @@ async def run_rotation_pipeline(images, work_dir):
         for step, filename, args in exports:
             gui_msgs, _ = await c.run_step(
                 "workflow.run",
-                "scale",
+                "export_scaled",
                 300,
                 step=step,
                 args=args,
                 paths=[str(work_dir / filename)],
             )
-            export_params = last_params(gui_msgs, "scale")
+            # The Export tab, with the program's own log
+            export_params = last_params(gui_msgs, "export_scaled")
             assert export_params["status"] == "Default"
-            # The tab keeps the scale log
-            assert "Summary of merging statistics" in export_params["log"]
+            assert export_params["log"]
             if filename.endswith(".hkl"):
                 assert (work_dir / filename).stat().st_size > 0
                 continue
@@ -476,9 +477,8 @@ async def run_rotation_pipeline(images, work_dir):
         assert capabilities(gui_msgs)["experimentType"] == "ROTATION"
         assert last_params(gui_msgs, "find_spots")["numImages"] == len(images)
         integrate_params = last_params(gui_msgs, "integrate")
-        assert integrate_params["exportEnabled"] is True
         assert integrate_params["exportSpaceGroups"] == space_groups
-        assert integrate_params["symmetryCandidates"] == candidates
+        assert last_params(gui_msgs, "symmetry")["symmetryCandidates"] == candidates
         assert last_params(gui_msgs, "import")["crystalSummary"] == applied_summary
         assert "calculatedReflectionTable" in last_params(gui_msgs, "root")
         scale_params = last_params(gui_msgs, "scale")

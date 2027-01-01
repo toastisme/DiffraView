@@ -58,13 +58,24 @@
    }
   },
   {
+   "id": "symmetry",
+   "kind": "symmetry",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 1200,
+    "y": 0
+   }
+  },
+  {
    "id": "scale",
    "kind": "scale",
    "implementation": "dials",
    "params": {},
    "label": "",
    "ui": {
-    "x": 1200,
+    "x": 1440,
     "y": 0
    }
   },
@@ -75,7 +86,7 @@
    "params": {},
    "label": "",
    "ui": {
-    "x": 1440,
+    "x": 1680,
     "y": 0
    }
   }
@@ -124,27 +135,39 @@
    "target_slot": "reflections"
   },
   {
-   "source": "integrate",
+   "source": "scale",
    "source_slot": "experiments",
-   "target": "scale",
+   "target": "export_scaled",
    "target_slot": "experiments"
   },
   {
-   "source": "integrate",
+   "source": "scale",
    "source_slot": "reflections",
-   "target": "scale",
+   "target": "export_scaled",
    "target_slot": "reflections"
   },
   {
-   "source": "scale",
+   "source": "integrate",
    "source_slot": "experiments",
-   "target": "export_scaled",
+   "target": "symmetry",
    "target_slot": "experiments"
   },
   {
-   "source": "scale",
+   "source": "symmetry",
+   "source_slot": "experiments",
+   "target": "scale",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "integrate",
    "source_slot": "reflections",
-   "target": "export_scaled",
+   "target": "symmetry",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "symmetry",
+   "source_slot": "reflections",
+   "target": "scale",
    "target_slot": "reflections"
   }
  ],

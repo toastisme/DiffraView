@@ -6,11 +6,13 @@ import { useRotationIndexContext } from "@/contexts/rotation/RotationIndexContex
 import { useRotationRefineContext } from "@/contexts/rotation/RotationRefineContext"
 import { useRotationIntegrateContext } from "@/contexts/rotation/RotationIntegrateContext"
 import { useRotationScaleContext } from "@/contexts/rotation/RotationScaleContext"
+import { useRotationExportContext } from "@/contexts/rotation/RotationExportContext"
+import { useRotationSymmetryContext } from "@/contexts/rotation/RotationSymmetryContext"
 import { serverMessage, StepName } from "@/lib/protocol"
 import { steps } from "@/lib/pipelineGraph"
-import { findSpotsArgs, indexArgs, integrateArgs, refineArgs, scaleArgs, StepArgs } from "./rotationStepArgs"
+import { findSpotsArgs, indexArgs, integrateArgs, mergeArgs, refineArgs, scaleArgs, StepArgs, symmetryArgs, unmergedExportArgs } from "./rotationStepArgs"
 
-type TabStep = "find_spots" | "index" | "refine" | "integrate" | "scale"
+type TabStep = "find_spots" | "index" | "refine" | "integrate" | "symmetry" | "scale" | "export_scaled" | "merge"
 
 // Pipeline Setup's processing inputs, not the index node's
 const SHARED_INDEX_ARGS = ["unit_cell", "space_group"]
@@ -33,6 +35,8 @@ export function RotationPipelineSync() {
   const refine = useRotationRefineContext()
   const integrate = useRotationIntegrateContext()
   const scale = useRotationScaleContext()
+  const exportState = useRotationExportContext()
+  const symmetry = useRotationSymmetryContext()
 
   const indexed = indexArgs(index)
   SHARED_INDEX_ARGS.forEach((key) => delete indexed[key])
@@ -41,7 +45,11 @@ export function RotationPipelineSync() {
     index: indexed,
     refine: refineArgs(refine),
     integrate: integrateArgs(integrate),
+    symmetry: symmetryArgs(symmetry.params, symmetry.advancedOptions),
     scale: scaleArgs(scale.params, scale.advancedOptions),
+    // The Export tab's options are one program's at a time
+    export_scaled: unmergedExportArgs(exportState.unmergedParams, exportState.exportType === "unmerged" ? exportState.advancedOptions : []),
+    merge: mergeArgs(exportState.mergeParams, exportState.exportType === "merged" ? exportState.advancedOptions : []),
   }
   const argsKey = JSON.stringify(args)
 

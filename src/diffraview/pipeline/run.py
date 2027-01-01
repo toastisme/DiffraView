@@ -30,6 +30,15 @@ from .run_spec import RunSpec, run_dir, status_path
 from .step import StepResult
 
 CHAIN_ATTRS = dict(CHAIN_STEPS)
+# symmetry_step.SymmetryStep.output_descriptors
+SYMMETRY_DESCRIPTORS = (
+    "program",
+    "space_group",
+    "laue_group",
+    "unit_cell",
+    "dataset_names",
+    "excluded",
+)
 
 # How often a running job touches its heartbeat file. The status file only
 # changes between steps, and a process killed by a scheduler, the OOM killer
@@ -88,6 +97,9 @@ def step_result_json(step: str, result: StepResult, dataset: str) -> dict[str, A
         entry["adjusted"] = descriptors.get("params", {})
     if PASSED_ON_FILES in descriptors:
         entry[PASSED_ON_FILES] = descriptors[PASSED_ON_FILES]
+    if step == "symmetry":
+        # What the scale reads of it when resumed
+        entry["descriptors"] = {k: v for k, v in descriptors.items() if k in SYMMETRY_DESCRIPTORS}
     return entry
 
 
@@ -98,6 +110,7 @@ def step_result_from_json(entry: dict[str, Any]) -> StepResult:
         descriptors.update(series=entry["series"], params=entry.get("adjusted", {}))
     if entry.get(PASSED_ON_FILES):
         descriptors[PASSED_ON_FILES] = entry[PASSED_ON_FILES]
+    descriptors.update(entry.get("descriptors") or {})
     return StepResult(
         entry.get("step", ""),
         dict(entry.get("output_files") or {}),

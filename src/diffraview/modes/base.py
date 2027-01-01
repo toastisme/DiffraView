@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
 
 import os
 
@@ -68,8 +67,6 @@ class ExperimentMode:
     experiment_type: ExperimentType
     # Optional tools this mode provides (see handlers using requires=)
     features: frozenset[str] = frozenset()
-    # GUI targets of steps whose tab differs from STEP_TARGETS
-    step_targets: ClassVar[dict[StepId, str]] = {}
     # Viewer tabs the GUI shows for this mode
     viewers: tuple[str, ...] = ("experiment_viewer", "rlv")
     # Most voxels across the reciprocal space mesh, to limit memory

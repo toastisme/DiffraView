@@ -67,7 +67,7 @@ def _artefact(node: str, slot: str, path: str) -> lib_record.Artefact:
     return lib_record.Artefact(ArtefactType(DataKind.REFLECTIONS, refl_stage), path)
 
 
-def _run_from_step(step: Step) -> lib_record.Run:
+def run_from_step(step: Step) -> lib_record.Run:
     node = step.id.value
     artefacts = {}
     if step.outputs.expt:
@@ -99,7 +99,7 @@ def save(
         if step.run is not None:
             record.set_run(step.run)
         elif step.outputs is not None:
-            record.set_run(_run_from_step(step))
+            record.set_run(run_from_step(step))
             ran.append(step)
     for key, value in zip(_EXTRAS, (descriptions, source, mask)):
         if value:

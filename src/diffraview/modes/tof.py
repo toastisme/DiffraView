@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
 
 import cctbx.array_family.flex
 import dials.algorithms.rs_mapper as recviewer
@@ -19,7 +18,7 @@ from dxtbx.serialize import load
 from os.path import isfile, join
 from typing import Tuple
 from ..app_types import ExperimentType, Status
-from ..processing.steps import StepId
+from ..processing.steps import STEP_TARGETS, StepId
 from .base import ExperimentMode
 from .tof_planner import TOFPlanner
 from .tof_profiler import TOFProfiler
@@ -43,7 +42,6 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
     )
     viewers = ("experiment_viewer", "rlv", "experiment_planner", "integration_profiler")
     # Export has its own tab (rotation exports from the Scale tab)
-    step_targets: ClassVar[dict[StepId, str]] = {StepId.EXPORT_SCALED: "export_scaled"}
     # DIALS fills a grid per thread
     max_rs_grid_size = 256
     # Laue experiments have no time-of-flight scan to interpolate over
@@ -860,7 +858,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         """A step after integration: its tab, the tabs it enables and, as it
         changes the crystals (e.g. cosym's space group), the summary."""
         params, status = self._step_params(step_id)
-        output = {self.step_targets.get(step_id, step_id.value): params}
+        output = {STEP_TARGETS[step_id]: params}
         if status == Status.Failed:
             return output
         output["import"] = {"crystalSummary": self.af.get_crystal_summary()}
@@ -897,5 +895,5 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
             # Export writes no .expt/.refl: it has results if it has a run
             if steps[step_id].outputs is not None or steps[step_id].run is not None:
                 tab["log"] = self.af.get_step_log(step_id)
-            params[self.step_targets.get(step_id, step_id.value)] = tab
+            params[STEP_TARGETS[step_id]] = tab
         return params

@@ -165,7 +165,7 @@ test("Load Pipeline offers xia2 templates, then a file", async ({ page }) => {
   await page.getByTestId("template-xia2_dials").click();
   await expect(page.getByTestId("load-pipeline-menu")).toHaveCount(0);
   await page.getByTestId("pipeline-graph-tab").click();
-  for (const node of ["find_spots", "index", "refine", "integrate", "scale", "export_scaled"]) {
+  for (const node of ["find_spots", "index", "refine", "integrate", "symmetry", "scale", "export_scaled"]) {
     await expect(page.getByTestId(`graph-node-${node}`)).toBeVisible();
   }
 

@@ -172,10 +172,14 @@ produced them, so each processing step can be run by a different program.
     and closed from the tab's ✕ on hover (`OPTIONAL_VIEWERS` in
     `components/viewers/registry.ts`, `openViewers` in `RootContext`; their
     panels stay mounted).
-- The Scale tab's Export saves the scaled reflections unmerged
-  (`export_scaled`, dials.export, with the Integrate tab's export options, as
-  MTZ or SHELX `.hkl`) or merged (dials.merge, MTZ only). Both are steps that
-  read Scale's files and keep the Scale log in the tab.
+- The rotation Export tab (`RotationExportTab`, laid out as TOF's) saves the
+  scaled reflections unmerged (`export_scaled`, dials.export, as MTZ or SHELX
+  `.hkl`) or merged (`merge`, dials.merge, MTZ only), picked by its
+  Reflections choice. Both steps read Scale's files; their state target is
+  `export_scaled`, and the pipeline's `export_scaled` and `merge` nodes open
+  the tab. Its Phil files, option search and documentation are the chosen
+  program's; a reopened folder's or loaded file's params pick it
+  (`exportType`).
 - Each processing folder records which program ran each step, with what
   arguments, and the files it produced, in `diffraview_state.json`: the run
   record of [DiffraLib](diffralib/README.md) (version 2; version 1 files are still
@@ -215,11 +219,23 @@ produced them, so each processing step can be run by a different program.
     then the refiner's and integrater's final files. Scale gets the last
     `dials.scale` job in `<crystal>/scale` (its files and report are not in
     `xia2.json`), with the `dials.estimate_resolution` logs, if the crystal has one sweep (its
-    sweeps are scaled together).
+    sweeps are scaled together). Its first `dials.export` of the scaled data
+    to MTZ (`*_scaled_unmerged.mtz`, copied in) is the Export step
+    (`export_scaled`; the reflections it saved give the summary's % exported).
   - Each step's arguments come from its job's command in `xia2-debug.txt`, and
     its log joins xia2's numbered job logs (e.g. `9_` and `10_dials.refine`,
     and `dials.search_beam_position` before indexing). The Import log names
     the run and shows `xia2-summary.dat`.
+  - A run moved since it was made (`xia2.json`'s `path`): paths under its
+    old place in the copied `.expt` files (e.g. images kept in the run) are
+    moved to the new one, where that folder exists, and its job logs in
+    `xia2-debug.txt` are found where they are now.
+  - The Pipeline Report (`xia2_summary`) has a row per sweep (its Open
+    dataset opens the sweep's `dv_xia2_*` folder) and a report per crystal,
+    from xia2's own files: the crystal's final `DataFiles/<project>_<crystal>_scaled.expt/refl`
+    (else its last `dials.scale` job), the `dials.two_theta_refine` cell xia2
+    reports, and xia2's deliverables as the output files. A crystal with
+    several sweeps also gets a "scaled together" row. Nothing is written to the run.
 - Masks: the Mask button under the experiment viewer lets the user draw
   polygons on the panels. Each click adds a point, and clicking the first point
   again closes the polygon; a polygon stays on the panel it was started on.
@@ -273,14 +289,30 @@ and writes
 - **Pipelines and graph files** are DiffraLib `Pipeline` JSON
   (`pipeline/graph_chain.py`): the graph editor's positions and groups are
   in each node's and the pipeline's `ui`. Processing nodes have DiffraView's
-  step ids (`find_spots`, `index`, `refine`, `integrate`, `scale`,
-  `export_scaled`), so a run's results, logs and record are named as the
-  step tabs are. The engine runs an import node, then spot finding and any
-  prefix of indexing, refinement, integration, scaling and export, each
-  reading the one before it, by DIALS or another program
+  step ids (`find_spots`, `index`, `refine`, `integrate`, `symmetry`,
+  `scale`, `export_scaled`), so a run's results, logs and record are named
+  as the step tabs are. The engine runs an import node, then spot finding
+  and any prefix of indexing, refinement, integration, symmetry, scaling and
+  export, each reading the one before it, by DIALS or another program
   (`pipeline.node_types` lists them, from DiffraLib's specs). Before a run,
   `check_pipeline` checks this and rebuilds the edges between processing
-  nodes. Graphs saved by DiffraProc's flow graph (`{nodes, edges, groups}`)
+  nodes.
+- **Symmetry** (rotation): the `symmetry` node runs dials.symmetry, or
+  dials.cosym for several experiments, on the integrated data (the Laue group
+  and a consistent indexing; `_SymmetryRunner`, `symmetry_step.py`; the
+  node's params are passed on to either). The scale node scales its output,
+  then picks the space group from the scaled data's systematic absences (or
+  reindexes to the given space group), as xia2 does
+  (`_symmetry_then_scale`). The node may be left out: the P1 data is then
+  scaled. If it fails the chain goes on and the scale scales the P1 data,
+  saying so at the top of its log. It can't precede an XDS scale, which finds
+  the symmetry itself. A graph file without one (from before the node) gets
+  one between integrate and a DIALS scale when it is loaded
+  (`add_symmetry_node`; not for TOF data). Without a graph (DiffraProc, the
+  remote runner's switches) the node is added unless `determine_symmetry` is
+  off (`--no-symmetry`), which also removes it from a given graph and sets an
+  XDS scale's `symmetry=correct` (default `pointless`).
+- Graphs saved by DiffraProc's flow graph (`{nodes, edges, groups}`)
   are still read (`from_legacy_graph`). Inside the engine, steps keep
   DiffraProc's names (`spotfinder`, ...; `processing/manifest.py` maps them), as do
   the run's status file and DiffraProc's training code.
@@ -397,8 +429,12 @@ and writes
     as soon as a pipeline is loaded or a node added (before import too). Every
     node's tab can be opened at any time; its Run button waits until the step
     can run. A script node has a Script tab;
-    `symmetry` shares Integrate's (where symmetry is run) and
-    `export_scaled` Scale's. Picking a node in the graph picks its tab.
+    `export_scaled` and `merge` open the Export tab. Rotation's Symmetry tab
+    (`RotationSymmetryTab`; the `symmetry` node's, and after Integrate when the
+    pipeline has no such node) runs dials.symmetry on the integrated
+    files, and its Candidates table applies one (`apply_symmetry`, reindexing
+    them; Scale and Export can then read either). Both steps' state target
+    is `symmetry`, and integrating again resets it. Picking a node in the graph picks its tab.
   - **Images and the processing folder, as in Import:** a run's Images are
     image files and/or folders (`plan_datasets`): each folder, or the
     images picked from one folder, is one dataset. Importing sets them to
@@ -458,7 +494,9 @@ and writes
     folder (`.diffraview/<run>/status.json` in it or its parent,
     `runs.folder_run`) is followed as if attached, so the Pipeline tab's log,
     Pipeline Report and each node's log (tabs with no step of their own)
-    come back; not while another run is going on.
+    come back; not while another run is going on. The report is read after
+    the viewers load, so its tab shows a spinner until then
+    (`pipeline` state `summaryLoading`).
     A run that had already ended keeps its recorded state and time.
 
 #### TOF pipelines
@@ -577,7 +615,7 @@ The client and server exchange JSON over a WebSocket
   - `pipeline.run {pipeline | nodes, edges, imageDirs (image files and/or
     folders), workDir (the processing folder; the run gets its own
     `dv_<time>` folder in it), host,
-    philOverrides, processingInputs, determineSymmetry, resolutionCutoff,
+    philOverrides, processingInputs, resolutionCutoff,
     smallMolecule, detectBlanks, removeBlanks, estimateGain,
     searchBeamCentre, checkIndexingSymmetry, models, predictSamples,
     experimentType, resumeRun}` starts a run and follows it (`resumeRun`: a
@@ -608,9 +646,9 @@ The client and server exchange JSON over a WebSocket
     XSCALE, the CC1/2 cutoff), then CCP4's aimless, ctruncate and freerflag
     (DiffraLib README, "XDS" and "CCP4"). A template node's `ui.fallback` is
     the program it loads with when its own isn't here: without CCP4 the
-    export is DIALS'. Symmetry runs before a DIALS scale as in xia2, and
-    the Pipeline tab's options default to xia2's (Determine Symmetry and the
-    resolution cutoff set the XDS scale's `symmetry` and `cc_half`). A
+    export is DIALS'. xia2 DIALS has a Symmetry node before its scale, and
+    the Pipeline tab's options default to xia2's (the resolution cutoff sets
+    the XDS scale's `cc_half`). A
     template whose programs aren't installed is shown disabled with the
     reason. TOF (DIALS) is the TOF chain below.
   - `pipeline.list_runs`, `pipeline.attach {runId}`, `pipeline.detach` and

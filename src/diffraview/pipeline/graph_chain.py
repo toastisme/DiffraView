@@ -41,7 +41,9 @@ CUSTOM = "custom"
 IMPORT = "import"
 
 # The steps the engine runs: spot finding, then any prefix of the later steps
-CHAIN_STEPS = ["spotfinder", "indexer", "refiner", "integrator", "scaler", "exporter"]
+# (symmetry may be left out: the P1 data is scaled)
+CHAIN_STEPS = ["spotfinder", "indexer", "refiner", "integrator", "symmetry", "scaler", "exporter"]
+_ROTATION_OPTIONAL = {"symmetry"}
 # TOF data's (README "TOF pipelines"); cosym, lambda_norm and scale may be left out
 TOF_CHAIN_STEPS = [
     "spotfinder",
@@ -60,11 +62,16 @@ ROTATION = ExperimentType.ROTATION
 def chain_steps_for(experiment_type: ExperimentType) -> list[str]:
     return TOF_CHAIN_STEPS if experiment_type == ExperimentType.TOF else CHAIN_STEPS
 
+
+def optional_steps(experiment_type: ExperimentType) -> set[str]:
+    return set(_TOF_OPTIONAL if experiment_type == ExperimentType.TOF else _ROTATION_OPTIONAL)
+
 _LABELS = {
     "spotfinder": "Spot Finding",
     "indexer": "Indexing",
     "refiner": "Refinement",
     "integrator": "Integration",
+    "symmetry": "Symmetry",
     "cosym": "Symmetry (cosym)",
     "lambda_norm": "Wavelength Normalisation",
     "scaler": "Scaling",
@@ -175,7 +182,7 @@ def check_pipeline(
                 f"Only one {_LABELS[step]} node can run in a pipeline (id {node_id(step)!r})."
             )
     steps = sorted((by_kind[n.kind] for n in processing), key=chain.index)
-    optional = set(_TOF_OPTIONAL) if experiment_type == ExperimentType.TOF else set()
+    optional = optional_steps(experiment_type)
     integrate = next((n for n in processing if n.kind == StepKind.INTEGRATE), None)
     if integrate is not None and integrate.implementation != DIALS:
         # XDS refines as it integrates
@@ -190,7 +197,7 @@ def check_pipeline(
             + (
                 "Symmetry, Wavelength Normalisation and Scaling may be left out)."
                 if experiment_type == ExperimentType.TOF
-                else "XDS integration needs no Refinement)."
+                else "Symmetry may be left out; XDS integration needs no Refinement)."
             )
         )
     ids = [node_id(step) for step in steps]
@@ -222,6 +229,9 @@ def check_pipeline(
                 f"{backend.label} {_LABELS[step]} can't run here: is "
                 f"{backend.label} installed {where}?"
             )
+    if "symmetry" in steps and "scaler" in implementations:
+        label = get_backend(implementations["scaler"]).label
+        raise ValueError(f"{label} Scaling finds the symmetry itself: remove the Symmetry node.")
     result = build_pipeline(
         [IMPORT, *steps],
         {step: dict(nodes[node_id(step)].params) for step in steps},
@@ -242,6 +252,38 @@ def check_pipeline(
     except PipelineError as e:
         raise ValueError(f"Pipeline can't run: {e}") from e
     return result
+
+
+def add_symmetry_node(pipeline: Pipeline) -> bool:
+    """
+    Puts a Symmetry node between a rotation graph's integrate and DIALS scale
+    nodes, if it has none (graphs from before the node, when the scale found
+    the symmetry itself). Later nodes move right to make room.
+    """
+    kinds = {n.kind for n in pipeline.nodes}
+    if kinds & {StepKind.SYMMETRY, StepKind.COSYM, StepKind.LAMBDA_NORM}:
+        return False
+    integrate = next((n for n in pipeline.nodes if n.kind == StepKind.INTEGRATE), None)
+    scale = next((n for n in pipeline.nodes if n.kind == StepKind.SCALE), None)
+    if integrate is None or scale is None or scale.implementation != DIALS:
+        return False
+    reads = [e for e in pipeline.inputs_of(scale.id) if e.source == integrate.id]
+    if not reads:
+        return False
+    symmetry = Node(node_id("symmetry"), StepKind.SYMMETRY, DIALS)
+    if pipeline.has_node(symmetry.id):
+        return False
+    if "x" in scale.ui:
+        symmetry.ui = {"x": scale.ui["x"], "y": scale.ui.get("y", 0)}
+        for node in pipeline.nodes:
+            if node.ui.get("x", -1) >= scale.ui["x"] and node.id != integrate.id:
+                node.ui = {**node.ui, "x": node.ui["x"] + 240}
+    pipeline.nodes.insert(pipeline.nodes.index(scale), symmetry)
+    for edge in reads:
+        pipeline.edges.remove(edge)
+        pipeline.connect(integrate.id, edge.source_slot, symmetry.id, edge.target_slot)
+        pipeline.connect(symmetry.id, edge.source_slot, scale.id, edge.target_slot)
+    return True
 
 
 def _add_script_node(result: Pipeline, graph: Pipeline, node: Node, registry) -> None:
@@ -311,8 +353,7 @@ def pipeline_from_record(record: rec.Record | None) -> Pipeline | None:
     if not ran:
         return None
     steps = chain[: chain.index(ran[-1]) + 1]
-    if experiment_type == ExperimentType.TOF:
-        steps = [s for s in steps if s in ran or s not in _TOF_OPTIONAL]
+    steps = [s for s in steps if s in ran or s not in optional_steps(experiment_type)]
     params, implementations = {}, {}
     for step in steps:
         run = record.run(node_id(step))

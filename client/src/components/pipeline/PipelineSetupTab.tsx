@@ -464,7 +464,7 @@ export function PipelineSetupTab() {
     pipeline, setPipeline, setSelectedNodeId, setPipelineTab, graphPath, savedInputs, applySavedInputs, nodeTypes, templates, scripts, run, runs, datasets, stepResults, activeStep, log, error,
     setError, hosts, running,
     imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
-    determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
+    resolutionCutoff, setResolutionCutoff,
     smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, runPayload, dataType,
   } = usePipelineContext()
   const { status: importStatus } = useImportContext()
@@ -502,6 +502,7 @@ export function PipelineSetupTab() {
   const hasSpotFinding = kinds.has("find_spots")
   const hasIndexing = kinds.has("index")
   const hasScaling = kinds.has("scale")
+  const hasSymmetry = kinds.has("symmetry")
   const tof = dataType === "TOF"
   const mantidKinds = new Set(pipeline?.nodes.filter((n) => n.implementation === "mantid").map((n) => n.kind) ?? [])
   const remote = host !== "local"
@@ -691,7 +692,7 @@ export function PipelineSetupTab() {
           hasIndexing={hasIndexing}
           hasScaling={hasScaling}
           resolutionCutoff={resolutionCutoff}
-          determineSymmetry={determineSymmetry}
+          hasSymmetry={hasSymmetry}
           remote={remote}
           tof={tof}
         >
@@ -704,13 +705,6 @@ export function PipelineSetupTab() {
                   setResolutionCutoff(!v)
                 }}
                 title="xia2's small-molecule mode: no resolution cutoff, glide planes tested for the space group, SHELX output from export"
-              />
-            )}
-            {hasScaling && (
-              <Toggle
-                id="determine-symmetry" label="Determine Symmetry" checked={determineSymmetry} disabled={running}
-                onChange={setDetermineSymmetry}
-                title="Find the Laue group before scaling (dials.symmetry, or dials.cosym for several sweeps) and the space group after it"
               />
             )}
             {hasScaling && (

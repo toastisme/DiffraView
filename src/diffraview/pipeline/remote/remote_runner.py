@@ -53,6 +53,7 @@ def spec_from_args(args: argparse.Namespace) -> RunSpec:
             args.run_scaling,
             args.run_export,
             json.loads(args.implementations_json or "{}"),
+            not args.no_symmetry,
         ).to_json()
     return RunSpec(
         run_id=args.run_id,
@@ -116,8 +117,8 @@ def add_pipeline_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--run-scaling", action="store_true")
     parser.add_argument("--run-export", action="store_true")
     parser.add_argument("--small-molecule", action="store_true")
-    # Symmetry determination (dials.symmetry/dials.cosym + absences) before
-    # and after scaling is on by default; see pipeline_runner._symmetry_then_scale.
+    # Symmetry determination (the symmetry node, and absences after scaling)
+    # is on by default; see pipeline_runner._symmetry_then_scale.
     parser.add_argument("--no-symmetry", action="store_true")
     # Second dials.scale at the CC1/2 = 0.3 limit (resolution_step.py), on by default.
     parser.add_argument("--no-resolution-cutoff", action="store_true")

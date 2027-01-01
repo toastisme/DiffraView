@@ -125,7 +125,7 @@ class ChainResult:
     cosym_result: StepResult | None = None
     lambda_norm_result: StepResult | None = None
     scaler_result: StepResult | None = None
-    # dials.symmetry/dials.cosym before the scale (determine_symmetry). Not
+    # The symmetry node (dials.symmetry/dials.cosym) before the scale. Not
     # part of ok: when it fails the chain falls back to scaling in P1.
     symmetry_result: StepResult | None = None
     # The "DIALS Export" node (export_step.py). In per-image mode this is the
@@ -197,9 +197,12 @@ def run_import_find_index_chain(
             run_scaling,
             run_export,
             implementations,
+            determine_symmetry,
         )
+    elif not determine_symmetry:
+        pipeline = _without_symmetry(pipeline)
     used_params = _recorded_params(work_dir, resume or {})
-    step_names = record_step_names(pipeline, determine_symmetry, experiment_type)
+    step_names = record_step_names(pipeline)
     results: dict[str, StepResult] = {}
 
     def record_step(name: str, step_result: StepResult) -> None:
@@ -280,27 +283,42 @@ def pipeline_from_switches(
     run_scaling: bool = True,
     run_export: bool = False,
     implementations: dict[str, str] | None = None,
+    determine_symmetry: bool = True,
 ) -> Pipeline:
-    """The pipeline of the old run_* switches (each implying the previous)."""
-    # Symmetry runs as part of the scale node (_ScalerRunner)
+    """The pipeline of the old run_* switches (each implying the previous);
+    a symmetry node before a DIALS scale if determine_symmetry."""
+    implementations = implementations or {}
     step_names = chain_step_names(
-        run_spotfinding, run_indexing, run_refining, run_integrating, run_scaling, False, run_export
+        run_spotfinding,
+        run_indexing,
+        run_refining,
+        run_integrating,
+        run_scaling,
+        determine_symmetry and "scaler" not in implementations,
+        run_export,
     )
-    implementations = {k: v for k, v in (implementations or {}).items() if k in step_names}
+    implementations = {k: v for k, v in implementations.items() if k in step_names}
     return build_pipeline(step_names, implementations=implementations)
 
 
-def record_step_names(
-    pipeline: Pipeline, determine_symmetry: bool, experiment_type: ExperimentType = EXPERIMENT_TYPE
-) -> list[str]:
-    """The steps a run of pipeline records (symmetry runs with a rotation DIALS scale)."""
+def _without_symmetry(pipeline: Pipeline) -> Pipeline:
+    """pipeline with the symmetry node's readers reading what it read."""
+    if not pipeline.has_node("symmetry"):
+        return pipeline
+    result = Pipeline.from_json(pipeline.to_json())
+    reads = {e.target_slot: e.source for e in result.inputs_of("symmetry") if is_data_edge(e)}
+    outputs = [e for e in result.outputs_of("symmetry") if is_data_edge(e)]
+    result.remove("symmetry")
+    for edge in outputs:
+        if edge.source_slot in reads:
+            result.connect(reads[edge.source_slot], edge.source_slot, edge.target, edge.target_slot)
+    return result
+
+
+def record_step_names(pipeline: Pipeline) -> list[str]:
+    """The steps a run of pipeline records."""
     scripts_ = pipeline_scripts(pipeline)
-    names = [name for name in pipeline_steps(pipeline) if name not in scripts_]
-    dials_scale = "scaler" not in pipeline_implementations(pipeline)
-    dials_scale = dials_scale and experiment_type == EXPERIMENT_TYPE
-    if determine_symmetry and "scaler" in names and dials_scale:
-        names.insert(names.index("scaler"), "symmetry")
-    return names
+    return [name for name in pipeline_steps(pipeline) if name not in scripts_]
 
 
 def chain_step_names(
@@ -374,11 +392,11 @@ def _run_chain(
     two answers to the same question, and the user asked for the model's.
     on_step_result, if given, is called with (step_name, StepResult) after
     each step completes — e.g. to stream progress over a websocket.
-    determine_symmetry (with scaling): run dials.symmetry/dials.cosym on
-    the integrated data and scale that instead of P1, then pick the space
-    group from systematic absences -- see _symmetry_then_scale. Not reported
-    through on_step_result (it is not a graph node); its summary is prepended
-    to the scaler result's log_text.
+    The "symmetry" node runs dials.symmetry/dials.cosym on the integrated
+    data; the scale node scales that instead of P1, then picks the space
+    group from systematic absences -- see _symmetry_then_scale. Without the
+    node the P1 data is scaled. determine_symmetry: for an XDS scale, its
+    symmetry=pointless (else correct).
     resolution_cutoff (with scaling): estimate the CC1/2 = 0.3 limit on
     the scaled data and, when it lies inside the data, scale again with that
     d_min (xia2's resolution step, resolution_step.py).
@@ -443,6 +461,8 @@ class _ChainContext:
     pool: ProcessPoolExecutor | None = None
     # n_images, oscillation_deg, wavelength of the imported experiments
     scalars: tuple[int, float, float] = (0, 0.0, 0.0)
+    # Step name -> reported result, of the nodes run or resumed so far
+    results: dict[str, StepResult] = field(default_factory=dict)
     # Step name -> lines for the head of its log (params set by scripts)
     notes: dict[str, list[str]] = field(default_factory=dict)
 
@@ -772,6 +792,29 @@ class _IntegratorRunner(_StepRunner):
         return NodeOutcome(result)
 
 
+class _SymmetryRunner(_StepRunner):
+    """dials.symmetry (dials.cosym for several experiments) on the integrated
+    data. Its failure does not stop the chain: the scale then scales the P1
+    data (_symmetry_then_scale)."""
+
+    def dataset(self, inputs: NodeInputs) -> Any:
+        return ScaleDataset(
+            integrated_expt=inputs.files["integrated.expt"],
+            integrated_refl=inputs.files["integrated.refl"],
+            **self._scalars(),
+        )
+
+    def run(self, node: Node, inputs: NodeInputs) -> NodeOutcome:
+        result = self.submit(self.dataset(inputs), None, inputs.upstream)
+        summary = SymmetryOutcome.from_result(result).summary_line()
+        print(summary, flush=True)
+        notes = [summary, *self.context.take_notes(self.name)]
+        return NodeOutcome(_with_notes(result, notes, {}))
+
+    def succeeded(self, result: StepResult) -> bool:
+        return True
+
+
 class _ScalerRunner(_StepRunner):
     required = "scaled.expt"
 
@@ -791,36 +834,42 @@ class _ScalerRunner(_StepRunner):
             return super().run(node, inputs)
         context = self.context
         dataset = self.dataset(inputs)
+        symmetry_result = inputs.sources.get("symmetry")
+        upstream = context.results.get("integrator") if symmetry_result else inputs.upstream
         # Params are worked out from the P1 integrated data, as in training
         # (a scaler model's observation is built from it).
-        params = context.params_for(
-            self.name, self.step, dataset, inputs.upstream, inputs.adjustments
-        )
-        symmetry_step = (
-            SymmetryStep(
-                context.work_dir,
-                context.inputs.laue_group,
-                context.inputs.reference,
-                context.small_molecule,
-            )
-            if context.determine_symmetry
-            else None
-        )
-        result, symmetry_result = _symmetry_then_scale(
+        params = context.params_for(self.name, self.step, dataset, upstream, inputs.adjustments)
+        result, _ = _symmetry_then_scale(
             context.pool,
-            symmetry_step,
+            _symmetry_step(context) if symmetry_result else None,
             self.step,
             [dataset],
-            [inputs.upstream],
+            [upstream],
             params,
             tag=context.dataset_name,
             per_dataset_names=False,
             resolution_cutoff=context.resolution_cutoff,
             inputs=context.inputs,
+            symmetry_result=symmetry_result,
         )
-        result = _with_notes(result, context.take_notes(self.name), {})
-        extra = {"symmetry": symmetry_result} if symmetry_result is not None else {}
-        return NodeOutcome(result, extra=extra)
+        return NodeOutcome(_with_notes(result, context.take_notes(self.name), {}))
+
+
+def _symmetry_step(context: _ChainContext, args: tuple[str, ...] = ()) -> SymmetryStep:
+    return SymmetryStep(
+        context.work_dir,
+        context.inputs.laue_group,
+        context.inputs.reference,
+        context.small_molecule,
+        args,
+    )
+
+
+def _phil_args(text: str) -> tuple[str, ...]:
+    """A node's .phil as name=value arguments (one assignment per line)."""
+    lines = (line.split("#", 1)[0] for line in text.splitlines())
+    pairs = (line.split("=", 1) for line in lines if "=" in line)
+    return tuple(f"{name.strip()}={value.strip()}" for name, value in pairs)
 
 
 class _ScriptRunner:
@@ -910,6 +959,7 @@ _RUNNERS: dict[str, type[_StepRunner]] = {
     "indexer": _IndexerRunner,
     "refiner": _RefinerRunner,
     "integrator": _IntegratorRunner,
+    "symmetry": _SymmetryRunner,
     "scaler": _ScalerRunner,
     "exporter": _ExporterRunner,
     "cosym": _TOFRunner,
@@ -930,6 +980,10 @@ def _make_step(name: str, context: _ChainContext) -> Any:
         return ImportStep(work_dir=work_dir)
     if name == "exporter":
         return ExporterStep(work_dir, small_molecule=context.small_molecule)
+    if name == "symmetry":
+        args = _phil_args(context.phil_overrides.get(name, ""))
+        context.used_params[name] = dict(a.split("=", 1) for a in args)
+        return _symmetry_step(context, args)
     classes = {
         "spotfinder": SpotFinderStep,
         "indexer": IndexerStep,
@@ -984,6 +1038,7 @@ def run_pipeline(
     validate_chain([r.step for nid, r in runners.items() if nid not in script_ids])
 
     def on_result(node: Node, result: StepResult) -> None:
+        context.results[names[node.id]] = result
         if on_step_result:
             on_step_result(names[node.id], result)
 
@@ -1000,7 +1055,6 @@ def run_pipeline(
     return ChainResult(
         import_result=results["import"],
         **{f"{name}_result": results.get(name) for name in _RUNNERS if name != "import"},
-        symmetry_result=results.get("symmetry"),
         script_results={nid: r for nid, r in walked.results.items() if nid in script_ids},
     )
 
@@ -1211,7 +1265,11 @@ def _pop_pipeline(chain_kwargs: dict[str, Any]) -> Pipeline:
         if name in chain_kwargs
     }
     pipeline = chain_kwargs.pop("pipeline", None)
-    return pipeline if pipeline is not None else pipeline_from_switches(**switches)
+    if pipeline is not None:
+        return pipeline
+    return pipeline_from_switches(
+        **switches, determine_symmetry=chain_kwargs.get("determine_symmetry", True)
+    )
 
 
 def resolve_params(
@@ -1280,6 +1338,7 @@ def _symmetry_then_scale(
     per_dataset_names: bool,
     resolution_cutoff: bool = False,
     inputs: ProcessingInputs | None = None,
+    symmetry_result: StepResult | None = None,
 ) -> tuple[StepResult, StepResult | None]:
     """
     xia2's scaler order: Laue group and consistent indexing (dials.symmetry
@@ -1287,7 +1346,8 @@ def _symmetry_then_scale(
     resolution cutoff, then the space group from systematic absences
     (dials.symmetry laue_group=None).
 
-    With symmetry_step None, or when it fails, scales the P1 integrated data
+    symmetry_result: the symmetry node's, run already; else symmetry_step
+    runs here. With symmetry_step None, or when it fails, scales the P1 integrated data
     exactly as before -- a failed symmetry run makes the result no worse than
     it used to be, and says so at the top of the scaler's log.
 
@@ -1388,9 +1448,10 @@ def _symmetry_then_scale(
     if symmetry_step is None:
         return finish(with_cutoff(scale_p1)), None
 
-    symmetry_result = symmetry_step.submit_cohort_to_pool(
-        pool, datasets, upstreams=upstreams, trial_tag=tag
-    ).result()
+    if symmetry_result is None:
+        symmetry_result = symmetry_step.submit_cohort_to_pool(
+            pool, datasets, upstreams=upstreams, trial_tag=tag
+        ).result()
     outcome = SymmetryOutcome.from_result(symmetry_result)
     header.append(outcome.summary_line())
     print(header[-1], flush=True)

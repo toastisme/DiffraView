@@ -19,8 +19,10 @@ import { RotationIndexTab } from "@/components/rotation/RotationIndexTab"
 import { RotationRefineTab } from "@/components/rotation/RotationRefineTab"
 import { RotationIntegrateTab } from "@/components/rotation/RotationIntegrateTab"
 import { RotationScaleTab } from "@/components/rotation/RotationScaleTab"
+import { RotationExportTab } from "@/components/rotation/RotationExportTab"
+import { RotationSymmetryTab } from "@/components/rotation/RotationSymmetryTab"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
-import { IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust, faScaleBalanced, faCode } from '@fortawesome/free-solid-svg-icons';
+import { IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust, faScaleBalanced, faCode, faSave, faShapes } from '@fortawesome/free-solid-svg-icons';
 import { TabLoadingIndicator } from "@/components/ui/TabLoadingIndicator"
 import { useRootContext } from "@/contexts/RootContext"
 import { useImportContext } from "@/contexts/ImportContext";
@@ -29,9 +31,11 @@ import { useRotationIndexContext } from "@/contexts/rotation/RotationIndexContex
 import { useRotationRefineContext } from "@/contexts/rotation/RotationRefineContext";
 import { useRotationIntegrateContext } from "@/contexts/rotation/RotationIntegrateContext"
 import { useRotationScaleContext } from "@/contexts/rotation/RotationScaleContext"
+import { useRotationExportContext } from "@/contexts/rotation/RotationExportContext"
+import { useRotationSymmetryContext } from "@/contexts/rotation/RotationSymmetryContext"
 import { Status, DefaultAlgorithmContextType } from "@/types";
 
-type StepTabName = "find_spots" | "index" | "refine" | "integrate" | "scale";
+type StepTabName = "find_spots" | "index" | "refine" | "integrate" | "symmetry" | "scale" | "export_scaled";
 
 // Step tabs, shown in the pipeline's order (one per pipeline node)
 const STEP_TABS: { step: StepTabName; value: string; label: string; icon: IconDefinition; Tab: ComponentType }[] = [
@@ -39,7 +43,9 @@ const STEP_TABS: { step: StepTabName; value: string; label: string; icon: IconDe
   { step: "index", value: "index", label: "Index", icon: faTh, Tab: RotationIndexTab },
   { step: "refine", value: "refine", label: "Refine", icon: faAdjust, Tab: RotationRefineTab },
   { step: "integrate", value: "integrate", label: "Integrate", icon: faAreaChart, Tab: RotationIntegrateTab },
+  { step: "symmetry", value: "symmetry", label: "Symmetry", icon: faShapes, Tab: RotationSymmetryTab },
   { step: "scale", value: "scale", label: "Scale", icon: faScaleBalanced, Tab: RotationScaleTab },
+  { step: "export_scaled", value: "export", label: "Export", icon: faSave, Tab: RotationExportTab },
 ];
 
 type PipelineTab =
@@ -91,6 +97,13 @@ export function RotationAlgorithmTabs() {
       tabValues.add(value);
     }
   }
+  // Symmetry follows Integrate in pipelines without a symmetry node
+  const symmetryTab = STEP_TABS.find((t) => t.step === "symmetry")!;
+  const integrateAt = tabs.findIndex((t) => t.kind === "step" && t.tab.step === "integrate");
+  if (integrateAt >= 0 && !tabValues.has(symmetryTab.value) && shown(symmetryTab.step)) {
+    tabs.splice(integrateAt + 1, 0, { kind: "step", tab: symmetryTab });
+    tabValues.add(symmetryTab.value);
+  }
   const tabValue = (t: PipelineTab) => (t.kind === "step" ? t.tab.value : t.value);
   // The tab of the node the followed run is running
   const running = runningNode ? nodes.get(runningNode) : undefined;
@@ -123,7 +136,9 @@ export function RotationAlgorithmTabs() {
     index: useRotationIndexContext(),
     refine: useRotationRefineContext(),
     integrate: useRotationIntegrateContext(),
+    symmetry: useRotationSymmetryContext(),
     scale: useRotationScaleContext(),
+    export_scaled: useRotationExportContext(),
   };
 
   // Running a failed node's step from its tab clears its failure

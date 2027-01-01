@@ -87,7 +87,7 @@ export interface BravaisLattice {
   recommended: React.ReactNode
 }
 
-// A dials.symmetry subgroup (integrate tab)
+// A dials.symmetry subgroup (Symmetry tab)
 export interface SymmetryCandidate {
   id: string,
   recommended: string,

@@ -14,7 +14,7 @@ export function ProcessingInputsPanel({
   hasIndexing,
   hasScaling,
   resolutionCutoff,
-  determineSymmetry,
+  hasSymmetry,
   remote,
   tof,
   children,
@@ -22,7 +22,7 @@ export function ProcessingInputsPanel({
   hasIndexing: boolean
   hasScaling: boolean
   resolutionCutoff: boolean
-  determineSymmetry: boolean
+  hasSymmetry: boolean
   remote: boolean
   tof: boolean
   // Pipeline Setup's other options, shown above these fields
@@ -240,7 +240,7 @@ export function ProcessingInputsPanel({
                   disabled={sessionLocked}
                 />
               </Field>
-              {determineSymmetry && (
+              {hasSymmetry && (
                 <Field
                   label="Cluster Sweeps"
                   title={

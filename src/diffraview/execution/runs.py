@@ -227,6 +227,7 @@ class RunWatcher:
         send: Callable[[dict], Awaitable[None]],
         on_step: Callable[[str, str], Awaitable[None]] | None = None,
         focus_dir: str | None = None,
+        summary_loading: bool = False,
     ):
         self.host = host
         self.entry = entry
@@ -244,6 +245,8 @@ class RunWatcher:
             "log": "",
             "nodeLogs": {},
             "summary": None,
+            # An opened folder's report, until its status has been read
+            "summaryLoading": summary_loading,
             "error": None,
         }
         self.stopped = False
@@ -263,7 +266,7 @@ class RunWatcher:
         else:
             state = self.entry["state"]
         run = {**self.state["run"], "state": state, "finishedAt": self.entry.get("finishedAt")}
-        params = {"run": run, "activeStep": None}
+        params = {"run": run, "activeStep": None, "summaryLoading": False}
         if error:
             params["error"] = error
         await self._update(**params)
@@ -294,6 +297,7 @@ class RunWatcher:
             if status["status"] != RUNNING:
                 await self._show_final(status)
                 return
+            await self._update(summaryLoading=False)
             if self.stopped:
                 # Killed before it could record that (e.g. on Windows)
                 await asyncio.sleep(2 * self.host.poll_seconds)

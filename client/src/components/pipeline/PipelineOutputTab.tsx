@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { FolderOpen, Table } from 'lucide-react'
 import { ProgressTabTrigger } from '@/components/ui/ProgressTabTrigger'
+import { TabLoadingIndicator } from '@/components/ui/TabLoadingIndicator'
+import { ClipLoader } from 'react-spinners'
 import { usePipelineContext, type PipelineSummary, type PipelineSummaryRow } from '@/contexts/pipeline/PipelineContext'
 import { useRootContext } from '@/contexts/RootContext'
 import { useImportContext } from '@/contexts/ImportContext'
@@ -213,18 +215,20 @@ function useReportUpdates(summary: PipelineSummary | null) {
 }
 
 export function PipelineOutputTrigger() {
-  const { summary } = usePipelineContext()
+  const { summary, summaryLoading } = usePipelineContext()
   const flash = useReportUpdates(summary)
   return (
-    <ProgressTabTrigger value="pipeline_output" progress={0} flash={flash} className="flex-1" disabled={!summary?.rows?.length} data-testid="pipeline-output-tab">
-      <Table className="size-4 mr-1.5" />
+    <ProgressTabTrigger value="pipeline_output" progress={0} flash={flash} className="flex-1" disabled={!summary?.rows?.length && !summaryLoading} data-testid="pipeline-output-tab">
+      {summaryLoading
+        ? <span className="mr-1.5 inline-flex"><TabLoadingIndicator loading /></span>
+        : <Table className="size-4 mr-1.5" />}
       Pipeline Report
     </ProgressTabTrigger>
   )
 }
 
 export function PipelineOutputPanel() {
-  const { summary } = usePipelineContext()
+  const { summary, summaryLoading } = usePipelineContext()
   const { serverWS, setActiveAlgorithmTab, setAlgorithmView } = useRootContext()
   const { setBrowseImagesEnabled, softwareBackend } = useImportContext()
   const rows = summary?.rows ?? []
@@ -270,6 +274,15 @@ export function PipelineOutputPanel() {
     // The whole tab scrolls once a report is under the table; the table keeps
     // its own scroll (and sticky header/combined row) inside a capped height.
     <div className="dark w-full h-full flex flex-col text-base p-3 gap-2 min-h-0 overflow-auto rounded-lg border border-border bg-card text-card-foreground" data-testid="pipeline-output">
+      {summaryLoading && (
+        <div
+          className={`${rows.length === 0 ? 'flex-1 ' : 'shrink-0 '}flex items-center justify-center gap-2 text-muted-foreground`}
+          data-testid="pipeline-output-loading"
+        >
+          <ClipLoader color="#ffffff" size={16} aria-label="Loading Spinner" />
+          Loading pipeline report…
+        </div>
+      )}
       {rows.length === 0 ? null : (
         <>
           {summary?.csvPath && (

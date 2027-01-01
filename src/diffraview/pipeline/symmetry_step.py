@@ -129,6 +129,7 @@ def _run_symmetry(
     laue_group: str | None = None,
     determine_single: bool = True,
     reference: str = "",
+    args: tuple[str, ...] = (),
 ) -> StepResult:
     """
     Module-level so it pickles under spawn. names[i] is the dataset expts[i]
@@ -145,6 +146,7 @@ def _run_symmetry(
     reference: a reference reflection file or model (xia2's
         reference_reflection_file) cosym makes every sweep's indexing
         consistent with; ignored by dials.symmetry (one sweep).
+    args: the node's own params (name=value), after the fixed ones.
     """
     os.makedirs(work_dir, exist_ok=True)
     name_by_id: dict[str, str] = {}
@@ -182,6 +184,7 @@ def _run_symmetry(
             *expts,
             *refls,
             *fixed,
+            *args,
             f"output.experiments={out_expt}",
             f"output.reflections={out_refl}",
             f"output.json={out_json}",
@@ -268,15 +271,18 @@ class SymmetryStep(DataProcessingStep):
         laue_group: str = "",
         reference: str = "",
         small_molecule: bool = False,
+        args: tuple[str, ...] = (),
     ):
         """laue_group: fix the Laue group (the user's space group's, see
         processing_inputs.py) instead of determining it; reference: cosym's
         reference for consistent indexing; small_molecule: the absence check
-        also tests glide planes (the pipeline's "Small Molecule" switch)."""
+        also tests glide planes (the pipeline's "Small Molecule" switch);
+        args: the symmetry node's params (name=value)."""
         self._work_dir = os.path.abspath(work_dir)
         self._laue_group = laue_group
         self._reference = reference
         self._small_molecule = small_molecule
+        self._args = tuple(args)
 
     @property
     def small_molecule(self) -> bool:
@@ -352,6 +358,7 @@ class SymmetryStep(DataProcessingStep):
             tag,
             laue_group=self._laue_group or None,
             reference=self._reference,
+            args=self._args,
         )
 
     def submit_absences(

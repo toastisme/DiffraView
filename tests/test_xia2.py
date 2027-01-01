@@ -183,7 +183,7 @@ def test_xia2_run_opened(server, xia2_run, tmp_path):
     assert caps["experimentType"] == "ROTATION"
     # One dataset per sweep (the session's server may have others open)
     assert last_params(gui_msgs, "root")["currentFileKey"] == f"{xia2_run.name}_SWEEP1"
-    assert last_params(gui_msgs, "integrate")["exportEnabled"] is True
+    assert "integrate" in last_params(gui_msgs, "integrate")["exportSpaceGroups"]
     assert "calculatedReflectionTable" in last_params(gui_msgs, "root")
     assert "xia2 job 2" in last_params(gui_msgs, "find_spots")["log"]
     # Exporting keeps the integrate log, read from the folder's log files

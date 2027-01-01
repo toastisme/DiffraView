@@ -3,6 +3,8 @@
 import { AdvancedOption } from "@/types"
 import { withAdvancedOptions } from "@/utils"
 import { RotationScaleParams, SCALE_DEFAULTS } from "@/contexts/rotation/RotationScaleContext"
+import { MERGE_DEFAULTS, RotationMergeParams, RotationUnmergedExportParams } from "@/contexts/rotation/RotationExportContext"
+import { RotationSymmetryParams, SYMMETRY_DEFAULTS } from "@/contexts/rotation/RotationSymmetryContext"
 
 export type StepArgs = Record<string, string | string[]>;
 
@@ -125,6 +127,99 @@ export function scaleArgs(params: RotationScaleParams, advancedOptions: Advanced
   const args: Record<string, string> = {};
   scaleSentParams(params).forEach((key) => {
     args[SCALE_PHIL_NAMES[key]] = scalePhilValue(params, key);
+  });
+  return withAdvancedOptions(args, advancedOptions);
+}
+
+// dials.merge Phil name of each param
+export const MERGE_PHIL_NAMES: Record<keyof RotationMergeParams, string> = {
+  assessSpaceGroup: "assess_space_group",
+  anomalous: "anomalous",
+  truncate: "truncate",
+  frenchWilsonImplementation: "french_wilson.implementation",
+  frenchWilsonMinReflections: "french_wilson.min_reflections",
+  fallbackToFlatPrior: "french_wilson.fallback_to_flat_prior",
+  dMin: "d_min",
+  dMax: "d_max",
+  wavelengthTolerance: "wavelength_tolerance",
+  combinePartials: "combine_partials",
+  partialityThreshold: "partiality_threshold",
+  bestUnitCell: "best_unit_cell",
+  nResidues: "n_residues",
+  useInternalVariance: "merging.use_internal_variance",
+  nBins: "merging.n_bins",
+  mergingAnomalous: "merging.anomalous",
+  generateRFree: "r_free_flags.generate",
+  rFreeFraction: "r_free_flags.fraction",
+  rFreeUseLatticeSymmetry: "r_free_flags.use_lattice_symmetry",
+  rFreeUseDatamanShells: "r_free_flags.use_dataman_shells",
+  rFreeNShells: "r_free_flags.n_shells",
+  rFreeExtend: "r_free_flags.extend",
+  rFreeRelativeToCompleteSet: "r_free_flags.relative_to_complete_set",
+  rFreeReference: "r_free_flags.reference",
+};
+
+const TRUNCATE_PARAMS: (keyof RotationMergeParams)[] = [
+  "frenchWilsonImplementation", "frenchWilsonMinReflections", "fallbackToFlatPrior",
+];
+const R_FREE_PARAMS: (keyof RotationMergeParams)[] = [
+  "rFreeFraction", "rFreeUseLatticeSymmetry", "rFreeUseDatamanShells", "rFreeNShells",
+  "rFreeExtend", "rFreeRelativeToCompleteSet", "rFreeReference",
+];
+
+// Merge params sent: those changed from DIALS' defaults, sub-options only if used
+export function mergeSentParams(params: RotationMergeParams): (keyof RotationMergeParams)[] {
+  return (Object.keys(MERGE_PHIL_NAMES) as (keyof RotationMergeParams)[]).filter((key) =>
+    params[key] !== MERGE_DEFAULTS[key]
+    && params[key] !== ""
+    && (params.truncate || !TRUNCATE_PARAMS.includes(key))
+    && (params.generateRFree || !R_FREE_PARAMS.includes(key)));
+}
+
+export function mergeArgs(params: RotationMergeParams, advancedOptions: AdvancedOption[]): StepArgs {
+  const args: Record<string, string> = {};
+  mergeSentParams(params).forEach((key) => {
+    const value = params[key];
+    args[MERGE_PHIL_NAMES[key]] = typeof value === "boolean"
+      ? (value ? "True" : "False")
+      : value.trim().split(/[\s,]+/).join(",");
+  });
+  return withAdvancedOptions(args, advancedOptions);
+}
+
+export function unmergedExportArgs(params: RotationUnmergedExportParams, advancedOptions: AdvancedOption[]): StepArgs {
+  return withAdvancedOptions({
+    "format": params.format,
+    "intensity": params.intensity,
+    "mtz.partiality_threshold": params.minPartiality.trim() || "0.4",
+    "mtz.min_isigi": params.minISigma.trim() || "-5",
+  }, advancedOptions);
+}
+
+// The Export tab's step (dials.merge or dials.export) and its args
+export function exportStep(s: {
+  exportType: string; mergeParams: RotationMergeParams; unmergedParams: RotationUnmergedExportParams;
+  advancedOptions: AdvancedOption[];
+}): { step: "merge" | "export_scaled"; args: StepArgs } {
+  return s.exportType === "merged"
+    ? { step: "merge", args: mergeArgs(s.mergeParams, s.advancedOptions) }
+    : { step: "export_scaled", args: unmergedExportArgs(s.unmergedParams, s.advancedOptions) };
+}
+
+// dials.symmetry Phil name of each param
+export const SYMMETRY_PHIL_NAMES: Record<keyof RotationSymmetryParams, string> = {
+  normalisation: "normalisation",
+  dMin: "d_min",
+  minCCHalf: "min_cc_half",
+  partialityThreshold: "partiality_threshold",
+  minIMeanOverSigmaMean: "min_i_mean_over_sigma_mean",
+};
+
+export function symmetryArgs(params: RotationSymmetryParams, advancedOptions: AdvancedOption[]): StepArgs {
+  const args: Record<string, string> = {};
+  (Object.keys(SYMMETRY_PHIL_NAMES) as (keyof RotationSymmetryParams)[]).forEach((key) => {
+    const value = params[key].trim();
+    if (value !== "" && value !== SYMMETRY_DEFAULTS[key]) args[SYMMETRY_PHIL_NAMES[key]] = value;
   });
   return withAdvancedOptions(args, advancedOptions);
 }

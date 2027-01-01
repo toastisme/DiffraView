@@ -215,6 +215,8 @@ interface PipelineContextType {
   failedNodes: Set<string>
   clearFailedNode: (id: string) => void
   summary: PipelineSummary | null
+  // An opened folder's report, still being read
+  summaryLoading: boolean
   error: string | null
   setError: (error: string | null) => void
   runs: PipelineRun[]
@@ -233,8 +235,6 @@ interface PipelineContextType {
   importedInputs: string[]
   host: string
   setHost: (host: string) => void
-  determineSymmetry: boolean
-  setDetermineSymmetry: (value: boolean) => void
   resolutionCutoff: boolean
   setResolutionCutoff: (value: boolean) => void
   smallMolecule: boolean
@@ -297,6 +297,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [log, setLog] = useState("")
   const [nodeLogs, setNodeLogs] = useState<Record<string, string>>({})
   const [summary, setSummary] = useState<PipelineSummary | null>(null)
+  const [summaryLoading, setSummaryLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [runs, setRuns] = useState<PipelineRun[]>([])
   const [hosts, setHosts] = useState<{ name: string; slurm: boolean }[]>([{ name: "local", slurm: false }])
@@ -305,7 +306,6 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [workDir, setWorkDir] = useState("")
   const [importedInputs, setImportedInputs] = useState<string[]>([])
   const [host, setHost] = useState("local")
-  const [determineSymmetry, setDetermineSymmetry] = useState(true)
   const [resolutionCutoff, setResolutionCutoff] = useState(true)
   const [smallMolecule, setSmallMolecule] = useState(false)
   const [sweepPrep, setSweepPrepState] = useState<SweepPrep>(DEFAULT_SWEEP_PREP)
@@ -369,7 +369,6 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     host,
     imageDirs,
     workDir: workDir.trim(),
-    determineSymmetry,
     resolutionCutoff,
     smallMolecule,
     experimentType: dataType,
@@ -409,6 +408,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     log: setLog,
     nodeLogs: setNodeLogs,
     summary: setSummary,
+    summaryLoading: setSummaryLoading,
     error: setError,
     runs: setRuns,
     hosts: setHosts,
@@ -451,10 +451,10 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         run, datasets, activeStep, stepResults, log, nodeLogs,
         runningNode: run?.state === "running" ? activeStep?.node ?? null : null,
         failedNodes, clearFailedNode, pipelineTab, setPipelineTab, focusNode, requestFocus,
-        summary, error, setError, runs, hosts, hostAdded,
+        summary, summaryLoading, error, setError, runs, hosts, hostAdded,
         running: run?.state === "running",
         imageDirs, setImageDirs, workDir, setWorkDir, importedInputs, host, setHost,
-        determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
+        resolutionCutoff, setResolutionCutoff,
         smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,
         dataType, setDataType, tofCorrections, setTOFCorrections, tofExport, setTOFExport,
         tofMantid, setTOFMantid, applyRequest, applySent, paramsApplied, requestApply,

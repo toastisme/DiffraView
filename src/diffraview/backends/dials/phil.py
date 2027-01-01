@@ -11,13 +11,15 @@ PHIL_TABS = (
     "index",
     "refine",
     "integrate",
+    "symmetry",
     "cosym",
     "lambda_norm",
     "scale",
     "export_scaled",
+    "merge",
 )
-# TOF/Laue only (rotation exports from its Scale tab)
-_TOF_TABS = ("cosym", "lambda_norm", "export_scaled")
+# TOF/Laue only
+_TOF_TABS = ("cosym", "lambda_norm")
 
 # Args the server adds (the Use Mask switch, export paths), not shown in a tab
 _SERVER_ARGS = (
@@ -26,6 +28,7 @@ _SERVER_ARGS = (
     "mtz.hklout",
     "shelx.hklout",
     "shelx.ins",
+    "output.mtz",
 )
 
 # Flat/nested Phil keys to client context param names, per tab
@@ -176,7 +179,49 @@ ROTATION_PHIL_KEY_MAPS: dict[str, dict[str, str]] = {
         "filtering.deltacchalf.group_size": "groupSize",
         "filtering.deltacchalf.stdcutoff": "stdCutoff",
     },
+    # dials.symmetry, the Symmetry tab
+    "symmetry": {
+        "normalisation": "normalisation",
+        "d_min": "dMin",
+        "min_cc_half": "minCCHalf",
+        "partiality_threshold": "partialityThreshold",
+        "min_i_mean_over_sigma_mean": "minIMeanOverSigmaMean",
+    },
+    "export_scaled": {
+        **PHIL_KEY_MAPS["export_scaled"],
+        "partiality_threshold": "minPartiality",
+        "min_isigi": "minISigma",
+    },
+    # dials.merge, the Export tab's merged reflections
+    "merge": {
+        "assess_space_group": "assessSpaceGroup",
+        "anomalous": "anomalous",
+        "truncate": "truncate",
+        "french_wilson.implementation": "frenchWilsonImplementation",
+        "french_wilson.min_reflections": "frenchWilsonMinReflections",
+        "french_wilson.fallback_to_flat_prior": "fallbackToFlatPrior",
+        "d_min": "dMin",
+        "d_max": "dMax",
+        "wavelength_tolerance": "wavelengthTolerance",
+        "combine_partials": "combinePartials",
+        "partiality_threshold": "partialityThreshold",
+        "best_unit_cell": "bestUnitCell",
+        "n_residues": "nResidues",
+        "merging.use_internal_variance": "useInternalVariance",
+        "merging.n_bins": "nBins",
+        "merging.anomalous": "mergingAnomalous",
+        "r_free_flags.generate": "generateRFree",
+        "r_free_flags.fraction": "rFreeFraction",
+        "r_free_flags.use_lattice_symmetry": "rFreeUseLatticeSymmetry",
+        "r_free_flags.use_dataman_shells": "rFreeUseDatamanShells",
+        "r_free_flags.n_shells": "rFreeNShells",
+        "r_free_flags.extend": "rFreeExtend",
+        "r_free_flags.relative_to_complete_set": "rFreeRelativeToCompleteSet",
+        "r_free_flags.reference": "rFreeReference",
+    },
 }
+# The Export tab's kind of reflections, by the step its params are for
+_EXPORT_TYPES = {"export_scaled": "unmerged", "merge": "merged"}
 
 # Program each rotation tab runs, to resolve advanced option names
 _ROTATION_PROGRAMS = {
@@ -184,7 +229,10 @@ _ROTATION_PROGRAMS = {
     "index": "dials.index",
     "refine": "dials.refine",
     "integrate": "dials.integrate",
+    "symmetry": "dials.symmetry",
     "scale": "dials.scale",
+    "export_scaled": "dials.export",
+    "merge": "dials.merge",
 }
 
 # Rotation params set by a switch
@@ -195,6 +243,16 @@ _ROTATION_BOOL_PARAMS = (
     "overwriteExistingModels",
     "resetErrorModel",
     "checkConsistentIndexing",
+    "assessSpaceGroup",
+    "truncate",
+    "fallbackToFlatPrior",
+    "combinePartials",
+    "useInternalVariance",
+    "mergingAnomalous",
+    "generateRFree",
+    "rFreeUseLatticeSymmetry",
+    "rFreeUseDatamanShells",
+    "rFreeRelativeToCompleteSet",
 )
 # Rotation params whose None is a choice, not an empty field
 _ROTATION_NONE_VALUES = {"model": "Auto", "filteringMethod": "None"}
@@ -363,6 +421,8 @@ def _rotation_params_from_phil(tab: str, content: str) -> dict:
     params["advancedOptions"] = [
         {"path": full_path(command, k) or k, "value": v} for k, v in advanced
     ]
+    if tab in _EXPORT_TYPES:
+        params["exportType"] = _EXPORT_TYPES[tab]
     return params
 
 

@@ -57,13 +57,13 @@ STEP_TARGETS = {
     StepId.REINDEX: "index",
     StepId.REFINE: "refine",
     StepId.INTEGRATE: "integrate",
-    StepId.SYMMETRY: "integrate",
-    StepId.APPLY_SYMMETRY: "integrate",
+    StepId.SYMMETRY: "symmetry",
+    StepId.APPLY_SYMMETRY: "symmetry",
     StepId.COSYM: "cosym",
     StepId.LAMBDA_NORM: "lambda_norm",
     StepId.SCALE: "scale",
-    StepId.EXPORT_SCALED: "scale",
-    StepId.MERGE: "scale",
+    StepId.EXPORT_SCALED: "export_scaled",
+    StepId.MERGE: "export_scaled",
     StepId.EXPORT: "integrate",
 }
 

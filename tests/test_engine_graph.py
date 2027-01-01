@@ -8,6 +8,7 @@ import unittest
 from diffralib.kinds import ExperimentType, StepKind
 from diffralib.pipeline import PARAMS_SLOT, Edge, Node, Pipeline
 from diffraview.pipeline.graph_chain import (
+    add_symmetry_node,
     check_pipeline,
     from_legacy_graph,
     TEMPLATES,
@@ -267,11 +268,16 @@ def _edges(pipeline):
 
 class TemplateTests(unittest.TestCase):
     def test_templates_run(self):
-        steps = ["import", "spotfinder", "indexer", "refiner", "integrator", "scaler", "exporter"]
+        steps = [
+            "import", "spotfinder", "indexer", "refiner", "integrator", "symmetry", "scaler",
+            "exporter",
+        ]
         dials = check_pipeline(load_template("xia2_dials", False), check_installed=False)
         self.assertEqual(pipeline_steps(dials), steps)
         xds = check_pipeline(load_template("xia2_xds", False), check_installed=False)
-        self.assertEqual(pipeline_steps(xds), [s for s in steps if s != "refiner"])
+        self.assertEqual(
+            pipeline_steps(xds), [s for s in steps if s not in ("refiner", "symmetry")]
+        )
         self.assertEqual(
             [xds.node(n).implementation for n in xds.order()[1:]],
             ["xds", "xds", "xds", "xds", "ccp4"],
@@ -287,6 +293,24 @@ class TemplateTests(unittest.TestCase):
             pipeline = check_pipeline(load_template("xia2_xds"), check_installed=False)
         self.assertEqual(pipeline.node("export_scaled").implementation, "dials")
         self.assertNotIn(("scale", "hkl", "export_scaled", "hkl"), _edges(pipeline))
+
+    def test_symmetry_optional(self):
+        graph = load_template("xia2_dials", False)
+        graph.remove("symmetry")
+        graph.connect("integrate", "experiments", "scale", "experiments")
+        graph.connect("integrate", "reflections", "scale", "reflections")
+        steps = pipeline_steps(check_pipeline(graph, check_installed=False))
+        self.assertEqual(steps[-3:], ["integrator", "scaler", "exporter"])
+        # An older graph file gets the node back, later nodes moved right
+        self.assertTrue(add_symmetry_node(graph))
+        self.assertEqual(pipeline_steps(check_pipeline(graph, False)), pipeline_steps(
+            check_pipeline(load_template("xia2_dials", False), False)
+        ))
+        self.assertEqual(graph.node("symmetry").ui["x"], 1200)
+        self.assertEqual(graph.node("scale").ui["x"], 1440)
+        self.assertFalse(add_symmetry_node(graph))
+        self.assertFalse(add_symmetry_node(load_template("xia2_xds", False)))
+        self.assertFalse(add_symmetry_node(load_template("tof_dials", False)))
 
     def test_xds_integrate_needs_no_refine(self):
         graph = load_template("xia2_xds", False)

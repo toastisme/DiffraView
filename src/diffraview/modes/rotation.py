@@ -203,16 +203,33 @@ class RotationMode(ExperimentMode):
             "reportAvailable": self.af.step_report(StepId.SCALE) is not None,
             "cohort": self._scale_cohort(),
         }
-        if steps[StepId.SCALE].outputs is not None:
+        scaled = steps[StepId.SCALE].outputs is not None
+        if scaled:
             scale_params["log"] = self.af.get_algorithm_log(StepId.SCALE)
-            scale_params["exportEnabled"] = True
+        export_params = {"enabled": scaled}
+        exported = next(
+            (s for s in (StepId.EXPORT_SCALED, StepId.MERGE) if steps[s].outputs is not None),
+            None,
+        )
+        if exported is not None:
+            export_params["log"] = self.af.get_algorithm_log(exported)
         integrate_params = {}
-        if steps[StepId.INTEGRATE].outputs is not None:
-            integrate_params = {"exportEnabled": True, **self.af.symmetry_params()}
+        integrated = steps[StepId.INTEGRATE].outputs is not None
+        symmetry_params = {"enabled": integrated, "symmetryCandidates": self.af.symmetry_candidates()}
+        ran = next(
+            (s for s in (StepId.APPLY_SYMMETRY, StepId.SYMMETRY) if steps[s].outputs is not None),
+            None,
+        )
+        if ran is not None:
+            symmetry_params["log"] = self.af.get_algorithm_log(ran)
+        if integrated:
+            integrate_params = self.af.symmetry_params()
         return {
             "find_spots": {"numImages": self.af.get_num_images()},
             "integrate": integrate_params,
+            "symmetry": symmetry_params,
             "scale": scale_params,
+            "export_scaled": export_params,
             "two_theta_refine": {"inputs": self.two_theta_refine_inputs()},
         }
 
@@ -432,7 +449,6 @@ class RotationMode(ExperimentMode):
         if status == Status.Failed:
             return {"integrate": integrate_params}
 
-        integrate_params["exportEnabled"] = True
         integrate_params.update(self.af.symmetry_params())
         root_params = {}
         import_params = {}
@@ -451,14 +467,21 @@ class RotationMode(ExperimentMode):
             "import": import_params,
             "index": index_params,
             "integrate": integrate_params,
+            # Integrating resets symmetry, which reindexes the integrated files
+            "symmetry": {
+                "enabled": True,
+                "log": "",
+                "status": Status.Default.value,
+                "symmetryCandidates": [],
+            },
             # Integrating or applying symmetry resets scaling
             "scale": {
                 "enabled": True,
                 "log": "",
                 "status": Status.Default.value,
                 "reportAvailable": False,
-                "exportEnabled": False,
             },
+            "export_scaled": {"enabled": False, "log": "", "status": Status.Default.value},
             "experiment_viewer": {
                 "hasIntegratedReflections": integrated is not None
                 and len(integrated) > 0,
@@ -467,24 +490,31 @@ class RotationMode(ExperimentMode):
 
     def _symmetry_output_params(self, **kwargs) -> dict:
         symmetry_params, status = self._step_params(StepId.SYMMETRY)
-        symmetry_params.update(self.af.symmetry_params())
+        symmetry_params["symmetryCandidates"] = self.af.symmetry_candidates()
         symmetry_params["symmetryResultsOpen"] = status == Status.Default
-        return {"integrate": symmetry_params}
+        return {"symmetry": symmetry_params}
 
     def _apply_symmetry_output_params(self, **kwargs) -> dict:
         apply_params, status = self._step_params(StepId.APPLY_SYMMETRY)
         if status == Status.Failed:
-            return {"integrate": apply_params}
+            return {"symmetry": apply_params}
         output_params = self._integrate_output_params()
-        output_params["integrate"].update(apply_params)
+        # The candidates stay, to apply another
+        output_params["symmetry"] = {
+            **apply_params,
+            "enabled": True,
+            "symmetryCandidates": self.af.symmetry_candidates(),
+        }
         return output_params
 
     def _scale_output_params(self, **kwargs) -> dict:
         scale_params, status = self._step_params(StepId.SCALE)
         scale_params["reportAvailable"] = self.af.step_report(StepId.SCALE) is not None
-        scale_params["exportEnabled"] = self.af.steps[StepId.SCALE].outputs is not None
         scale_params["cohort"] = self._scale_cohort()
-        return {"scale": scale_params}
+        return {
+            "scale": scale_params,
+            "export_scaled": {"enabled": self.af.steps[StepId.SCALE].outputs is not None},
+        }
 
     def _scale_cohort(self) -> dict | None:
         """The datasets scaled with this one in another app (e.g. DiffraProc), if any."""
@@ -492,11 +522,8 @@ class RotationMode(ExperimentMode):
         return cohort.to_json() if cohort is not None else None
 
     def _scaled_export_params(self, step_id: StepId) -> dict:
-        params, status = self._step_params(step_id)
-        # Keep the scale log in the tab
-        if status != Status.Failed:
-            params["log"] = self.af.get_step_log(StepId.SCALE)
-        return {"scale": params}
+        params, _status = self._step_params(step_id)
+        return {"export_scaled": params}
 
     def _export_scaled_output_params(self, **kwargs) -> dict:
         return self._scaled_export_params(StepId.EXPORT_SCALED)

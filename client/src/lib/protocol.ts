@@ -51,7 +51,7 @@ export function serverMessage(
 // Tabs and viewers whose state the server updates with "state.update"
 export type StateTarget =
   | "root" | "import" | "find_spots" | "index" | "refine" | "integrate"
-  | "cosym" | "lambda_norm" | "scale" | "export_scaled" | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
+  | "symmetry" | "cosym" | "lambda_norm" | "scale" | "export_scaled" | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
   | "plugin" | "utils" | "beam_position" | "two_theta_refine" | "pipeline";
 
 // The `pipeline` state target (handlers/pipeline.py, execution/runs.py).

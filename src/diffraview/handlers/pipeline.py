@@ -15,10 +15,12 @@ from diffralib import record as lib_record
 from diffralib.kinds import ExperimentType
 
 from ..backends.dials.phil import PHIL_TABS, params_from_args
+from ..backends.dials.xia2 import xia2_summary
 from ..dialogs import select_paths, select_save_path
 from ..execution import runs
 from ..execution.hosts import LOCAL, LocalHost, get_host
 from ..pipeline.graph_chain import (
+    add_symmetry_node,
     check_pipeline,
     graph_pipeline,
     list_scripts,
@@ -120,7 +122,6 @@ def spec_from_payload(
         phil_overrides={
             n: text for n, text in (msg.get("philOverrides") or {}).items() if pipeline.has_node(n)
         },
-        determine_symmetry=msg.get("determineSymmetry") is not False,
         resolution_cutoff=msg.get("resolutionCutoff") is not False,
         small_molecule=bool(msg.get("smallMolecule")),
         sweep_prep=sweep_prep,
@@ -228,7 +229,7 @@ class PipelineHandlers:
         await self.update_state(PIPELINE, params)
 
     async def _pipeline_error(self, error: str) -> None:
-        await self._pipeline_state({"error": error})
+        await self._pipeline_state({"error": error, "summaryLoading": False})
 
     def resend_pipeline_state(self) -> None:
         """A reconnected client gets the followed run's state again."""
@@ -240,14 +241,37 @@ class PipelineHandlers:
         a run is going on."""
         watcher = self._pipeline_watcher
         if watcher is not None and watcher.state.get("run", {}).get("state") == runs.RUNNING:
+            await self._pipeline_state({"summaryLoading": False})
             return
         entry = await asyncio.get_running_loop().run_in_executor(None, runs.folder_run, folder)
         if entry is None:
+            await self._pipeline_state({"summaryLoading": False})
             return
-        self._follow(LocalHost(), entry, focus_dir=folder)
+        self._follow(LocalHost(), entry, focus_dir=folder, summary_loading=True)
         await self._send_runs()
 
-    def _follow(self, host, entry: dict, show_steps: bool = False, focus_dir: str | None = None) -> None:
+    async def show_xia2_report(self, run_dir: str, folders: list[tuple[str, str]]) -> None:
+        """A loaded xia2 run's Pipeline Report, unless a run is going on."""
+        watcher = self._pipeline_watcher
+        if watcher is not None and watcher.state.get("run", {}).get("state") == runs.RUNNING:
+            await self._pipeline_state({"summaryLoading": False})
+            return
+        try:
+            summary = await asyncio.to_thread(xia2_summary, run_dir, folders)
+        except Exception as e:  # noqa: BLE001 - the folders are still open
+            logger.warning("No Pipeline Report for %s: %s", run_dir, e)
+            summary = None
+        self._stop_following()
+        await self._pipeline_state({"summary": summary, "summaryLoading": False})
+
+    def _follow(
+        self,
+        host,
+        entry: dict,
+        show_steps: bool = False,
+        focus_dir: str | None = None,
+        summary_loading: bool = False,
+    ) -> None:
         self._stop_following()
         self._live_file_key = None
         self._live_shown = None
@@ -256,7 +280,9 @@ class PipelineHandlers:
         if show_steps and current is not None and current.mask_polygons:
             self._run_mask = (list(current.mask_polygons), current.mask is not None)
         on_step = self._show_run_step if show_steps else None
-        watcher = runs.RunWatcher(host, entry, self._pipeline_state, on_step, focus_dir)
+        watcher = runs.RunWatcher(
+            host, entry, self._pipeline_state, on_step, focus_dir, summary_loading
+        )
         self._pipeline_watcher = watcher
         self._pipeline_watch_task = asyncio.create_task(self._watch(watcher))
 
@@ -490,6 +516,10 @@ class PipelineHandlers:
         except (OSError, ValueError) as e:
             await self._pipeline_error(f"Could not open {paths[0]}: {e}")
             return
+        current = self.file_manager.selected_file
+        loaded = current.experiment_type if current is not None else None
+        if loaded is None or loaded.value == ExperimentType.ROTATION.value:
+            add_symmetry_node(pipeline)
         inputs = _saved_inputs(pipeline.ui.pop(SAVED_INPUTS, None))
         await self._pipeline_state(
             {"graph": pipeline.to_json(), "graphPath": paths[0], "graphInputs": inputs or None}
@@ -542,7 +572,7 @@ class PipelineHandlers:
                 params = params_from_args(node.id, args, self.file_manager, experiment_type)
             except KeyError:
                 continue
-            await self.update_state(node.id, params)
+            await self.update_state(self.step_target(StepId(node.id)), params)
         await self.update_state("root", {"backendArgs": backend_args})
         await self._pipeline_state({"paramsApplied": msg.get("seq")})
 

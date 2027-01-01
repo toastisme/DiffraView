@@ -433,7 +433,9 @@ class WorkflowHandlers:
                 self.file_manager.selected_file.symmetry_reindex_args(msg["id"])
             )
         except (ValueError, IndexError, OSError) as e:
-            await self.update_state("integrate", {"log": str(e), "status": "Failed"})
+            await self.update_state(
+                self.step_target(StepId.APPLY_SYMMETRY), {"log": str(e), "status": "Failed"}
+            )
             return False
         return True
 
@@ -552,4 +554,4 @@ class WorkflowHandlers:
         params = params_from_phil(
             tab, content, self.file_manager, self.file_manager.get_experiment_type()
         )
-        await self.update_state(tab, params)
+        await self.update_state(self.step_target(StepId(tab)), params)

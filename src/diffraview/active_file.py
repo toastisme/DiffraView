@@ -253,7 +253,8 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         return StepId.INTEGRATE
 
     def symmetry_params(self) -> dict:
-        """Integrate tab params from dials.symmetry and applying its results."""
+        """Integrate tab params: the space group of the integrated files, and of
+        those with symmetry applied."""
         return {
             # {step: space group} of each step export can read that has run
             "exportSpaceGroups": {
@@ -261,10 +262,11 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
                 for step_id in STEP_INPUT_OPTIONS[StepId.EXPORT]
                 if self.step_output(step_id, "expt") is not None
             },
-            "symmetryCandidates": (
-                self.get_symmetry_table() if self.steps[StepId.SYMMETRY].outputs else []
-            ),
         }
+
+    def symmetry_candidates(self) -> list:
+        """dials.symmetry's subgroups, if it has run."""
+        return self.get_symmetry_table() if self.steps[StepId.SYMMETRY].outputs else []
 
     def setup_state(self):
         """Restore state from the recorded steps of a processing folder."""

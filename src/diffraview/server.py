@@ -364,11 +364,8 @@ class DiffraViewServer(
         self.active_task_name = None
 
     def step_target(self, step_id: StepId) -> str:
-        """The GUI tab of step_id's log, progress and status (the mode's, if it has its own)."""
-        selected = self.file_manager.selected_file
-        mode = selected.mode if selected is not None else None
-        targets = mode.step_targets if mode is not None else {}
-        return targets.get(step_id, STEP_TARGETS[step_id])
+        """The GUI tab of step_id's log, progress and status."""
+        return STEP_TARGETS[step_id]
 
     def setup_task(
         self,

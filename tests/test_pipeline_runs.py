@@ -79,6 +79,8 @@ async def save_and_open_graph(c, folder):
     pipeline = opened["graph"]
     by_id = {n["id"]: n for n in pipeline["nodes"]}
     assert by_id["index"]["ui"] == {"x": 100, "y": 0}
+    # A graph from before the Symmetry node gets one before its DIALS scale
+    assert [n["id"] for n in pipeline["nodes"]][-3:] == ["integrate", "symmetry", "scale"]
     return pipeline
 
 
@@ -126,7 +128,7 @@ async def run_local_pipeline(image_folder, work_dir):
         results = {r["node"]: r for r in state["stepResults"]}
         assert results["find_spots"]["output_metrics"]["num_spots"] > 50
         assert results["integrate"]["output_metrics"]["num_integrated"] > 100
-        assert "scale" in results
+        assert "symmetry" in results and "scale" in results
         assert "log_text" not in results["find_spots"]
         assert "<b>find_spots</b>" in state["log"]
         assert len(state["summary"]["rows"]) == 1
@@ -179,7 +181,9 @@ async def reopen_run_folder(work_dir):
         )
         pipeline = pipeline_state(msgs)["recordPipeline"]
         by_id = {n["id"]: n for n in pipeline["nodes"]}
-        assert list(by_id)[:6] == ["import", "find_spots", "index", "refine", "integrate", "scale"]
+        assert list(by_id)[:7] == [
+            "import", "find_spots", "index", "refine", "integrate", "symmetry", "scale"
+        ]
         assert by_id["find_spots"]["params"] == {"spotfinder.threshold.dispersion.sigma_strong": "4"}
 
         by_id["find_spots"]["params"] = {"sigma_strong": "5.0"}

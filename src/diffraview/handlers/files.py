@@ -200,8 +200,11 @@ class FileHandlers:
         folder = msg["folder"]
         # Shown at once, as reading (and for xia2, copying) the files takes a while
         await self.show_import_loading(f"Opening {folder}")
+        xia2 = is_xia2_run(folder)
+        # Its pipeline report comes after the viewers load
+        await self._pipeline_state({"summaryLoading": True})
         try:
-            if is_xia2_run(folder):
+            if xia2:
                 # Copied into new DiffraView folders, so xia2's files are not changed
                 root = self.processing_dir or folder
                 folders = await asyncio.to_thread(load_xia2_run, folder, root)
@@ -216,11 +219,14 @@ class FileHandlers:
                 self.file_manager.add_active_processing_folder(folder, software_backend)
                 self.file_manager.add_additional_data_to_processing_reflections()
             await self.load_active_state()
-            if not is_xia2_run(folder):
+            if xia2:
+                await self.show_xia2_report(folder, folders)
+            else:
                 # The pipeline run that made it: its log, report and node logs
                 await self.follow_folder_run(folder)
         except BaseException:
             await self.stop_viewer_loading()
+            await self._pipeline_state({"summaryLoading": False})
             raise
 
     async def load_active_state(self, restore_pipeline: bool = True, reload_images: bool = True):
@@ -285,7 +291,8 @@ class FileHandlers:
         # Tabs only some modes have (e.g. scale)
         for tab, params in tab_params.items():
             if tab not in ("find_spots", "index", "refine", "integrate"):
-                mode_params[tab] = {**mode_params.get(tab, {}), **params}
+                target = self.step_target(StepId(tab))
+                mode_params[target] = {**mode_params.get(target, {}), **params}
         find_spots_params["enabled"] = True
 
         if last_step != StepId.IMPORT:

@@ -16,6 +16,7 @@ const KIND_COLORS: Record<string, string> = {
   index: "#3b82f6",
   refine: "#f59e0b",
   integrate: "#8b5cf6",
+  symmetry: "#14b8a6",
   cosym: "#14b8a6",
   lambda_norm: "#06b6d4",
   scale: "#ec4899",
@@ -29,6 +30,7 @@ export const KIND_LABELS: Record<string, string> = {
   index: "Indexing",
   refine: "Refinement",
   integrate: "Integration",
+  symmetry: "Symmetry",
   cosym: "Symmetry",
   lambda_norm: "Wavelength Normalisation",
   scale: "Scaling",
@@ -61,10 +63,11 @@ const STEP_TAB_VALUES: Record<string, string> = {
   index: "index",
   refine: "refine",
   integrate: "integrate",
-  // Symmetry is run from the Integrate tab, export from the Scale tab
-  symmetry: "integrate",
+  symmetry: "symmetry",
+  apply_symmetry: "symmetry",
   scale: "scale",
-  export_scaled: "scale",
+  export_scaled: "export",
+  merge: "export",
 }
 
 export function nodeTabValue(node: PipelineNode): string | null {
