@@ -241,6 +241,15 @@ produced them, so each processing step can be run by a different program.
   computer keeps the mask drawn before it: each step's dataset shows the
   polygons, and once the run ends a stored mask is stored again in the run's
   folder. The pipeline's own steps don't use the mask yet.
+- Latest crystal models: once symmetry or scaling has run, the viewers show
+  their crystals (`latest_outputs()`: the furthest step's expt, e.g.
+  `scaled.expt`; also the summary's cell and Generate Report) when that expt
+  has the same experiments as the current one (`get_viewer_expt_json`). The
+  viewers and the reflection table keep the current files' reflections (row
+  indices link them), with Miller indices taken to that setting
+  (`latest_setting_ops`: round(A_latest⁻¹ A_current) per experiment, e.g.
+  cosym's h,-k,-l). The experiment viewer gets them with
+  `experiment.set_crystals` when a step updates it in place.
 - Reciprocal space mesh draws image data as an isosurface
 
 ### Pipelines

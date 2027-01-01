@@ -56,6 +56,64 @@ class ExperimentModel:
             expt_file = json.load(g)
         return expt_file
 
+    def _latest_crystals(self, expt: dict) -> list | None:
+        """The latest (e.g. scaled) expt's crystals when it has the same
+        experiments as expt (the current one), else None."""
+        latest, _refl = self.latest_outputs()
+        if not latest or latest == self.current_expt_file:
+            return None
+        try:
+            other = self.get_expt_json(latest)
+        except (OSError, ValueError):
+            return None
+        same = [e.get("imageset") for e in expt.get("experiment", [])] == [
+            e.get("imageset") for e in other.get("experiment", [])
+        ] and [e.get("crystal") for e in expt.get("experiment", [])] == [
+            e.get("crystal") for e in other.get("experiment", [])
+        ]
+        if same and len(other.get("crystal", [])) == len(expt.get("crystal", [])):
+            return other["crystal"]
+        return None
+
+    def get_viewer_expt_json(self):
+        """The current expt with the latest crystal models (e.g. scaled, in the
+        chosen space group) when the two have the same experiments."""
+        expt = self.get_expt_json()
+        crystals = self._latest_crystals(expt)
+        if crystals is not None:
+            expt["crystal"] = crystals
+        return expt
+
+    def latest_setting_ops(self) -> dict[int, tuple[int, ...]]:
+        """Experiment id -> the integer matrix taking its current Miller
+        indices to the latest crystal's setting (round(A_latest^-1 A_current)),
+        for experiments reindexed since (e.g. by cosym)."""
+        from dxtbx.model import CrystalFactory
+        from scitbx import matrix
+
+        try:
+            expt = self.get_expt_json()
+        except (OSError, ValueError, TypeError):
+            return {}
+        crystals = self._latest_crystals(expt)
+        if crystals is None:
+            return {}
+        ops = {}
+        for i, e in enumerate(expt.get("experiment", [])):
+            c = e.get("crystal")
+            if c is None:
+                continue
+            a_current = matrix.sqr(CrystalFactory.from_dict(expt["crystal"][c]).get_A())
+            a_latest = matrix.sqr(CrystalFactory.from_dict(crystals[c]).get_A())
+            m = a_latest.inverse() * a_current
+            op = tuple(round(v) for v in m)
+            # Only a reindexing (an integer matrix) is applied
+            if max(abs(v - r) for v, r in zip(m, op)) > 0.1 or abs(matrix.sqr(op).determinant()) < 0.5:
+                continue
+            if op != (1, 0, 0, 0, 1, 0, 0, 0, 1):
+                ops[i] = op
+        return ops
+
     def get_experiment_view_json(self):
 
         def get_panel_corners(expt_file):
@@ -364,9 +422,7 @@ class ExperimentModel:
     def get_crystal_summary(self):
         if self.current_expt_file is None:
             return ""
-        # The latest crystal model, incl. symmetry and scaling's (not current files)
-        latest = [self.step_output(s, "expt") for s in self.steps]
-        expt_file = next((p for p in reversed(latest) if p and isfile(p)), None)
+        expt_file, _refl = self.latest_outputs()
         all_crystal_params = self.get_crystal_params(self.get_expt_json(expt_file))
         crystal_summary = []
         for crystal_params in all_crystal_params:

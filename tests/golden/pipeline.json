@@ -1,6 +1,10 @@
 {
   "import_missing_file": {
     "gui": {
+      "experiment_viewer": [
+        "progress",
+        "status"
+      ],
       "import": [
         "log",
         "status"
@@ -8,6 +12,7 @@
       "session.clear_experiment": []
     },
     "statuses": {
+      "experiment_viewer": "Default",
       "import": "Failed"
     },
     "viewers": {
@@ -15,7 +20,8 @@
         "experiment.clear"
       ],
       "experiment_viewer": [
-        "experiment.clear"
+        "experiment.clear",
+        "images.loading"
       ],
       "rlv": [
         "experiment.clear"
@@ -83,6 +89,7 @@
         "<binary>",
         "experiment.clear",
         "experiment.update",
+        "images.loading",
         "images.set_range",
         "settings.update"
       ],
@@ -603,7 +610,16 @@
     "statuses": {
       "integrate": "Default"
     },
-    "viewers": {}
+    "viewers": {
+      "experiment_viewer": [
+        "experiment.set_crystals",
+        "reflections.update"
+      ],
+      "rlv": [
+        "experiment.update",
+        "reflections.update"
+      ]
+    }
   },
   "apply_symmetry": {
     "gui": {
@@ -657,7 +673,16 @@
       ]
     },
     "statuses": {},
-    "viewers": {}
+    "viewers": {
+      "experiment_viewer": [
+        "experiment.set_crystals",
+        "reflections.update"
+      ],
+      "rlv": [
+        "experiment.update",
+        "reflections.update"
+      ]
+    }
   },
   "refine_bravais_settings": {
     "gui": {

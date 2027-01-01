@@ -16,7 +16,7 @@ from ..backends.dials.phil import (
 )
 from ..dialogs import PHIL_WILDCARD, select_paths, select_save_path
 from ..protocol import CAPABILITIES
-from ..processing.steps import STEP_TARGETS, StepId, StepOutputs
+from ..processing.steps import KEEP_CURRENT_FILES, STEP_TARGETS, StepId, StepOutputs
 from ..router import Run, command
 
 
@@ -156,9 +156,48 @@ class WorkflowHandlers:
         after = getattr(self, f"_after_{step_id.value}", None)
         if finished and after is not None:
             await after(output_params, args)
+        if finished and step_id in KEEP_CURRENT_FILES:
+            await self._send_latest_crystals()
+            await self._resend_latest_setting()
 
         self.clean_up_after_task()
         return finished
+
+    async def _send_latest_crystals(self):
+        """The experiment viewer's hover shows the latest (e.g. scaled) crystals."""
+        crystals = self.file_manager.get_viewer_expt_json().get("crystal") or []
+        if crystals:
+            await self.send_viewer(
+                "experiment_viewer", "experiment.set_crystals", {"crystals": crystals}
+            )
+
+    async def _resend_latest_setting(self):
+        """The RLV's crystals and both viewers' Miller indices in the latest
+        (e.g. scaled) setting, after a step that keeps the current files."""
+        manager = self.file_manager
+        if manager.selected_file is None or manager.selected_file.mode is None:
+            return
+        try:
+            calculated = manager.last_integration_using_calculated()
+            integrated = manager.get_integrated_reflections_msgpack(
+                integration_type="calculated" if calculated else "observed"
+            )
+            observed = (
+                manager.get_reflection_table_msgpack(
+                    refl_file=manager.require_step_output(StepId.REFINE, "refl")
+                )
+                if calculated
+                else integrated
+            )
+        except (FileNotFoundError, OSError, RuntimeError):
+            return
+        await self.send_viewer("rlv", "experiment.update", manager.get_viewer_expt_json())
+        for viewer in ("experiment_viewer", "rlv"):
+            await self.send_viewer(viewer, "reflections.update", {"refl_msgpack": observed})
+            if calculated:
+                await self.send_viewer(
+                    viewer, "reflections.update_calculated", {"refl_msgpack": integrated}
+                )
 
     async def _send_reflection_table(self, output_params, calculated=False):
         """Send the reflection table in output_params to the viewers."""
@@ -180,7 +219,7 @@ class WorkflowHandlers:
             "reflections.update",
             {"refl_msgpack": refl_msgpack},
         )
-        expt = self.file_manager.get_expt_json()
+        expt = self.file_manager.get_viewer_expt_json()
         await self.send_viewer("rlv", "experiment.update", expt)
         await self.send_viewer(
             "rlv",

@@ -74,22 +74,50 @@ class ReflectionModel:
         refl_table["crystal_id"] = refl_crystal_ids
         return refl_table
 
-    @staticmethod
-    def _reflection_table_to_msgpack(refl_table, compressed=True):
+    def _reflection_table_to_msgpack(self, refl_table, compressed=True):
         """
         Serialises a reflection table to send to the browser viewers.
         Shoeboxes are not used by the viewers and make up most of the table
         size, so are excluded. select() returns a new table, so the
-        (possibly cached) input table is left unchanged.
+        (possibly cached) input table is left unchanged. Miller indices are
+        given in the latest crystals' setting (e.g. after cosym), as the
+        viewers show those crystals.
         """
-        if "shoebox" in refl_table:
-            refl_table = refl_table.select(
-                tuple(k for k in refl_table.keys() if k != "shoebox")
-            )
+        refl_table = refl_table.select(
+            tuple(k for k in refl_table.keys() if k != "shoebox")
+        )
+        self._to_latest_setting(refl_table)
         refl_table = refl_table.as_msgpack()
         if compressed:
             return base64.b64encode(refl_table).decode("utf-8")
         return refl_table
+
+    def _latest_miller_indices(self, refl_table):
+        """refl_table's Miller indices in the latest crystals' setting (e.g.
+        after cosym; latest_setting_ops), a new column; else its own."""
+        if "miller_index" not in refl_table:
+            return None
+        indices = refl_table["miller_index"]
+        if "id" not in refl_table:
+            return indices
+        try:
+            ops = self.latest_setting_ops()
+        except Exception as exc:  # noqa: BLE001 - the indices as they are
+            print(f"[viewers] cannot reindex to the latest setting: {exc}")
+            return indices
+        if not ops:
+            return indices
+        hkl = np.array(list(indices), dtype=int).reshape(-1, 3)
+        ids = flumpy.to_numpy(refl_table["id"])
+        for expt_id, op in ops.items():
+            rows = ids == expt_id
+            hkl[rows] = hkl[rows] @ np.array(op, dtype=int).reshape(3, 3).T
+        return flex.miller_index([tuple(int(v) for v in h) for h in hkl])
+
+    def _to_latest_setting(self, refl_table) -> None:
+        indices = self._latest_miller_indices(refl_table)
+        if indices is not None:
+            refl_table["miller_index"] = indices
 
     def get_reflection_table_msgpack(
         self, reload=True, refl_file=None, compressed=True
@@ -368,6 +396,7 @@ class ReflectionModel:
         )
         contains_xyz_cal = "xyzcal.px" in refined_reflection_table
         contains_miller_idxs = "miller_index" in refined_reflection_table
+        miller_indices = self._latest_miller_indices(refined_reflection_table)
         contains_wavelength = "wavelength" in refined_reflection_table
         contains_peak_intensities = "peak_intensity" in refined_reflection_table
         contains_wavelength_cal = "wavelength_cal" in refined_reflection_table
@@ -424,7 +453,7 @@ class ReflectionModel:
                 refl["peakIntensity"] = refined_reflection_table["peak_intensity"][i]
 
             if contains_miller_idxs:
-                miller_idx = refined_reflection_table["miller_index"][i]
+                miller_idx = miller_indices[i]
                 refl["millerIdx"] = miller_idx
                 if miller_idx != (0, 0, 0):
                     refl["indexed"] = True
@@ -517,6 +546,7 @@ class ReflectionModel:
         )
         contains_xyz_cal = "xyzcal.px" in reflection_table_raw
         contains_miller_idxs = "miller_index" in reflection_table_raw
+        miller_indices = self._latest_miller_indices(reflection_table_raw)
         contains_wavelength = "wavelength" in reflection_table_raw
         contains_wavelength_cal = "wavelength_cal" in reflection_table_raw
         contains_peak_intensities = "peak_intensity" in reflection_table_raw
@@ -590,7 +620,7 @@ class ReflectionModel:
                 refl["exported"] = reflection_table_raw["exported"][i]
 
             if contains_miller_idxs:
-                miller_idx = reflection_table_raw["miller_index"][i]
+                miller_idx = miller_indices[i]
                 refl["millerIdx"] = miller_idx
                 if miller_idx != (0, 0, 0):
                     refl["indexed"] = True
@@ -618,6 +648,7 @@ class ReflectionModel:
         reflection_table_raw = self._get_reflection_table_raw()
         reflection_table = []
         optional_columns = ["miller_index"]
+        miller_indices = self._latest_miller_indices(reflection_table_raw)
 
         if is_predicted(reflection_table_raw):
             wavelength_key = "wavelength_cal"
@@ -646,7 +677,11 @@ class ReflectionModel:
                 "Wavelength (A)": str(round(i[wavelength_key], 3)),
                 "Frame": str(round(i[xyz_px_key][2], 3)),
                 "s1": str(tuple([round(j, 3) for j in i["s1"]])),
-                "Miller Index": optional["miller_index"],
+                "Miller Index": (
+                    str(miller_indices[idx])
+                    if miller_indices is not None
+                    else optional["miller_index"]
+                ),
                 "rlp": str(tuple([round(j, 3) for j in i["rlp"]])),
                 "Bounding Box": str(i["bbox"]),
                 "Intensity Sum (AU)": str(round(i["intensity.sum.value"], 3)),

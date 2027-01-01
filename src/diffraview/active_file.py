@@ -194,13 +194,22 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         self.mask = {"file": mask_file, "polygons": list(self.mask_polygons)}
         self._save_manifest()
 
+    def latest_outputs(self) -> tuple[str | None, str | None]:
+        """The furthest step's expt and refl, incl. symmetry and scaling's
+        (unlike the current files), e.g. for the latest crystal model."""
+        for step_id in reversed(list(self.steps)):
+            expt = self.step_output(step_id, "expt")
+            if expt and isfile(expt):
+                refl = self.step_output(step_id, "refl")
+                return expt, refl if refl and isfile(refl) else None
+        return self.current_expt_file, self.current_refl_file
+
     async def generate_report(self) -> str:
-        """dials.report of the current files; returns the HTML file's path."""
-        if self.current_expt_file is None:
+        """dials.report of the latest files (scaled if scaled); returns the HTML file's path."""
+        expt, refl = self.latest_outputs()
+        if expt is None:
             raise RuntimeError("Nothing to report on yet")
-        return await generate_report(
-            self.current_expt_file, self.current_refl_file, self.processing_dir
-        )
+        return await generate_report(expt, refl, self.processing_dir)
 
     def clear_mask(self) -> None:
         self.mask_polygons = []

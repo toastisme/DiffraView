@@ -430,7 +430,8 @@ class FileHandlers:
             experiment_viewer_params["status"] = Status.Loading.value
         await self.update_state("experiment_viewer", experiment_viewer_params)
 
-        expt = self.file_manager.get_expt_json()
+        # With the latest (e.g. scaled) crystal models, as the reflections' indices
+        expt = self.file_manager.get_viewer_expt_json()
         if reload_images:
             await self.send_viewer("experiment_viewer", "images.loading")
             await self.send_experiment_viewer_settings()
@@ -448,6 +449,8 @@ class FileHandlers:
             # Send refl data before images as images take the longest
             await self.send_viewer("rlv", "experiment.new", expt)
         else:
+            # The latest crystals for the hover, without rebuilding the view
+            await self._send_latest_crystals()
             # Clears the rlv's reflections too
             await self.send_viewer("rlv", "experiment.update", expt)
             if refl_data is None:

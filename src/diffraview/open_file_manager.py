@@ -267,6 +267,10 @@ class OpenFileManager:
         return self.selected_file.get_expt_json()
 
     @ensure_selected_file
+    def get_viewer_expt_json(self):
+        return self.selected_file.get_viewer_expt_json()
+
+    @ensure_selected_file
     def get_flattened_image_data(
         self,
         tof_range=None,
