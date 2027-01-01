@@ -212,6 +212,9 @@ class FileHandlers:
                 self.file_manager.add_active_processing_folder(folder, software_backend)
                 self.file_manager.add_additional_data_to_processing_reflections()
             await self.load_active_state()
+            if not is_xia2_run(folder):
+                # The pipeline run that made it: its log, report and node logs
+                await self.follow_folder_run(folder)
         except BaseException:
             await self.stop_viewer_loading()
             raise

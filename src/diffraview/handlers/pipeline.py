@@ -235,7 +235,19 @@ class PipelineHandlers:
         if self._pipeline_watcher is not None:
             self.run_in_background(self._pipeline_state(dict(self._pipeline_watcher.state)))
 
-    def _follow(self, host, entry: dict, show_steps: bool = False) -> None:
+    async def follow_folder_run(self, folder: str) -> None:
+        """An opened folder's pipeline run (its log, report and node logs), unless
+        a run is going on."""
+        watcher = self._pipeline_watcher
+        if watcher is not None and watcher.state.get("run", {}).get("state") == runs.RUNNING:
+            return
+        entry = await asyncio.get_running_loop().run_in_executor(None, runs.folder_run, folder)
+        if entry is None:
+            return
+        self._follow(LocalHost(), entry, focus_dir=folder)
+        await self._send_runs()
+
+    def _follow(self, host, entry: dict, show_steps: bool = False, focus_dir: str | None = None) -> None:
         self._stop_following()
         self._live_file_key = None
         self._live_shown = None
@@ -244,7 +256,7 @@ class PipelineHandlers:
         if show_steps and current is not None and current.mask_polygons:
             self._run_mask = (list(current.mask_polygons), current.mask is not None)
         on_step = self._show_run_step if show_steps else None
-        watcher = runs.RunWatcher(host, entry, self._pipeline_state, on_step)
+        watcher = runs.RunWatcher(host, entry, self._pipeline_state, on_step, focus_dir)
         self._pipeline_watcher = watcher
         self._pipeline_watch_task = asyncio.create_task(self._watch(watcher))
 

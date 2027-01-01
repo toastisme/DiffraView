@@ -19,6 +19,7 @@ from typing import Any
 from diffralib.pipeline import Pipeline
 
 from ..pipeline.remote.remote_config import diffraview_home
+from .hosts import LOCAL
 from ..pipeline.run import HEARTBEAT_INTERVAL_SECONDS, heartbeat_path
 from ..pipeline.run_spec import RunSpec, launch_log_path, run_dir, spec_path, status_path
 from ..processing.manifest import node_id, pipeline_steps
@@ -125,6 +126,50 @@ def launch(host, spec: RunSpec, graph: dict | None = None) -> dict:
     return entry
 
 
+def folder_run(folder: str) -> dict | None:
+    """The latest local run that made folder (its work dir, or a dataset folder
+    in it): its listed entry, else one made from its spec. None if none did."""
+    folder = os.path.realpath(folder)
+    found = []
+    for work_dir in (folder, os.path.dirname(folder)):
+        runs_dir = os.path.join(work_dir, ".diffraview")
+        if not os.path.isdir(runs_dir):
+            continue
+        for run_id in os.listdir(runs_dir):
+            status_file = status_path(os.path.join(runs_dir, run_id))
+            try:
+                with open(status_file) as f:
+                    status = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                continue
+            dirs = [os.path.realpath(d) for d in (status.get("dataset_dirs") or {}).values()]
+            if work_dir == folder or folder in dirs:
+                found.append((os.path.getmtime(status_file), run_id, os.path.join(runs_dir, run_id)))
+    if not found:
+        return None
+    _mtime, run_id, folder_of_run = max(found)
+    entry = load_runs().get(run_id)
+    if entry is not None and entry.get("host") in (None, LOCAL):
+        return entry
+    try:
+        with open(spec_path(folder_of_run)) as f:
+            spec = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return {
+        "runId": run_id,
+        "host": LOCAL,
+        "workDir": spec.get("work_dir") or os.path.dirname(os.path.dirname(folder_of_run)),
+        "runDir": folder_of_run,
+        "imageDirs": spec.get("image_dirs") or [],
+        "pipeline": spec.get("pipeline"),
+        "graph": None,
+        "startedAt": None,
+        "state": RUNNING,
+        "finishedAt": None,
+    }
+
+
 def read_status(host, entry: dict) -> dict | None:
     text = host.read_file(status_path(entry["runDir"], host.paths))
     if not text:
@@ -181,10 +226,13 @@ class RunWatcher:
         entry: dict,
         send: Callable[[dict], Awaitable[None]],
         on_step: Callable[[str, str], Awaitable[None]] | None = None,
+        focus_dir: str | None = None,
     ):
         self.host = host
         self.entry = entry
         self.send = send
+        # The dataset folder whose node logs are sent (else the active dataset's)
+        self.focus_dir = focus_dir
         # Called as (dataset folder, node id) when a step of a dataset succeeds
         self.on_step = on_step
         self._steps_seen: set[str] = set()
@@ -207,9 +255,13 @@ class RunWatcher:
             await self.send(changed)
 
     async def finish(self, state: str, error: str | None = None) -> None:
-        entry = update_run(self.entry["runId"], state=state, finishedAt=time.time())
-        if entry is not None:
-            self.entry = entry
+        # A run that had already ended (e.g. its folder reopened) keeps its record
+        if self.entry.get("state") == RUNNING:
+            entry = update_run(self.entry["runId"], state=state, finishedAt=time.time())
+            if entry is not None:
+                self.entry = entry
+        else:
+            state = self.entry["state"]
         run = {**self.state["run"], "state": state, "finishedAt": self.entry.get("finishedAt")}
         params = {"run": run, "activeStep": None}
         if error:
@@ -313,11 +365,24 @@ class RunWatcher:
             if parts and len(names) > 1:
                 blocks.append(f"<b>=== {name} ===</b>")
             blocks.extend(parts)
-        # The active dataset's log of each node, in full, for its Details tab
+        # The active (or focused) dataset's log of each node, for its Details tab
+        shown = active
+        if self.focus_dir is not None:
+            focus = os.path.realpath(self.focus_dir)
+            shown = next((n for n, d in dirs.items() if os.path.realpath(d) == focus), active)
+            if shown not in visible:
+                extra = {
+                    f"{shown}/{s}": self.host.paths.join(
+                        dirs[shown], logs.get(s) or STEP_LOG_FILENAMES.get(s, "")
+                    )
+                    for s in order
+                    if logs.get(s) or s in STEP_LOG_FILENAMES
+                }
+                texts.update(await loop.run_in_executor(None, self.host.read_files, extra))
         node_logs = {
-            node_id(s): "\n".join(texts[f"{active}/{s}"].split("\n")[-NODE_LOG_LINES:])
+            node_id(s): "\n".join(texts[f"{shown}/{s}"].split("\n")[-NODE_LOG_LINES:])
             for s in order
-            if f"{active}/{s}" in texts
+            if f"{shown}/{s}" in texts
         }
         await self._update(log="<br><br>".join(blocks), nodeLogs=node_logs)
 

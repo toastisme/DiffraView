@@ -445,7 +445,12 @@ and writes
     record's script nodes), which replaces the one in the GUI. Runs started
     from DiffraView record `origin.app` `diffraview`, so the Import tab shows
     no other app's pipeline for them; DiffraProc's (and
-    `remote_runner.py`'s) record `diffraproc`.
+    `remote_runner.py`'s) record `diffraproc`. The local run that made the
+    folder (`.diffraview/<run>/status.json` in it or its parent,
+    `runs.folder_run`) is followed as if attached, so the Pipeline tab's log,
+    Pipeline Report and each node's log (tabs with no step of their own, e.g.
+    TOF cosym, scale and export) come back; not while another run is going on.
+    A run that had already ended keeps its recorded state and time.
 
 #### TOF pipelines
 TOF data (mode feature `pipeline` in `TOFMode`; not Laue) has its own chain
@@ -595,10 +600,10 @@ The client and server exchange JSON over a WebSocket
     `paramsApplied: seq`.
   - The followed run's state is `{run, datasets, activeStep, stepResults,
     log, nodeLogs, summary, error}` (steps named by `node`; `nodeLogs` the
-    active dataset's log of each node, its last 2000 lines); an update carries only what changed, and a
+    active (or opened folder's) dataset's log of each node, its last 2000 lines); an update carries only what changed, and a
     reconnecting client is sent all of it. Other updates are `runs`, `hosts`,
     `hostAdded`, `scripts`, `nodeTypes`, `graph`, `graphPath`, `browsed`,
-    `exported`, `recordPipeline` (sent when a folder is opened) and
+    `recordPipeline` (sent when a folder is opened) and
     `paramsApplied`.
 - Each connection sends `session.connect {id}` (`gui` or the viewer's name).
   If another window connects with the same id, for example a second browser
