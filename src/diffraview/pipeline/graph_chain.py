@@ -565,11 +565,10 @@ def log_filename(
     implementation = (implementations or {}).get(step_name, DIALS)
     if implementation == DIALS and experiment_type == ROTATION:
         return None
-    if step_name == "cosym" and implementation == DIALS:
-        from .tof_steps import SYMMETRY_LOG
+    from ..processing.manifest import node_id
 
-        return SYMMETRY_LOG
-    return get_backend(implementation).log_file(step_kind(step_name), experiment_type)
+    backend = get_backend(implementation)
+    return backend.log_file(step_kind(step_name), experiment_type, node_id(step_name))
 
 
 TEMPLATES_DIR = os.path.join(os.path.dirname(__file__), "templates")

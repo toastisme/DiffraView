@@ -13,8 +13,6 @@ class LaueMode(TOFMode):
     # Pipelines run TOF data only
     features = TOFMode.features - {"pipeline"}
     has_tof_scan = False
-    # Not supported yet
-    _export_output_params = None
 
     def _import_output_params(self, **kwargs) -> dict:
 

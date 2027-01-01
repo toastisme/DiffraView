@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable
+from typing import Any, Callable
 
 
 class Run(Enum):
@@ -18,8 +18,8 @@ class CommandSpec:
     name: str
     run: Run
     # GUI target that receives {"status": "Failed"} if the task raises;
-    # a function of the payload when it depends on it
-    status: str | Callable[[dict], str] | None = None
+    # a function of (server, payload) when it depends on them
+    status: str | Callable[[Any, dict], str] | None = None
     # Feature the experiment mode must provide (ExperimentMode.features)
     requires: str | None = None
     # Without the feature, ignore the message instead of reporting an error
@@ -29,7 +29,7 @@ class CommandSpec:
 def command(
     *names: str,
     run: Run = Run.BACKGROUND,
-    status: str | Callable[[dict], str] | None = None,
+    status: str | Callable[[Any, dict], str] | None = None,
     requires: str | None = None,
     optional: bool = False,
 ):
@@ -56,5 +56,5 @@ def build_registry(obj) -> dict[str, tuple]:
     return registry
 
 
-def status_target(spec: CommandSpec, payload: dict) -> str | None:
-    return spec.status(payload) if callable(spec.status) else spec.status
+def status_target(spec: CommandSpec, server, payload: dict) -> str | None:
+    return spec.status(server, payload) if callable(spec.status) else spec.status

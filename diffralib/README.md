@@ -64,7 +64,7 @@ for the same kind and implementation must cover different experiment types
 `dials.tof_integrate` for TOF and Laue).
 TOF and Laue data also have `cosym` (`dials.cosym`, `symmetrized` outputs),
 `lambda_norm` (`dials.lambda_norm`, wavelength normalisation) and `scale`
-(`dials.scale`, several runs only), used in pipelines only.
+(`dials.scale`, several runs only).
 
 ## Pipelines
 
@@ -102,8 +102,10 @@ of nodes once, as a graph view draws them.
 DiffraView's step ids as node ids; `default_pipeline(type, {"find_spots":
 "xds"})` swaps in another implementation, and `add_default_node(pipeline,
 "reindex")` adds one of its nodes to another app's pipeline, connected as in
-the workflow. TOF and Laue workflows leave out `scale` (`_NOT_STEP_BY_STEP`),
-which DiffraView runs only in pipelines. DiffraView's input and reset tables
+the workflow. TOF and Laue workflows run `cosym`, `lambda_norm`, `scale` and
+`export_scaled` after integration in place of `symmetry`, `apply_symmetry` and
+`export` (`_NOT_STEP_BY_STEP`); their `export_scaled` also reads the earlier
+steps' files, as one run can't be scaled. DiffraView's input and reset tables
 (`STEP_INPUT_FROM`, `STEP_INPUT_OPTIONS`, `SUCCEEDING_STEPS`) follow from its
 edges (`tests/test_pipeline.py` checks this).
 

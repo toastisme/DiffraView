@@ -206,8 +206,12 @@ class RotationMode(ExperimentMode):
         if steps[StepId.SCALE].outputs is not None:
             scale_params["log"] = self.af.get_algorithm_log(StepId.SCALE)
             scale_params["exportEnabled"] = True
+        integrate_params = {}
+        if steps[StepId.INTEGRATE].outputs is not None:
+            integrate_params = {"exportEnabled": True, **self.af.symmetry_params()}
         return {
             "find_spots": {"numImages": self.af.get_num_images()},
+            "integrate": integrate_params,
             "scale": scale_params,
             "two_theta_refine": {"inputs": self.two_theta_refine_inputs()},
         }

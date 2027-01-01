@@ -22,6 +22,8 @@ class StepId(str, Enum):
     INTEGRATE = "integrate"
     SYMMETRY = "symmetry"
     APPLY_SYMMETRY = "apply_symmetry"
+    COSYM = "cosym"
+    LAMBDA_NORM = "lambda_norm"
     SCALE = "scale"
     EXPORT_SCALED = "export_scaled"
     MERGE = "merge"
@@ -57,14 +59,19 @@ STEP_TARGETS = {
     StepId.INTEGRATE: "integrate",
     StepId.SYMMETRY: "integrate",
     StepId.APPLY_SYMMETRY: "integrate",
+    StepId.COSYM: "cosym",
+    StepId.LAMBDA_NORM: "lambda_norm",
     StepId.SCALE: "scale",
     StepId.EXPORT_SCALED: "scale",
     StepId.MERGE: "scale",
     StepId.EXPORT: "integrate",
 }
 
-# DiffraView's workflow (node ids are StepId values); TOF and Laue use a subset
+# DiffraView's workflows (node ids are StepId values): rotation's, and TOF's
+# (Laue's is the same), which symmetrizes and scales with other steps
 WORKFLOW = default_pipeline(LibExperimentType.ROTATION)
+TOF_WORKFLOW = default_pipeline(LibExperimentType.TOF)
+_WORKFLOWS = (WORKFLOW, TOF_WORKFLOW)
 
 
 def _carries_data(edge) -> bool:
@@ -72,30 +79,67 @@ def _carries_data(edge) -> bool:
     return edge.target_slot != "solutions"
 
 
+def _merged(values):
+    """Each workflow's values in turn, without repeats."""
+    return tuple(dict.fromkeys(v for vs in values for v in vs))
+
+
+_NODE_IDS = _merged([n.id for n in w.nodes] for w in _WORKFLOWS)
+
+
+def _first(node_id: str):
+    return next(
+        (w for w in _WORKFLOWS if w.has_node(node_id) and primary_source(w, node_id)), None
+    )
+
+
 # Step whose output files each step reads by default (import reads images)
 STEP_INPUT_FROM = {
-    StepId(node.id): StepId(primary_source(WORKFLOW, node.id))
-    for node in WORKFLOW.nodes
-    if primary_source(WORKFLOW, node.id) is not None
+    StepId(node): StepId(primary_source(_first(node), node))
+    for node in _NODE_IDS
+    if _first(node) is not None
 }
 
 # Steps whose outputs never become the current files
 KEEP_CURRENT_FILES = frozenset(
-    {StepId.SYMMETRY, StepId.SCALE, StepId.EXPORT_SCALED, StepId.MERGE, StepId.EXPORT}
+    {
+        StepId.SYMMETRY,
+        StepId.COSYM,
+        StepId.LAMBDA_NORM,
+        StepId.SCALE,
+        StepId.EXPORT_SCALED,
+        StepId.MERGE,
+        StepId.EXPORT,
+    }
 )
+
+
+def _input_options(node_id: str) -> tuple:
+    """In step order, as the last with results is read (default_input_source)."""
+    options = _merged(input_options(w, node_id) for w in _WORKFLOWS if w.has_node(node_id))
+    order = [step.value for step in StepId]
+    return tuple(sorted(options, key=order.index))
+
 
 # Steps that can read another step's outputs (input_from in workflow.run)
 STEP_INPUT_OPTIONS = {
-    StepId(node.id): tuple(StepId(s) for s in input_options(WORKFLOW, node.id))
-    for node in WORKFLOW.nodes
-    if len(input_options(WORKFLOW, node.id)) > 1
+    StepId(node): tuple(StepId(s) for s in _input_options(node))
+    for node in _NODE_IDS
+    if len(_input_options(node)) > 1
 }
+
+
+def _downstream(node_id: str) -> tuple:
+    return _merged(
+        w.downstream(node_id, _carries_data) for w in _WORKFLOWS if w.has_node(node_id)
+    )
+
 
 # Steps whose results are invalidated when a step is run again
 SUCCEEDING_STEPS = {
-    StepId(node.id): [StepId(s) for s in WORKFLOW.downstream(node.id, _carries_data)]
-    for node in WORKFLOW.nodes
-    if WORKFLOW.downstream(node.id, _carries_data)
+    StepId(node): [StepId(s) for s in _downstream(node)]
+    for node in _NODE_IDS
+    if _downstream(node)
 }
 
 

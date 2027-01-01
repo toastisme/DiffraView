@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import cctbx.array_family.flex
 import dials.algorithms.rs_mapper as recviewer
 import json
@@ -23,6 +25,10 @@ from .tof_planner import TOFPlanner
 from .tof_profiler import TOFProfiler
 
 
+# Tabs of the steps that read integrate's files (export also later steps')
+_AFTER_INTEGRATE = ("cosym", "lambda_norm", "scale", "export_scaled")
+
+
 class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
     experiment_type = ExperimentType.TOF
     features = frozenset(
@@ -36,6 +42,8 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         }
     )
     viewers = ("experiment_viewer", "rlv", "experiment_planner", "integration_profiler")
+    # Export has its own tab (rotation exports from the Scale tab)
+    step_targets: ClassVar[dict[StepId, str]] = {StepId.EXPORT_SCALED: "export_scaled"}
     # DIALS fills a grid per thread
     max_rs_grid_size = 256
     # Laue experiments have no time-of-flight scan to interpolate over
@@ -68,14 +76,6 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         if self.has_tof_scan:
             self.tof_to_frame_interpolators = self._get_tof_frame_interpolators()
             self.frame_to_tof_interpolators = self._get_frame_tof_interpolators()
-
-    def on_step_finished(self, step_id: StepId, args: dict) -> None:
-        if step_id == StepId.EXPORT:
-            self.add_export_bool_to_integrated_reflections(
-                float(args["mtz.partiality_threshold"]),
-                float(args["mtz.min_isigi"]),
-                args["intensity"] == "profile",
-            )
 
     def tof_range_to_image_range(self, tof_range) -> tuple[int, int]:
         tof_to_frame = self.tof_to_frame_interpolators[0]
@@ -484,7 +484,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         try:
             min_tof, max_tof, step_tof = self.get_tof_range()
         except KeyError:
-            return {}
+            return self._after_integrate_params()
         min_wavelength, max_wavelength = self.tof_range_to_wavelength(
             (min_tof, max_tof)
         )
@@ -496,7 +496,11 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
             params["maxWavelength"] = round(max_wavelength, 4)
             params["currentMinWavelength"] = round(min_wavelength, 4)
             params["currentMaxWavelength"] = round(max_wavelength, 4)
-        return {"find_spots": find_spots_params, "integrate": integrate_params}
+        return {
+            "find_spots": find_spots_params,
+            "integrate": integrate_params,
+            **self._after_integrate_params(),
+        }
 
     def fill_rs_grid(
         self,
@@ -795,8 +799,6 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
 
         elif status == Status.Default:
             integrate_params["status"] = Status.Default.value
-            integrate_params["exportEnabled"] = True
-            integrate_params.update(self.af.symmetry_params())
 
             import_params = {}
             index_params = {}
@@ -844,78 +846,56 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
                 "index": index_params,
                 "integrate": integrate_params,
                 "experiment_viewer": experiment_viewer_params,
+                **{target: {"enabled": True} for target in _AFTER_INTEGRATE},
             }
 
-    def _symmetry_output_params(self, **kwargs) -> dict:
-        status = self.af.steps[StepId.SYMMETRY].status
-        return {
-            "integrate": {
-                "log": self.af.steps[StepId.SYMMETRY].log,
-                "status": status.value,
-                "symmetryResultsOpen": status == Status.Default,
-                **self.af.symmetry_params(),
-            }
-        }
-
-    def _apply_symmetry_output_params(self, **kwargs) -> dict:
-        step = self.af.steps[StepId.APPLY_SYMMETRY]
-        apply_params = {"log": step.log, "status": step.status.value}
-        if step.status == Status.Failed:
-            return {"integrate": apply_params}
-        if self.last_integration_using_calculated():
-            integration_type = "calculated"
-        else:
-            integration_type = "observed"
-        output_params = self._integrate_output_params(integration_type=integration_type)
-        output_params["integrate"].update(apply_params)
-        return output_params
-
-    def _export_output_params(self, **kwargs) -> dict:
-        status = self.af.steps[StepId.EXPORT].status
-        assert status is not Status.Loading, (
-            f"Trying to get params for {StepId.INTEGRATE} but status is {status}"
+    def _step_params(self, step_id: StepId) -> tuple[dict, Status]:
+        step = self.af.steps[step_id]
+        assert step.status is not Status.Loading, (
+            f"Trying to get params for {step_id} but status is {step.status}"
         )
+        return {"log": self.af.get_step_log(step_id), "status": step.status.value}, step.status
 
-        export_params = {
-            "log": self.af.get_step_log(StepId.INTEGRATE),
-            "status": status.value,
-        }
-
+    def _symmetrized_params(self, step_id: StepId, enables: tuple[str, ...]) -> dict:
+        """A step after integration: its tab, the tabs it enables and, as it
+        changes the crystals (e.g. cosym's space group), the summary."""
+        params, status = self._step_params(step_id)
+        output = {self.step_targets.get(step_id, step_id.value): params}
         if status == Status.Failed:
-            return {"integrate": export_params}
+            return output
+        output["import"] = {"crystalSummary": self.af.get_crystal_summary()}
+        for target in enables:
+            output[target] = {"enabled": True}
+        return output
 
-        elif status == Status.Default:
-            export_params["status"] = Status.Default.value
+    def _cosym_output_params(self, **kwargs) -> dict:
+        return self._symmetrized_params(StepId.COSYM, ("lambda_norm", "scale"))
 
-            import_params = {}
-            root_params = {}
+    def _lambda_norm_output_params(self, **kwargs) -> dict:
+        return self._symmetrized_params(StepId.LAMBDA_NORM, ("scale",))
 
-            integration_type = "observed"
-            if self.last_integration_using_calculated():
-                integration_type = "calculated"
+    def _scale_output_params(self, **kwargs) -> dict:
+        return self._symmetrized_params(StepId.SCALE, ("export_scaled",))
 
-            self.af.add_idxs_to_integrated_reflections()
+    def _export_scaled_output_params(self, **kwargs) -> dict:
+        params, _status = self._step_params(StepId.EXPORT_SCALED)
+        return {"export_scaled": params}
 
-            refl_data = self.af.get_integrated_reflections_per_panel(
-                integration_type=integration_type
-            )
-            reflection_table = self.af.get_integrated_reflections_msgpack(
-                integration_type=integration_type
-            )
-            import_params["reflectionsSummary"] = (
-                self.af.get_exported_reflections_summary(
-                    integration_type=integration_type
-                )
-            )
-            if integration_type == "calculated":
-                root_params["calculatedReflectionTable"] = refl_data
-                root_params["calculatedReflectionTableMsgpack"] = reflection_table
-            else:
-                root_params["reflectionTableMsgpack"] = reflection_table
-                root_params["reflectionTable"] = refl_data
-            import_params["crystalSummary"] = self.af.get_crystal_summary()
-
-            return {
-                "root": root_params,
-                "import": import_params,
-            }
+    def _after_integrate_params(self) -> dict:
+        """Restored tabs of the steps after integration: enabled once their
+        input is there, with their last log."""
+        steps = self.af.steps
+        integrated = steps[StepId.INTEGRATE].outputs is not None
+        params = {}
+        for step_id, enabled in (
+            (StepId.COSYM, integrated),
+            (StepId.LAMBDA_NORM, integrated),
+            (StepId.SCALE, integrated),
+            (StepId.EXPORT_SCALED, integrated),
+        ):
+            tab = {"enabled": enabled}
+            # Export writes no .expt/.refl: it has results if it has a run
+            if steps[step_id].outputs is not None or steps[step_id].run is not None:
+                tab["log"] = self.af.get_step_log(step_id)
+            params[self.step_targets.get(step_id, step_id.value)] = tab
+        return params

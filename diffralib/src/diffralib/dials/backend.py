@@ -78,7 +78,8 @@ _FILES: dict[tuple[StepKind, str], _Files] = {
             "output.log=dials.reindex_symmetry.log",
         ),
     ),
-    (StepKind.COSYM, "dials.cosym"): _Files("dials.cosym.log", _pair("symmetrized")),
+    # DiffraView runs cosym with dials.reindex or dials.symmetry, all logged here
+    (StepKind.COSYM, "dials.cosym"): _Files("cosym.log", _pair("symmetrized")),
     (StepKind.LAMBDA_NORM, "dials.lambda_norm"): _Files(
         "dials.lambda_norm.log", _pair("lambda_norm")
     ),

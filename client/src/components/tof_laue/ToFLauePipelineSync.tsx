@@ -7,9 +7,11 @@ import { useToFLaueRefineContext } from "@/contexts/tof_laue/ToFLaueRefineContex
 import { useToFLaueIntegrateContext } from "@/contexts/tof_laue/ToFLaueIntegrateContext"
 import { serverMessage, StepName } from "@/lib/protocol"
 import { steps } from "@/lib/pipelineGraph"
+import { useToFLaueLaterStepContext } from "@/contexts/tof_laue/ToFLaueLaterStepContexts"
 import { findSpotsArgs, indexArgs, integrateArgs, refineArgs, StepArgs, ToFLaueCorrectionsState } from "./tofLaueStepArgs"
+import { LaterStep, laterStepArgs } from "./tofLaueLaterSteps"
 
-type TabStep = "find_spots" | "index" | "refine" | "integrate"
+type TabStep = "find_spots" | "index" | "refine" | "integrate" | LaterStep
 
 // Pipeline Setup's (processing inputs, TOF corrections), not the nodes'
 const SHARED_ARGS: Partial<Record<TabStep, (key: string) => boolean>> = {
@@ -71,6 +73,12 @@ export function ToFLauePipelineSync() {
   const index = useToFLaueIndexContext()
   const refine = useToFLaueRefineContext()
   const integrate = useToFLaueIntegrateContext()
+  const later = [
+    useToFLaueLaterStepContext("cosym"),
+    useToFLaueLaterStepContext("lambda_norm"),
+    useToFLaueLaterStepContext("scale"),
+    useToFLaueLaterStepContext("export_scaled"),
+  ]
   const enabled = capabilities.features.includes("pipeline")
 
   const args: Record<TabStep, StepArgs> = {
@@ -78,6 +86,7 @@ export function ToFLauePipelineSync() {
     index: indexArgs(index, refine.optimizePanelsSeparately),
     refine: refineArgs(refine),
     integrate: integrateArgs(integrate),
+    ...Object.fromEntries(later.map((c) => [c.step, laterStepArgs(c.step, c.params, c.advancedOptions)])) as Record<LaterStep, StepArgs>,
   }
   for (const [step, shared] of Object.entries(SHARED_ARGS)) {
     const stepArgs = args[step as TabStep]

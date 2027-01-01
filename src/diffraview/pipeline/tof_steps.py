@@ -85,6 +85,9 @@ TOF_STEPS: dict[str, tuple[StepKind, dict[str, str | tuple[str, ...]], dict[str,
 # The symmetry step's log: every program it ran (dials.cosym, .reindex or .symmetry)
 SYMMETRY_LOG = "cosym.log"
 
+# The export step's log (DiffraLib's for the export_scaled node)
+EXPORT_LOG = "dials.export_scaled.log"
+
 # dials.export format -> the file the export step writes
 EXPORT_FILES = {"shelx": TOF_EXPORT_HKL, "mtz": TOF_EXPORT_MTZ}
 
@@ -219,6 +222,63 @@ def _min_d(refl_path: str) -> float:
     return round(flex.min(d.select(d > 0)), 3)
 
 
+SYMMETRIZED = ("symmetrized.expt", "symmetrized.refl")
+_FINAL = [f"output.experiments={SYMMETRIZED[0]}", f"output.reflections={SYMMETRIZED[1]}"]
+
+
+def symmetry_commands(
+    expt: str, refl: str, params: dict[str, str], space_group: str
+) -> tuple[list[list[str]], list[str]]:
+    """
+    The symmetry step's commands (before absences_command, if needs_absences)
+    and notes; the first logs to SYMMETRY_LOG, which the step's whole output
+    replaces (write_symmetry_log). Several runs: dials.cosym (with the known space group's
+    acentric Laue group), then dials.reindex to the known space group. One
+    run: dials.reindex or dials.symmetry. params are dials.cosym's.
+    """
+    from diffralib.params import command_line
+
+    log = f"output.log={SYMMETRY_LOG}"
+    if n_experiments(expt) == 1:
+        notes = ["[symmetry] one run: dials.cosym needs several, so dials.symmetry"]
+        if space_group:
+            return [["dials.reindex", expt, refl, f"space_group={space_group}", log, *_FINAL]], notes
+        return [["dials.symmetry", expt, refl, "systematic_absences.check=True", log, *_FINAL]], notes
+    cosym = ["dials.cosym", expt, refl, "lattice_symmetry_max_delta=0.5", log]
+    cosym += ["output.experiments=cosym.expt", "output.reflections=cosym.refl"]
+    if space_group:
+        cosym.append(f"space_group={laue_acentric(space_group)}")
+    commands = [[*cosym, *command_line(params)]]
+    if space_group:
+        commands.append(
+            ["dials.reindex", "cosym.expt", "cosym.refl", f"space_group={space_group}", *_FINAL]
+        )
+    return commands, []
+
+
+def needs_absences(commands: list[list[str]]) -> bool:
+    """dials.cosym without a known space group: dials.symmetry finds it."""
+    return len(commands) == 1 and commands[0][0] == "dials.cosym"
+
+
+def absences_command(out_dir: str) -> list[str]:
+    """dials.symmetry's systematic absence check of cosym's output; d_min given,
+    as dials.symmetry's own resolution estimate fails on TOF data."""
+    return [
+        "dials.symmetry",
+        "cosym.expt",
+        "cosym.refl",
+        "laue_group=None",
+        "systematic_absences.check=True",
+        f"d_min={_min_d(os.path.join(out_dir, 'cosym.refl'))}",
+        *_FINAL,
+    ]
+
+
+def symmetry_failed(code: int, stderr: str) -> bool:
+    return code != 0 or "Sorry" in stderr
+
+
 def run_symmetry(
     files: dict[str, str],
     params: dict[str, str],
@@ -226,72 +286,35 @@ def run_symmetry(
     space_group: str,
     notes: list[str],
 ) -> StepResult:
-    """
-    Worker: consistent indexing and the space group of the integrated runs,
-    into symmetrized.expt/.refl. Several runs: dials.cosym (with the known
-    space group's acentric Laue group), then dials.reindex to the known
-    space group or dials.symmetry's systematic absence check. One run:
-    dials.reindex or dials.symmetry. params are dials.cosym's.
-    """
-    from diffralib.params import command_line
-
-    expt, refl = files["experiments"], files["reflections"]
-    final = ["output.experiments=symmetrized.expt", "output.reflections=symmetrized.refl"]
-    commands: list[list[str]] = []
-    lines = list(notes)
-    if n_experiments(expt) == 1:
-        lines.append("[symmetry] one run: dials.cosym needs several, so dials.symmetry")
-        if space_group:
-            commands.append(["dials.reindex", expt, refl, f"space_group={space_group}", *final])
-        else:
-            commands.append(
-                ["dials.symmetry", expt, refl, "systematic_absences.check=True", *final]
-            )
-    else:
-        cosym = ["dials.cosym", expt, refl, "lattice_symmetry_max_delta=0.5"]
-        cosym += ["output.experiments=cosym.expt", "output.reflections=cosym.refl"]
-        if space_group:
-            cosym.append(f"space_group={laue_acentric(space_group)}")
-        commands.append([*cosym, *command_line(params)])
-        if space_group:
-            commands.append(
-                ["dials.reindex", "cosym.expt", "cosym.refl", f"space_group={space_group}", *final]
-            )
+    """Worker: consistent indexing and the space group of the integrated runs,
+    into symmetrized.expt/.refl (symmetry_commands)."""
+    commands, extra = symmetry_commands(
+        files["experiments"], files["reflections"], params, space_group
+    )
+    lines = [*notes, *extra]
     output = []
-    for argv in commands:
+    for i in range(len(commands) + needs_absences(commands)):
+        argv = commands[i] if i < len(commands) else absences_command(out_dir)
         code, stdout, stderr = run_argv(argv, out_dir)
         output.append(stdout)
-        if code != 0 or "Sorry" in stderr:
-            return _symmetry_result(out_dir, {}, [*lines, *output, stderr])
-    if len(commands) == 1 and commands[0][0] == "dials.cosym":
-        # The space group from systematic absences; d_min given, as dials.symmetry's
-        # own resolution estimate fails on TOF data
-        cosym_refl = os.path.join(out_dir, "cosym.refl")
-        argv = [
-            "dials.symmetry",
-            "cosym.expt",
-            "cosym.refl",
-            "laue_group=None",
-            "systematic_absences.check=True",
-            f"d_min={_min_d(cosym_refl)}",
-            *final,
-        ]
-        code, stdout, stderr = run_argv(argv, out_dir)
-        output.append(stdout)
-        if code != 0 or "Sorry" in stderr:
+        if symmetry_failed(code, stderr):
             return _symmetry_result(out_dir, {}, [*lines, *output, stderr])
     outputs = {
         label: os.path.join(out_dir, label)
-        for label in ("symmetrized.expt", "symmetrized.refl")
+        for label in SYMMETRIZED
         if os.path.isfile(os.path.join(out_dir, label))
     }
     return _symmetry_result(out_dir, outputs, [*lines, *output])
 
 
-def _symmetry_result(out_dir: str, outputs: dict[str, str], lines: list[str]) -> StepResult:
-    log = "\n".join(lines)
+def write_symmetry_log(out_dir: str, log: str) -> None:
     with open(os.path.join(out_dir, SYMMETRY_LOG), "w") as f:
         f.write(log)
+
+
+def _symmetry_result(out_dir: str, outputs: dict[str, str], lines: list[str]) -> StepResult:
+    log = "\n".join(lines)
+    write_symmetry_log(out_dir, log)
     return StepResult(step="cosym", output_files=outputs, log_text=log)
 
 
@@ -314,6 +337,7 @@ def run_export(
         f"shelx.hklout={EXPORT_FILES['shelx']}",
         "shelx.ins=exported.ins",
         f"mtz.hklout={EXPORT_FILES['mtz']}",
+        f"output.log={EXPORT_LOG}",
         *command_line(params),
     ]
     code, stdout, stderr = run_argv(argv, out_dir)

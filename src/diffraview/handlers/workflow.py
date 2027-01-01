@@ -1,6 +1,7 @@
 """Running processing steps and saving/loading their parameters."""
 
 import asyncio
+import os
 import re
 from dataclasses import dataclass
 
@@ -16,7 +17,7 @@ from ..backends.dials.phil import (
 )
 from ..dialogs import PHIL_WILDCARD, select_paths, select_save_path
 from ..protocol import CAPABILITIES
-from ..processing.steps import KEEP_CURRENT_FILES, STEP_TARGETS, StepId, StepOutputs
+from ..processing.steps import KEEP_CURRENT_FILES, StepId, StepOutputs
 from ..router import Run, command
 
 
@@ -67,7 +68,7 @@ class WorkflowHandlers:
     @command(
         "workflow.run",
         run=Run.TASK,
-        status=lambda payload: STEP_TARGETS[StepId(payload["step"])],
+        status=lambda server, payload: server.step_target(StepId(payload["step"])),
     )
     async def run_step(self, msg):
         await self.execute_step(_step(msg), msg)
@@ -92,7 +93,7 @@ class WorkflowHandlers:
             self._check_args(step_id, msg, args)
         except (ValueError, NotImplementedError) as e:
             await self.update_state(
-                STEP_TARGETS[step_id], {"status": Status.Failed.value, "log": str(e)}
+                self.step_target(step_id), {"status": Status.Failed.value, "log": str(e)}
             )
             return
 
@@ -109,10 +110,11 @@ class WorkflowHandlers:
             algorithm_args=args,
             progress_parser=progress_parser() if progress_parser else None,
         )
+        space_group = (msg.get("space_group") or "") if step_id == StepId.COSYM else ""
         self.active_task_algorithm = DIALSTask(
-            STEP_TARGETS[step_id],
+            self.step_target(step_id),
             asyncio.create_task(
-                self.file_manager.run(step_id, backend_name, _input_from(msg))
+                self.file_manager.run(step_id, backend_name, _input_from(msg), space_group)
             ),
         )
         try:
@@ -135,7 +137,7 @@ class WorkflowHandlers:
             kwargs["integration_type"] = self._integration_type(args)
         if not finished and step_id in _FULL_LOG_ON_FAILURE:
             output_params = {
-                STEP_TARGETS[step_id]: {
+                self.step_target(step_id): {
                     "log": self.file_manager.get_algorithm_log(step_id),
                     "status": Status.Failed.value,
                 }
@@ -441,6 +443,26 @@ class WorkflowHandlers:
         expt = self.file_manager.get_expt_json()
         await self.send_viewer("rlv", "experiment.update", expt)
 
+    async def _prepare_cosym(self, msg, args):
+        """A known space group (the Pipeline tab's) must be one cctbx knows."""
+        space_group = msg.get("space_group") or ""
+        error = None
+        if not isinstance(space_group, str):
+            error = "The space group must be text"
+        elif space_group:
+            from cctbx import sgtbx
+
+            try:
+                sgtbx.space_group_info(space_group)
+            except RuntimeError as e:
+                error = f"Space group {space_group}: {e}"
+        if error is not None:
+            await self.update_state(
+                self.step_target(StepId.COSYM), {"status": Status.Failed.value, "log": error}
+            )
+            return False
+        return True
+
     async def _prepare_export(self, msg, args):
         return self._export_path(msg, args, "exported")
 
@@ -455,6 +477,8 @@ class WorkflowHandlers:
         if not filename:
             return False
         args[f"{file_format}.hklout"] = filename
+        if file_format == "shelx":
+            args["shelx.ins"] = os.path.splitext(filename)[0] + ".ins"
         return True
 
     # Scaled reflections: unmerged (dials.export) or merged (dials.merge)
@@ -479,7 +503,7 @@ class WorkflowHandlers:
             raise FileNotFoundError(f"{step_id.value} has no report")
         with open(path, encoding="utf-8") as f:
             report = f.read()
-        await self.update_state(STEP_TARGETS[step_id], {"report": report})
+        await self.update_state(self.step_target(step_id), {"report": report})
 
     # Phil files
 
@@ -513,7 +537,7 @@ class WorkflowHandlers:
             step_id, active_file.experiment_type, active_file.mode.hidden_params(step_id)
         )
         await self.update_state(
-            STEP_TARGETS[step_id], {"advancedDefinitions": definitions}
+            self.step_target(step_id), {"advancedDefinitions": definitions}
         )
 
     @command("workflow.load_params")

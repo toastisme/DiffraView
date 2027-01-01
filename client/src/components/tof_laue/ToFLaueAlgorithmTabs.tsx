@@ -19,6 +19,8 @@ import { ToFLaueFindSpotsTab } from "@/components/tof_laue/ToFLaueFindSpotsTab"
 import { ToFLaueIndexTab } from "@/components/tof_laue/ToFLaueIndexTab"
 import { ToFLaueRefineTab } from "@/components/tof_laue/ToFLaueRefineTab"
 import { ToFLaueIntegrateTab } from "@/components/tof_laue/ToFLaueIntegrateTab"
+import { ToFLaueLaterStepTab } from "@/components/tof_laue/ToFLaueLaterStepTab"
+import type { LaterStep } from "@/components/tof_laue/tofLaueLaterSteps"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust, faCode, faCubes, faWaveSquare,
@@ -31,26 +33,28 @@ import { useToFLaueFindSpotsContext } from "@/contexts/tof_laue/ToFLaueFindSpots
 import { useToFLaueIndexContext } from "@/contexts/tof_laue/ToFLaueIndexContext";
 import { useToFLaueRefineContext } from "@/contexts/tof_laue/ToFLaueRefineContext";
 import { useToFLaueIntegrateContext } from "@/contexts/tof_laue/ToFLaueIntegrateContext"
+import { useToFLaueLaterStepContext } from "@/contexts/tof_laue/ToFLaueLaterStepContexts"
 import { ToFLauePipelineSync } from "./ToFLauePipelineSync";
 import { Status, DefaultAlgorithmContextType } from "@/types";
 
-type StepTabName = "find_spots" | "index" | "refine" | "integrate";
+type StepTabName = "find_spots" | "index" | "refine" | "integrate" | LaterStep;
 
-// Tabs after Import, in order
-const STEP_TABS: { step: StepTabName; value: string; label: string; icon: IconDefinition; Tab: ComponentType }[] = [
-  { step: "find_spots", value: "find-spots", label: "Find Spots", icon: faDotCircle, Tab: ToFLaueFindSpotsTab },
-  { step: "index", value: "index", label: "Index", icon: faTh, Tab: ToFLaueIndexTab },
-  { step: "refine", value: "refine", label: "Refine", icon: faAdjust, Tab: ToFLaueRefineTab },
-  { step: "integrate", value: "integrate", label: "Integrate", icon: faAreaChart, Tab: ToFLaueIntegrateTab },
+const ToFLaueCosymTab = () => <ToFLaueLaterStepTab step="cosym" />;
+const ToFLaueLambdaNormTab = () => <ToFLaueLaterStepTab step="lambda_norm" />;
+const ToFLaueScaleTab = () => <ToFLaueLaterStepTab step="scale" />;
+const ToFLaueExportTab = () => <ToFLaueLaterStepTab step="export_scaled" />;
+
+// Tabs after Import, in order; kind: the pipeline nodes each is the tab of
+const STEP_TABS: { step: StepTabName; kind: string; value: string; label: string; icon: IconDefinition; Tab: ComponentType }[] = [
+  { step: "find_spots", kind: "find_spots", value: "find-spots", label: "Find Spots", icon: faDotCircle, Tab: ToFLaueFindSpotsTab },
+  { step: "index", kind: "index", value: "index", label: "Index", icon: faTh, Tab: ToFLaueIndexTab },
+  { step: "refine", kind: "refine", value: "refine", label: "Refine", icon: faAdjust, Tab: ToFLaueRefineTab },
+  { step: "integrate", kind: "integrate", value: "integrate", label: "Integrate", icon: faAreaChart, Tab: ToFLaueIntegrateTab },
+  { step: "cosym", kind: "cosym", value: "cosym", label: "Symmetry", icon: faCubes, Tab: ToFLaueCosymTab },
+  { step: "lambda_norm", kind: "lambda_norm", value: "lambda-norm", label: "Wavelength Normalisation", icon: faWaveSquare, Tab: ToFLaueLambdaNormTab },
+  { step: "scale", kind: "scale", value: "scale", label: "Scale", icon: faScaleBalanced, Tab: ToFLaueScaleTab },
+  { step: "export_scaled", kind: "export", value: "export", label: "Export", icon: faFileExport, Tab: ToFLaueExportTab },
 ];
-
-// Pipeline nodes with no step tab: their icon, and where their options are set
-const NODE_TABS: Record<string, { icon: IconDefinition; note: string }> = {
-  cosym: { icon: faCubes, note: "Consistent indexing and the space group (the Pipeline tab's space group, if given)." },
-  lambda_norm: { icon: faWaveSquare, note: "dials.lambda_norm: normalises intensities by wavelength from the equivalents." },
-  scale: { icon: faScaleBalanced, note: "Anomalous and resolution limits from the Pipeline tab's Input Parameters." },
-  export: { icon: faFileExport, note: "Format and filters from the Pipeline tab's Input Parameters (Export)." },
-}
 
 type PipelineTab =
   | { kind: "step"; tab: (typeof STEP_TABS)[number] }
@@ -61,7 +65,7 @@ type PipelineTab =
 function tabValueOf(node: PipelineNode): string | null {
   if (node.kind === "import") return "import"
   if (isScript(node)) return `script-${node.id}`
-  const step = STEP_TABS.find((t) => t.step === node.kind)
+  const step = STEP_TABS.find((t) => t.kind === node.kind)
   return step ? step.value : `node-${node.id}`
 }
 
@@ -129,6 +133,10 @@ export function ToFLaueAlgorithmTabs() {
     index: useToFLaueIndexContext(),
     refine: useToFLaueRefineContext(),
     integrate: useToFLaueIntegrateContext(),
+    cosym: useToFLaueLaterStepContext("cosym"),
+    lambda_norm: useToFLaueLaterStepContext("lambda_norm"),
+    scale: useToFLaueLaterStepContext("scale"),
+    export_scaled: useToFLaueLaterStepContext("export_scaled"),
   };
 
   // Each tab's node, for its right-click menu
@@ -211,7 +219,7 @@ export function ToFLaueAlgorithmTabs() {
               <StepTabMenu key={t.value} nodeId={t.node.id}>
               <TabsTrigger value={t.value} className={`min-w-fit ${triggerClassName(tabStatus(t.value, Status.Default))}`} data-testid={`tab-${t.value}`}>
                 <TabLoadingIndicator loading={loading} onCancel={cancelActiveTask} />
-                <FontAwesomeIcon icon={NODE_TABS[t.node.kind]?.icon ?? faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{nodeLabel(t.node)}
+                <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{nodeLabel(t.node)}
               </TabsTrigger>
               </StepTabMenu>
             );
@@ -236,7 +244,7 @@ export function ToFLaueAlgorithmTabs() {
         <TabsContent key={tabValue(t)} className="mt-0 h-full" value={tabValue(t)}>
           {t.kind === "step" ? <t.tab.Tab/>
             : t.kind === "script" ? <ScriptTab nodeId={t.nodeId}/>
-            : <PipelineNodeTab nodeId={t.node.id} note={NODE_TABS[t.node.kind]?.note}/>}
+            : <PipelineNodeTab nodeId={t.node.id}/>}
         </TabsContent>
       ))}
       </div>

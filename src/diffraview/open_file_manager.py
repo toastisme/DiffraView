@@ -184,8 +184,10 @@ class OpenFileManager:
             g.write(decoded)
         return file_dir, filename
 
-    async def run(self, step_id: StepId, backend_name=None, input_from=None) -> None:
-        return await self.selected_file.run(step_id, backend_name, input_from)
+    async def run(
+        self, step_id: StepId, backend_name=None, input_from=None, space_group=""
+    ) -> None:
+        return await self.selected_file.run(step_id, backend_name, input_from, space_group)
 
     @ensure_selected_file
     async def get_pixel_spectra(

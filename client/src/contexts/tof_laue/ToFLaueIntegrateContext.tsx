@@ -1,18 +1,11 @@
 
 import React, { ReactNode, createContext, useState, useContext, useEffect } from 'react';
-import { Status, DefaultAlgorithmContextType, SymmetryCandidate } from '@/types'
+import { Status, DefaultAlgorithmContextType } from '@/types'
 
 export interface ToFLaueIntegrateContextType extends DefaultAlgorithmContextType {
-  exportEnabled: boolean,
-  symmetryCandidates: SymmetryCandidate[];
-  symmetryResultsOpen: boolean;
   // Times the Apply Corrections popover (where corrections are edited) opened
   correctionsOpened: number;
   setCorrectionsOpened: React.Dispatch<React.SetStateAction<number>>;
-  setSymmetryResultsOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  exportSpaceGroups: Record<string, string>;
-  exportInputFrom: string;
-  setExportInputFrom: React.Dispatch<React.SetStateAction<string>>;
   emptyRun: string,
   setEmptyRun: React.Dispatch<React.SetStateAction<string>>,
   vanadiumRun: string,
@@ -77,10 +70,6 @@ export interface ToFLaueIntegrateContextType extends DefaultAlgorithmContextType
   setProfile3DIBIXBeta: React.Dispatch<React.SetStateAction<string>>;
   profile3DIBIXNRestarts: string
   setProfile3DIBIXNRestarts: React.Dispatch<React.SetStateAction<string>>;
-  minPartiality: string,
-  setMinPartiality: React.Dispatch<React.SetStateAction<string>>,
-  minISigma: string,
-  setMinISigma: React.Dispatch<React.SetStateAction<string>>,
   calculateLineProfile: boolean,
   setCalculateLineProfile : React.Dispatch<React.SetStateAction<boolean>>,
   dmin: string,
@@ -100,8 +89,6 @@ export interface ToFLaueIntegrateContextType extends DefaultAlgorithmContextType
   // Whether a mask stored in the experiment viewer is used
   useMask: boolean,
   setUseMask: React.Dispatch<React.SetStateAction<boolean>>,
-  intensityExportType: string,
-  setIntensityExportType: React.Dispatch<React.SetStateAction<string>>,
   minTOF: number;
   setMinTOF: React.Dispatch<React.SetStateAction<number>>;
   maxTOF: number;
@@ -122,17 +109,6 @@ export interface ToFLaueIntegrateContextType extends DefaultAlgorithmContextType
   setCurrentMaxWavelength: React.Dispatch<React.SetStateAction<number>>;
   displayUnit: "tof" | "wavelength";
   setDisplayUnit: React.Dispatch<React.SetStateAction<"tof" | "wavelength">>;
-  // dials.symmetry
-  symmetryNormalisation: string;
-  setSymmetryNormalisation: React.Dispatch<React.SetStateAction<string>>;
-  symmetryDmin: string;
-  setSymmetryDmin: React.Dispatch<React.SetStateAction<string>>;
-  symmetryMinCCHalf: string;
-  setSymmetryMinCCHalf: React.Dispatch<React.SetStateAction<string>>;
-  symmetryPartialityThreshold: string;
-  setSymmetryPartialityThreshold: React.Dispatch<React.SetStateAction<string>>;
-  symmetryMinIMeanOverSigmaMean: string;
-  setSymmetryMinIMeanOverSigmaMean: React.Dispatch<React.SetStateAction<string>>;
 }
 
 const ToFLaueIntegrateContext = createContext<ToFLaueIntegrateContextType | undefined>(undefined);
@@ -143,17 +119,7 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   const [log, setLog] = useState<string>('');
   const [status, setStatus] = useState<Status>(Status.Default);
   const [progress, setProgress] = useState<number>(0);
-  const [exportEnabled, setExportEnabled] = useState<boolean>(false);
-  const [symmetryCandidates, setSymmetryCandidates] = useState<SymmetryCandidate[]>([]);
-  const [symmetryResultsOpen, setSymmetryResultsOpen] = useState<boolean>(false);
   const [correctionsOpened, setCorrectionsOpened] = useState<number>(0);
-  // {step: space group} of the files export can read (integrate, apply_symmetry)
-  const [exportSpaceGroups, setExportSpaceGroupsState] = useState<Record<string, string>>({});
-  const [exportInputFrom, setExportInputFrom] = useState<string>("integrate");
-  const setExportSpaceGroups = (spaceGroups: Record<string, string>) => {
-	setExportSpaceGroupsState(spaceGroups);
-	setExportInputFrom("apply_symmetry" in spaceGroups ? "apply_symmetry" : "integrate");
-  };
   const [vanadiumRun, setVanadiumRun] = useState<string>("None");
   const [emptyRun, setEmptyRun] = useState<string>("None");
   const [sampleDensity, setSampleDensity] = useState<string>("");
@@ -186,14 +152,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   const [profile3DIBIXAlpha, setProfile3DIBIXAlpha] = useState<string>("0.03");
   const [profile3DIBIXBeta, setProfile3DIBIXBeta] = useState<string>("0.03");
   const [profile3DIBIXNRestarts, setProfile3DIBIXNRestarts] = useState<string>("100");
-  const [minPartiality, setMinPartiality] = useState<string>("0");
-  const [minISigma, setMinISigma] = useState<string>("0");
-  // dials.symmetry defaults; an empty dmin is Auto
-  const [symmetryNormalisation, setSymmetryNormalisation] = useState<string>("ml_aniso");
-  const [symmetryDmin, setSymmetryDmin] = useState<string>("");
-  const [symmetryMinCCHalf, setSymmetryMinCCHalf] = useState<string>("0.6");
-  const [symmetryPartialityThreshold, setSymmetryPartialityThreshold] = useState<string>("0.4");
-  const [symmetryMinIMeanOverSigmaMean, setSymmetryMinIMeanOverSigmaMean] = useState<string>("4");
   const [calculateLineProfile, setCalculateLineProfile] = useState<boolean>(false);
   const [dmin, setDmin] = useState<string>("2");
   const [integrateType, setIntegrateType] = useState<string>("observed");
@@ -203,7 +161,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   const [ellipseMaskScale, setEllipseMaskScale] = useState<string>("1.0");
   const [advancedOptions, setAdvancedOptions] = useState<string>("");
   const [useMask, setUseMask] = useState<boolean>(true);
-  const [intensityExportType, setIntensityExportType] = useState<string>("sum");
   const [minTOF, setMinTOF] = useState<number>(0);
   const [maxTOF, setMaxTOF] = useState<number>(0);
   const [currentMinTOF, setCurrentMinTOF] = useState<number>(0);
@@ -224,10 +181,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
 	"enabled" : setEnabled,
 	"log" : setLog,
 	"status" : updateStatus,
-	"exportEnabled" : setExportEnabled,
-	"symmetryCandidates": setSymmetryCandidates,
-	"symmetryResultsOpen": setSymmetryResultsOpen,
-	"exportSpaceGroups": setExportSpaceGroups,
 	"vanadiumRun" : setVanadiumRun,
 	"emptyRun" : setEmptyRun,
   "tOFBBoxPadding" : setTOFBBoxPadding,
@@ -268,7 +221,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   "sampleScatteringXSection" : setSampleScatteringXSection,
   "sampleAbsorptionXSection" : setSampleAbsorptionXSection,
   "progress" : setProgress,
-  "intensityExportType": setIntensityExportType,
   "minTOF" : setMinTOF,
   "maxTOF" : setMaxTOF,
   "currentMinTOF" : setCurrentMinTOF,
@@ -293,10 +245,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   const reset = () => {
 	setLog("");
 	setStatus(Status.Default);
-	setExportEnabled(false);
-	setSymmetryCandidates([]);
-	setSymmetryResultsOpen(false);
-	setExportSpaceGroups({});
 	setVanadiumRun("None");
 	setEmptyRun("None");
 	setSampleDensity("");
@@ -329,13 +277,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   setProfile3DIBIXAlpha("0.03")
   setProfile3DIBIXBeta("0.03")
   setProfile3DIBIXNRestarts("100")
-	setMinPartiality("0");
-	setMinISigma("0");
-	setSymmetryNormalisation("ml_aniso");
-	setSymmetryDmin("");
-	setSymmetryMinCCHalf("0.6");
-	setSymmetryPartialityThreshold("0.4");
-	setSymmetryMinIMeanOverSigmaMean("4");
 	setCalculateLineProfile(false);
 	setDmin("2");
 	setIntegrateType("observed");
@@ -346,7 +287,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   setAdvancedOptions("");
   setUseMask(true);
   setProgress(0);
-  setIntensityExportType("sum");
   setMinTOF(0);
   setMaxTOF(0);
   setCurrentMinTOF(0);
@@ -389,15 +329,8 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
 		reset,
 		log,
 		setLog,
-		exportEnabled,
-		symmetryCandidates,
-		symmetryResultsOpen,
-		setSymmetryResultsOpen,
 		correctionsOpened,
 		setCorrectionsOpened,
-		exportSpaceGroups,
-		exportInputFrom,
-		setExportInputFrom,
 		emptyRun,
 		setEmptyRun,
 		vanadiumRun,
@@ -462,20 +395,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
     setProfile3DIBIXBeta,
     profile3DIBIXNRestarts,
     setProfile3DIBIXNRestarts,
-		minPartiality,
-		setMinPartiality,
-		minISigma,
-		setMinISigma,
-		symmetryNormalisation,
-		setSymmetryNormalisation,
-		symmetryDmin,
-		setSymmetryDmin,
-		symmetryMinCCHalf,
-		setSymmetryMinCCHalf,
-		symmetryPartialityThreshold,
-		setSymmetryPartialityThreshold,
-		symmetryMinIMeanOverSigmaMean,
-		setSymmetryMinIMeanOverSigmaMean,
 		calculateLineProfile,
 		setCalculateLineProfile,
 		dmin,
@@ -494,8 +413,6 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
     setAdvancedOptions,
     useMask,
     setUseMask,
-    intensityExportType,
-    setIntensityExportType,
     minTOF,
     setMinTOF,
     maxTOF,

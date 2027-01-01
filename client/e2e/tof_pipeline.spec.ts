@@ -68,7 +68,7 @@ test("a TOF pipeline's nodes have Details tabs, loading while they run", async (
   await sendToServer(page, "pipeline.load_graph", { paths: [graphPath] });
 
   // A tab per node, in the pipeline's order
-  const tabs = ["tab-find-spots", "tab-index", "tab-refine", "tab-integrate", "tab-node-cosym", "tab-node-export_scaled"];
+  const tabs = ["tab-find-spots", "tab-index", "tab-refine", "tab-integrate", "tab-cosym", "tab-export"];
   for (const id of tabs) await expect(page.getByTestId(id)).toBeVisible({ timeout: 30_000 });
   const order = await page.locator('[data-testid^="tab-"]').evaluateAll(
     (els) => els.map((e) => e.getAttribute("data-testid"))
@@ -113,13 +113,11 @@ test("a TOF pipeline's nodes have Details tabs, loading while they run", async (
   await page.getByRole("tab", { name: "Pipeline", exact: true }).click();
   await expect(page.getByTestId("tof-lorentz")).toHaveAttribute("data-state", "unchecked");
 
-  // The node tabs show each node's result and log, and no spinner once done
+  // The step tabs show each node's log, and no spinner once done
   await view(page, "details");
-  await expect(page.getByTestId("tab-node-cosym").getByLabel("Loading Spinner")).toHaveCount(0);
-  await page.getByTestId("tab-node-cosym").click();
-  await expect(page.getByTestId("node-tab-status-cosym")).toHaveText("Done");
-  await expect(page.getByTestId("node-tab-cosym")).toContainText("dials.symmetry");
-  await page.getByTestId("tab-node-export_scaled").click();
-  await expect(page.getByTestId("node-tab-status-export_scaled")).toHaveText("Done");
-  await expect(page.getByTestId("node-tab-export_scaled")).toContainText("exported.hkl");
+  await expect(page.getByTestId("tab-cosym").getByLabel("Loading Spinner")).toHaveCount(0);
+  await page.getByTestId("tab-cosym").click();
+  await expect(page.getByTestId("step-tab-cosym")).toContainText("dials.symmetry");
+  await page.getByTestId("tab-export").click();
+  await expect(page.getByTestId("step-tab-export_scaled")).toContainText("exported.hkl");
 });

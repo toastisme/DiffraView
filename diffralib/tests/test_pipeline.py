@@ -102,13 +102,16 @@ def test_rotation_pipeline_reproduces_diffraview_tables():
         assert sorted(pipeline.downstream(node)) == sorted(after), node
 
 
-def test_tof_pipeline_has_no_scaling():
+def test_tof_pipeline_scales_after_cosym():
     registry = default_registry()
     pipeline = p.default_pipeline(ExperimentType.TOF)
     ids = [n.id for n in pipeline.nodes]
-    assert "scale" not in ids and "merge" not in ids and "export_scaled" not in ids
+    assert ids[-4:] == ["cosym", "lambda_norm", "scale", "export_scaled"]
+    assert "symmetry" not in ids and "merge" not in ids and "export" not in ids
     assert pipeline.specs(registry, ExperimentType.TOF)["integrate"].program == "dials.tof_integrate"
-    assert p.input_options(pipeline, "export") == ["integrate", "apply_symmetry"]
+    assert p.input_options(pipeline, "scale") == ["integrate", "cosym", "lambda_norm"]
+    options = ["integrate", "cosym", "lambda_norm", "scale"]
+    assert p.input_options(pipeline, "export_scaled") == options
 
 
 def test_order_puts_sources_first():

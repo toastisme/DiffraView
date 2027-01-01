@@ -457,8 +457,8 @@ and writes
     `remote_runner.py`'s) record `diffraproc`. The local run that made the
     folder (`.diffraview/<run>/status.json` in it or its parent,
     `runs.folder_run`) is followed as if attached, so the Pipeline tab's log,
-    Pipeline Report and each node's log (tabs with no step of their own, e.g.
-    TOF cosym, scale and export) come back; not while another run is going on.
+    Pipeline Report and each node's log (tabs with no step of their own)
+    come back; not while another run is going on.
     A run that had already ended keeps its recorded state and time.
 
 #### TOF pipelines
@@ -494,7 +494,8 @@ also picks the node types and templates.
   `exported.mtz`), intensity and the `mtz.partiality_threshold` /
   `mtz.min_isigi` filters (blank: DIALS' defaults), on the latest of
   scaled, `lambda_norm`, symmetrized and integrated reflections
-  (`tof_steps.run_export`). The file is the step's `hkl` artefact.
+  (`tof_steps.run_export`). The file is the step's `hkl` artefact, its log
+  `dials.export_scaled.log`.
 - `lambda_norm` (`dials.lambda_norm`) needs enough reflections to bin by
   wavelength, and `dials.scale` needs more than one run.
 - **Mantid** (ISIS SXD only; DiffraLib README "Mantid"): find spots, index,
@@ -530,11 +531,27 @@ also picks the node types and templates.
   the Integrate tab's corrections are Integration Corrections': the tab
   follows them, except once they are edited in it (from opening Apply
   Corrections until the Pipeline tab's change, another dataset opens or a
-  run starts), when they go to the Pipeline tab. Symmetry, `lambda_norm`, scale and export each get a
-  `PipelineNodeTab` (program, status, metrics, outputs and the node's log
-  for the followed run, `nodeLogs` in the `pipeline` state). The symmetry
-  step's log (`cosym.log`) has every program it ran. Without a pipeline the
-  four TOF tabs are shown.
+  run starts), when they go to the Pipeline tab. Nodes with no step tab
+  get a `PipelineNodeTab` (program, status, metrics, outputs and the node's
+  log for the followed run, `nodeLogs` in the `pipeline` state).
+- Symmetry, Wavelength Normalisation, Scale and Export are step tabs too
+  (`tof_laue/ToFLaueLaterStepTab.tsx`, fields in `tofLaueLaterSteps.ts`,
+  state in `ToFLaueLaterStepContexts.tsx`), with or without a pipeline.
+  Each runs its step alone on the open dataset (`workflow.run` with
+  `cosym`, `lambda_norm`, `scale` or `export_scaled`, state targets of the
+  same names), saves and loads `.phil` files and links to the DIALS
+  program's documentation. The step-by-step TOF workflow is DiffraLib's
+  (`default_pipeline`): integrate, then these four in place of rotation's
+  symmetry, apply_symmetry and export. Symmetry runs the same commands as
+  the pipeline's node (`tof_steps.symmetry_commands`, with the Pipeline
+  tab's space group; `processing/backend.py` `_run_symmetry`), logged to
+  `cosym.log`. Export reads the latest of scaled, `lambda_norm`,
+  symmetrized or integrated files and asks where to save. Their outputs
+  never become the current files (`KEEP_CURRENT_FILES`): the viewers show
+  the latest crystals (above). Fields that are the Pipeline tab's (the
+  space group; Scale's anomalous and resolution limits; all of Export's)
+  edit it, so pipeline runs and the tab agree; the others are node params
+  as for the other tabs.
 
 ### Message protocol
 The client and server exchange JSON over a WebSocket

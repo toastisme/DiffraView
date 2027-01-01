@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import os
 from collections.abc import Callable
 
 from diffralib import backend as lib
@@ -96,10 +97,14 @@ class Backend:
         args: dict,
         processing_dir: str,
         experiment_type: ExperimentType | None,
+        space_group: str = "",
     ) -> StepResult:
+        kind = self._kind(step_id, experiment_type)
+        if kind == StepKind.COSYM and self.name == SoftwareBackend.DIALS:
+            return await _run_symmetry(inputs, args, processing_dir, space_group)
         files = {"experiments": inputs.expt, "reflections": inputs.refl}
         invocation = self.lib.build(
-            self._kind(step_id, experiment_type),
+            kind,
             lib.StepInputs({k: v for k, v in files.items() if v}, tuple(inputs.images or ())),
             args,
             processing_dir,
@@ -135,3 +140,29 @@ class Backend:
         return StepResult(
             success=True, output=result.output, outputs=outputs, command=result.command
         )
+
+
+async def _run_symmetry(
+    inputs: StepInputs, args: dict, processing_dir: str, space_group: str
+) -> StepResult:
+    """TOF/Laue symmetry as the pipeline engine runs it (tof_steps.symmetry_commands)."""
+    from ..pipeline import tof_steps
+
+    commands, output = tof_steps.symmetry_commands(
+        lib.relative_to(inputs.expt, processing_dir),
+        lib.relative_to(inputs.refl, processing_dir),
+        args,
+        space_group,
+    )
+    for i in range(len(commands) + tof_steps.needs_absences(commands)):
+        argv = commands[i] if i < len(commands) else tof_steps.absences_command(processing_dir)
+        stdout, stderr = await run_command(argv, cwd=processing_dir)
+        output.append(stdout)
+        if tof_steps.symmetry_failed(0, stderr):
+            return StepResult(False, "\n".join([*output, stderr]), command=argv)
+    log = "\n".join(output)
+    tof_steps.write_symmetry_log(processing_dir, log)
+    expt, refl = tof_steps.SYMMETRIZED
+    if not all(os.path.isfile(os.path.join(processing_dir, f)) for f in (expt, refl)):
+        return StepResult(False, log, command=argv)
+    return StepResult(True, log, StepOutputs(expt, refl), argv)

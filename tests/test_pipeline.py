@@ -642,43 +642,31 @@ async def run_pipeline(nxs_path, work_dir):
             await tof_features(c, tof, reflection)
         )
 
+        # One run: cosym's step runs dials.symmetry (systematic absences)
         msgs = await c.run_until_quiet(
             "workflow.run",
-            until=state_seen("integrate", has="log"),
-            step="symmetry",
+            until=state_seen("cosym", has="log"),
+            step="cosym",
             args={"normalisation": "ml_iso"},
         )
-        results["symmetry"] = summarise(*msgs)
-        assert "Best solution" in last_params(msgs[0], "integrate")["log"]
-        candidates = last_params(msgs[0], "integrate")["symmetryCandidates"]
+        results["cosym"] = summarise(*msgs)
+        assert "dials.symmetry" in last_params(msgs[0], "cosym")["log"]
+        assert last_params(msgs[0], "export_scaled")["enabled"]
 
-        msgs = await c.run_step(
-            "workflow.run",
-            "integrate",
-            300,
-            step="apply_symmetry",
-            after=viewer_got("rlv", "experiment.update"),
-            id=candidates[0]["id"],
-        )
-        results["apply_symmetry"] = summarise(*msgs)
-        space_groups = last_params(msgs[0], "integrate")["exportSpaceGroups"]
-        assert space_groups["apply_symmetry"] == candidates[0]["spaceGroup"]
-
-        # Export reports success with root/import params only
+        # Export reads the latest files there are (cosym's: one run can't be scaled)
         msgs = await c.run_until_quiet(
             "workflow.run",
-            until=state_seen("root"),
-            step="export",
+            until=state_seen("export_scaled", has="log"),
+            step="export_scaled",
             args={
                 "format": "shelx",
                 "mtz.partiality_threshold": "0",
                 "mtz.min_isigi": "0",
                 "intensity": "sum",
             },
-            input_from="apply_symmetry",
             paths=[str(work_dir / "exported.hkl")],
         )
-        results["export"] = summarise(*msgs)
+        results["export_scaled"] = summarise(*msgs)
         assert (work_dir / "exported.hkl").stat().st_size > 0
 
         msgs = await c.run_step(

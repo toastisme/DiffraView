@@ -51,7 +51,7 @@ export function serverMessage(
 // Tabs and viewers whose state the server updates with "state.update"
 export type StateTarget =
   | "root" | "import" | "find_spots" | "index" | "refine" | "integrate"
-  | "scale" | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
+  | "cosym" | "lambda_norm" | "scale" | "export_scaled" | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
   | "plugin" | "utils" | "beam_position" | "two_theta_refine" | "pipeline";
 
 // The `pipeline` state target (handlers/pipeline.py, execution/runs.py).
@@ -119,8 +119,8 @@ export interface PipelineTemplate {
 // Steps a backend can run (StepId in processing/steps.py)
 export type StepName =
   | "import" | "find_spots" | "index" | "refine_bravais_settings" | "reindex"
-  | "refine" | "integrate" | "symmetry" | "apply_symmetry" | "scale"
-  | "export_scaled" | "merge" | "export";
+  | "refine" | "integrate" | "symmetry" | "apply_symmetry" | "cosym" | "lambda_norm"
+  | "scale" | "export_scaled" | "merge" | "export";
 
 // Viewer tabs a mode can provide (ExperimentMode.viewers)
 export type ViewerName =

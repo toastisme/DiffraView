@@ -4,13 +4,17 @@ import asyncio
 import os
 from os.path import basename
 
-from ..processing.steps import StepId
+from ..processing.steps import SUCCEEDING_STEPS, StepId
 from ..protocol import CAPABILITIES, CLEAR_EXPERIMENT
 from ..app_types import Status
 from ..backends.dials.xia2 import is_xia2_run, load_xia2_run
 from ..dialogs import select_paths
 from ..processing.folders import image_files
 from ..router import Run, command
+
+# Last steps after which a folder has indexed, or integrated, results
+_INDEXED = frozenset({StepId.INDEX, *SUCCEEDING_STEPS[StepId.INDEX]})
+_INTEGRATED = frozenset({StepId.INTEGRATE, *SUCCEEDING_STEPS[StepId.INTEGRATE]})
 
 
 class FileHandlers:
@@ -278,8 +282,10 @@ class FileHandlers:
         index_params.update(tab_params.get("index", {}))
         refine_params.update(tab_params.get("refine", {}))
         integrate_params.update(tab_params.get("integrate", {}))
-        if "scale" in tab_params:
-            mode_params["scale"] = {**mode_params.get("scale", {}), **tab_params["scale"]}
+        # Tabs only some modes have (e.g. scale)
+        for tab, params in tab_params.items():
+            if tab not in ("find_spots", "index", "refine", "integrate"):
+                mode_params[tab] = {**mode_params.get(tab, {}), **params}
         find_spots_params["enabled"] = True
 
         if last_step != StepId.IMPORT:
@@ -288,19 +294,7 @@ class FileHandlers:
             )
             rlv_params["enabled"] = True
             index_params["enabled"] = True
-            if last_step in (
-                StepId.INTEGRATE,
-                StepId.SYMMETRY,
-                StepId.APPLY_SYMMETRY,
-                StepId.SCALE,
-                StepId.EXPORT_SCALED,
-                StepId.MERGE,
-                StepId.EXPORT,
-            ):
-                integrate_params["exportEnabled"] = True
-                integrate_params.update(
-                    self.file_manager.selected_file.symmetry_params()
-                )
+            if last_step in _INTEGRATED:
                 if self.file_manager.last_integration_using_calculated():
                     integration_type = "calculated"
                 else:
@@ -370,19 +364,7 @@ class FileHandlers:
                 refl_data is not None and sum(len(v) for v in refl_data.values()) > 0
             )
 
-        if last_step in (
-            StepId.INDEX,
-            StepId.REFINE_BRAVAIS_SETTINGS,
-            StepId.REINDEX,
-            StepId.REFINE,
-            StepId.INTEGRATE,
-            StepId.SYMMETRY,
-            StepId.APPLY_SYMMETRY,
-            StepId.SCALE,
-            StepId.EXPORT_SCALED,
-            StepId.MERGE,
-            StepId.EXPORT,
-        ):
+        if last_step in _INDEXED:
             index_params["log"] = self.file_manager.get_algorithm_log(
                 StepId.INDEX
             )

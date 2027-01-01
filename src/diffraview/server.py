@@ -187,7 +187,7 @@ class DiffraViewServer(
             case Run.INLINE:
                 await method(payload)
             case Run.TASK:
-                self.start_active_task(method(payload), status_target(spec, payload))
+                self.start_active_task(method(payload), status_target(spec, self, payload))
             case Run.BACKGROUND:
                 self.run_in_background(method(payload))
 
@@ -363,6 +363,13 @@ class DiffraViewServer(
         self.active_task_algorithm = None
         self.active_task_name = None
 
+    def step_target(self, step_id: StepId) -> str:
+        """The GUI tab of step_id's log, progress and status (the mode's, if it has its own)."""
+        selected = self.file_manager.selected_file
+        mode = selected.mode if selected is not None else None
+        targets = mode.step_targets if mode is not None else {}
+        return targets.get(step_id, STEP_TARGETS[step_id])
+
     def setup_task(
         self,
         step_id: StepId,
@@ -371,7 +378,7 @@ class DiffraViewServer(
         progress_parser=None,
     ):
         """Set the step's args and stream its log file to its GUI tab."""
-        target = STEP_TARGETS[step_id]
+        target = self.step_target(step_id)
         self.active_task_name = target
         self.file_manager.set_selected_file_algorithm_args(
             step_id=step_id, args=algorithm_args

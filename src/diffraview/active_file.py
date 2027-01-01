@@ -409,8 +409,10 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         step_id: StepId,
         backend_name: SoftwareBackend | None = None,
         input_from: StepId | None = None,
+        space_group: str = "",
     ) -> None:
-        """Run a step; the result is in last_algorithm_status."""
+        """Run a step; the result is in last_algorithm_status. space_group:
+        the known one, for cosym."""
         step = self.steps[step_id]
         try:
             backend = self.backend_for(backend_name)
@@ -433,7 +435,12 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         step.status = Status.Loading
         try:
             result = await backend.run_step(
-                step_id, inputs, step.args, self.processing_dir, self.experiment_type
+                step_id,
+                inputs,
+                step.args,
+                self.processing_dir,
+                self.experiment_type,
+                space_group=space_group,
             )
         except asyncio.CancelledError:
             self.last_algorithm_status = AlgorithmStatus.cancelled

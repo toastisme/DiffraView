@@ -21,6 +21,8 @@ REFINE = "refine"
 INTEGRATE = "integrate"
 SYMMETRY = "symmetry"
 APPLY_SYMMETRY = "apply_symmetry"
+COSYM = "cosym"
+LAMBDA_NORM = "lambda_norm"
 SCALE = "scale"
 EXPORT_SCALED = "export_scaled"
 MERGE = "merge"
@@ -36,6 +38,8 @@ _NODES = [
     (INTEGRATE, StepKind.INTEGRATE),
     (SYMMETRY, StepKind.SYMMETRY),
     (APPLY_SYMMETRY, StepKind.APPLY_SYMMETRY),
+    (COSYM, StepKind.COSYM),
+    (LAMBDA_NORM, StepKind.LAMBDA_NORM),
     (SCALE, StepKind.SCALE),
     (EXPORT_SCALED, StepKind.EXPORT),
     (MERGE, StepKind.MERGE),
@@ -44,10 +48,11 @@ _NODES = [
 
 _PAIR = ("experiments", "reflections")
 
-# Steps the step-by-step TOF/Laue workflow has no tab for (pipelines run them)
+# Steps the step-by-step TOF/Laue workflow leaves out (cosym, lambda_norm,
+# scale and export_scaled take their place)
 _NOT_STEP_BY_STEP = {
-    ExperimentType.TOF: {SCALE},
-    ExperimentType.LAUE: {SCALE},
+    ExperimentType.TOF: {SYMMETRY, APPLY_SYMMETRY, EXPORT},
+    ExperimentType.LAUE: {SYMMETRY, APPLY_SYMMETRY, EXPORT},
 }
 
 # (source, target, slots); several sources of one slot are alternatives, first is the default
@@ -63,8 +68,13 @@ _EDGES = [
     (INTEGRATE, SYMMETRY, _PAIR),
     (INTEGRATE, APPLY_SYMMETRY, _PAIR),
     (SYMMETRY, APPLY_SYMMETRY, ("solutions",)),
+    (INTEGRATE, COSYM, _PAIR),
+    (INTEGRATE, LAMBDA_NORM, _PAIR),
+    (COSYM, LAMBDA_NORM, _PAIR),
     (INTEGRATE, SCALE, _PAIR),
     (APPLY_SYMMETRY, SCALE, _PAIR),
+    (COSYM, SCALE, _PAIR),
+    (LAMBDA_NORM, SCALE, _PAIR),
     (SCALE, EXPORT_SCALED, _PAIR),
     (SCALE, MERGE, _PAIR),
     (INTEGRATE, EXPORT, _PAIR),
@@ -92,13 +102,22 @@ def default_pipeline(
             pipeline.add(Node(node_id, kind, implementations[node_id]))
         elif registry.find(kind, DIALS, experiment_type) is not None:
             pipeline.add(Node(node_id, kind, DIALS))
-    for source, target, slots in _EDGES:
+    for source, target, slots in _edges(experiment_type):
         if pipeline.has_node(source) and pipeline.has_node(target):
             for slot in slots:
                 pipeline.connect(source, slot, target, slot)
     _drop_unfed(pipeline, registry, experiment_type)
     pipeline.check(registry, experiment_type)
     return pipeline
+
+
+def _edges(experiment_type: ExperimentType) -> list:
+    """_EDGES; TOF/Laue export what is there, one run being unscalable."""
+    if experiment_type not in _NOT_STEP_BY_STEP:
+        return _EDGES
+    scaled = _EDGES.index((SCALE, EXPORT_SCALED, _PAIR))
+    earlier = [(source, EXPORT_SCALED, _PAIR) for source in (INTEGRATE, COSYM, LAMBDA_NORM)]
+    return [*_EDGES[:scaled], *earlier, *_EDGES[scaled:]]
 
 
 def _drop_unfed(pipeline: Pipeline, registry: SpecRegistry, experiment_type) -> None:

@@ -6,10 +6,27 @@ from diffralib.dials.params import full_path
 from ...app_types import ExperimentType
 
 # Tabs whose params can be loaded from a Phil file or a step's recorded args
-PHIL_TABS = ("find_spots", "index", "refine", "integrate", "scale")
+PHIL_TABS = (
+    "find_spots",
+    "index",
+    "refine",
+    "integrate",
+    "cosym",
+    "lambda_norm",
+    "scale",
+    "export_scaled",
+)
+# TOF/Laue only (rotation exports from its Scale tab)
+_TOF_TABS = ("cosym", "lambda_norm", "export_scaled")
 
-# Args the server adds (the Use Mask switch), not shown in a tab
-_SERVER_ARGS = ("spotfinder.lookup.mask", INTEGRATE_MASK_ARG)
+# Args the server adds (the Use Mask switch, export paths), not shown in a tab
+_SERVER_ARGS = (
+    "spotfinder.lookup.mask",
+    INTEGRATE_MASK_ARG,
+    "mtz.hklout",
+    "shelx.hklout",
+    "shelx.ins",
+)
 
 # Flat/nested Phil keys to client context param names, per tab
 PHIL_KEY_MAPS: dict[str, dict[str, str]] = {
@@ -87,7 +104,43 @@ PHIL_KEY_MAPS: dict[str, dict[str, str]] = {
         "corrections.absorption.target_spectrum.scattering_x_section": "sampleScatteringXSection",
         "corrections.absorption.target_spectrum.absorption_x_section": "sampleAbsorptionXSection",
     },
+    # spaceGroup, anomalous, dMin, dMax and export_scaled's are the Pipeline tab's
+    "cosym": {
+        "space_group": "spaceGroup",
+        "normalisation": "normalisation",
+        "d_min": "dMin",
+        "min_cc_half": "minCCHalf",
+        "min_i_mean_over_sigma_mean": "minIMeanOverSigmaMean",
+        "partiality_threshold": "partialityThreshold",
+        "lattice_symmetry_max_delta": "latticeSymmetryMaxDelta",
+    },
+    "lambda_norm": {
+        "intensity_choice": "intensityChoice",
+        "min_isigi": "minIsigi",
+        "partiality_cutoff": "partialityCutoff",
+        "anomalous": "anomalous",
+        "gpr.nbins": "nBins",
+        "weighting": "weighting",
+        "per_experiment_factor": "perExperimentFactor",
+    },
+    "scale": {
+        "model": "model",
+        "anomalous": "anomalous",
+        "cut_data.d_min": "dMin",
+        "cut_data.d_max": "dMax",
+        "cut_data.partiality_cutoff": "partialityCutoff",
+        "cut_data.min_isigi": "minIsigi",
+    },
+    "export_scaled": {
+        "format": "format",
+        "intensity": "intensity",
+        "mtz.partiality_threshold": "minPartiality",
+        "mtz.min_isigi": "minISigma",
+    },
 }
+
+# TOF/Laue params set by a switch
+_BOOL_PARAMS = ("applyLorentz", "anomalous", "perExperimentFactor")
 
 ROTATION_PHIL_KEY_MAPS: dict[str, dict[str, str]] = {
     "index": {
@@ -252,7 +305,7 @@ def params_from_phil(
     for phil_key, value in parse_phil(content).items():
         if phil_key in key_map:
             context_key = key_map[phil_key]
-            if context_key == "applyLorentz":
+            if context_key in _BOOL_PARAMS:
                 params[context_key] = value.lower() == "true"
             else:
                 params[context_key] = value
@@ -289,6 +342,8 @@ def params_from_args(
 
 
 def _rotation_params_from_phil(tab: str, content: str) -> dict:
+    if tab in _TOF_TABS:
+        raise KeyError(tab)
     key_map = ROTATION_PHIL_KEY_MAPS.get(tab) or PHIL_KEY_MAPS[tab]
     params = {}
     advanced = []
