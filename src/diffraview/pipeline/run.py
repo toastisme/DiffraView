@@ -21,7 +21,7 @@ from typing import Any
 
 from ..execution import slurm
 from ..execution.steps import executor_env
-from ..processing.manifest import CHAIN_STEPS, node_id, pipeline_steps, step_name
+from ..processing.manifest import CHAIN_STEPS, node_id, step_name
 from .graph_chain import node_phil, step_logs
 from .pipeline_runner import ChainResult, plan_datasets, run_pipeline_datasets
 from .pipeline_summary import summarize_live_rows, summarize_run, write_summary
@@ -177,8 +177,8 @@ def execute(
     plans_by_name: dict[str, tuple[int, Any]] = {}
     chain_so_far: dict[str, dict[str, StepResult]] = {}
 
-    def set_row(index: int, plan_entry, chain, scaling_pending: bool) -> None:
-        rows = summarize_live_rows(index, plan_entry, chain, per_image, scaling_pending)
+    def set_row(index: int, plan_entry, chain) -> None:
+        rows = summarize_live_rows(index, plan_entry, chain, per_image)
         summary = status.setdefault("summary", new_summary())
         summary["rows"] = [r for r in summary["rows"] if r.get("index") != index] + rows
         summary["rows"].sort(key=lambda r: (r.get("index", 0), r.get("imageset") or 0))
@@ -196,7 +196,7 @@ def execute(
                 import_result=done["import"],
                 **{CHAIN_ATTRS[n]: r for n, r in done.items() if n != "import"},
             )
-            set_row(index, plan_entry, chain, run_scaling and "scaler" not in done)
+            set_row(index, plan_entry, chain)
         write_status(status_file, status)
 
     def on_dataset_start(index: int, n_datasets: int, name: str, _dir: str) -> None:
@@ -207,11 +207,10 @@ def execute(
         write_status(status_file, status)
 
     def on_dataset_done(index: int, plan_entry, chain) -> None:
-        set_row(index, plan_entry, chain, per_image and run_scaling)
+        set_row(index, plan_entry, chain)
         write_status(status_file, status)
 
     pipeline = spec.load_pipeline()
-    run_scaling = "scaler" in pipeline_steps(pipeline)
     try:
         inputs, problems = spec.processing_inputs().validate()
         if problems:

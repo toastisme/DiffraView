@@ -42,6 +42,7 @@ export interface SweepClusters {
 export interface ReportSweep {
   name: string
   dataLocation: string
+  imageset?: number
   outcome: string
   notes: string[]
   imageRange?: [number, number]
@@ -77,7 +78,6 @@ export interface ProcessingReportData {
   }
   // One Table 1 per wavelength, when the scaled data has more than one.
   wavelengths?: { wavelength: number; nSweeps: number; merging?: Table1Merging; statsNote?: string }[]
-  wavelengthNote?: string
   clusters?: SweepClusters
   batches?: {
     batch: number[]

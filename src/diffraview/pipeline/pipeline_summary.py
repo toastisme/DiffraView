@@ -14,9 +14,6 @@ often has no symmetry-equivalent reflections, so Rmerge/Rmeas/Rpim/CC1/2 are
 undefined for it; those cells are then None (shown as "—") while resolution,
 completeness and I/sigma are still computed from the merged reflections.
 
-"Solved" = indexed *and* at least one reflection survived scaling. dials.scale
-can exclude a whole sweep, which leaves it indexed but with no scaled data.
-
 Every field is filled independently: a missing or unreadable file blanks the
 columns it feeds, never the row.
 """
@@ -35,7 +32,6 @@ from .step import StepResult
 # PipelineOutputTab.tsx must match these keys.
 COLUMNS: list[tuple[str, str]] = [
     ("imageset", "imageset"),
-    ("solved", "solved"),
     ("dMin", "high res limit"),
     ("dMax", "low res limit"),
     ("completeness", "completeness"),
@@ -72,7 +68,6 @@ def _empty_row(dataset: str, data_location: str, output_location: str) -> dict[s
     row: dict[str, Any] = {key: None for key, _ in COLUMNS}
     row.update(
         dataset=dataset,
-        solved=False,
         dataLocation=data_location,
         outputLocation=output_location,
     )
@@ -251,7 +246,6 @@ def summarize_chain(
     output_location: str,
     match_location: str | None = None,
     cache: _Cache | None = None,
-    scaling_pending: bool = False,
 ) -> list[dict[str, Any]]:
     """
     One dataset's chain's table rows: one per imageset in its imported.expt
@@ -259,9 +253,6 @@ def summarize_chain(
     image paths and range. `match_location` is the image file used to pick
     this dataset's experiments out of a shared (cohort) scaled output; None
     takes every experiment in it.
-
-    `scaling_pending`: the cohort scale hasn't run yet (a live row), so an
-    indexed dataset's `solved` is None -- unknown -- rather than False.
     """
     cache = cache or _Cache()
     base = next(
@@ -287,7 +278,7 @@ def summarize_chain(
     return [
         _summarize_group(
             dataset, chain, k, key, len(groups), data_location, output_location,
-            match_location, cache, scaling_pending,
+            match_location, cache,
         )
         for k, (key, _ids) in enumerate(groups)
     ]
@@ -303,7 +294,6 @@ def _summarize_group(
     output_location: str,
     match_location: str | None,
     cache: _Cache,
-    scaling_pending: bool,
 ) -> dict[str, Any]:
     paths = key[0] if key[0] != "experiment" else ()
     location = paths[0] if n_groups > 1 and paths else data_location
@@ -323,7 +313,6 @@ def _summarize_group(
     crystal = None
     scaled_expt = _output(chain.scaler_result, "scaled.expt")
     scaled_refl = _output(chain.scaler_result, "scaled.refl")
-    scaled = False
     if has_indexed and scaled_expt and scaled_refl:
         try:
             from dials.array_family import flex
@@ -339,13 +328,10 @@ def _summarize_group(
                 for i in ids:
                     selection |= table["id"] == i
                 subset = ExperimentList([experiments[i] for i in ids])
-                scaled = _fill_merging_stats(row, table.select(selection), subset)
+                _fill_merging_stats(row, table.select(selection), subset)
                 crystal = experiments[ids[0]].crystal
         except Exception as exc:  # noqa: BLE001
             print(f"[summary] {dataset}: merging statistics unavailable: {exc}")
-    row["solved"] = has_indexed and scaled
-    if scaling_pending and has_indexed and not scaled:
-        row["solved"] = None
 
     if crystal is None:
         for result, label in (
@@ -388,8 +374,7 @@ def summarize_cohort(
     dataset rows. None if there was no cohort scale.
 
     Cell columns stay blank: each sweep keeps its own crystal model, so there
-    is no single refined cell. `solved` is the count of solved datasets;
-    `statsNote` says why stats are missing when DIALS can't compute them.
+    is no single refined cell. `statsNote` says why stats are missing when DIALS can't compute them.
     `group` is the folder's cohort label (None for a single folder), which
     the table uses to name the row.
     """
@@ -398,8 +383,6 @@ def summarize_cohort(
     row = _empty_row(COMBINED_DATASET, data_location, output_location)
     row["group"] = group
     row["groupName"] = os.path.basename(data_location.rstrip("/")) if group else None
-    row["solved"] = sum(1 for r in rows if r.get("solved"))
-    row["nDatasets"] = len(rows)
     for key in ("numIndexed", "numUnindexed"):
         values = [r[key] for r in rows if r.get(key) is not None]
         row[key] = sum(values) if values else None
@@ -468,13 +451,11 @@ def summarize_live_rows(
     plan: PlannedDataset,
     chain: ChainResult,
     per_image: bool,
-    scaling_pending: bool,
 ) -> list[dict[str, Any]]:
     """
     One dataset's rows so far (pipeline/run.py, after each of its steps),
-    tagged with its `index`. `scaling_pending`: its folder's cohort scale is
-    still to come. Never raises: falls back to a bare row so the table still
-    gains the dataset.
+    tagged with its `index`. Never raises: falls back to a bare row so the
+    table still gains the dataset.
     """
     try:
         rows = summarize_chain(
@@ -483,7 +464,6 @@ def summarize_live_rows(
             data_location=plan.data_location,
             output_location=plan.output_dir,
             match_location=plan.data_location if per_image else None,
-            scaling_pending=scaling_pending,
         )
     except Exception as exc:  # noqa: BLE001
         print(f"[summary] {plan.name}: {exc}")
@@ -514,10 +494,6 @@ def write_csv(rows: list[dict[str, Any]], path: str) -> None:
                 if key == "dataset" and value == COMBINED_DATASET and row.get("groupName"):
                     # One combined row per folder: say which.
                     cells.append(f"{COMBINED_DATASET}: {row['groupName']}")
-                elif key == "solved" and row.get("dataset") == COMBINED_DATASET:
-                    cells.append(f"{value}/{row.get('nDatasets', '')}")
-                elif value is None and key == "solved":
-                    cells.append("pending")  # live row, cohort not scaled yet
                 elif value is None:
                     cells.append("")
                 elif isinstance(value, bool):

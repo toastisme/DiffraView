@@ -484,6 +484,7 @@ def sweep_summaries(
         entry: dict[str, Any] = {
             "name": label,
             "dataLocation": location,
+            "imageset": _imageset_index(imported, i),
             "notes": list(notes),
         }
         if expt.scan is not None:
@@ -505,6 +506,17 @@ def sweep_summaries(
             entry["outcome"] = "incomplete"
         out.append(entry)
     return out
+
+
+def _imageset_index(experiments: Any, i: int) -> int:
+    """Experiment i's imageset's index (as pipeline_summary's rows), else i."""
+    imageset = experiments[i].imageset
+    if imageset is None:
+        return i
+    try:
+        return list(experiments.imagesets()).index(imageset)
+    except (ValueError, AttributeError):
+        return i
 
 
 def _failed_entry(name: str, data_location: str, step: str, note: str = "") -> dict[str, Any]:
@@ -691,7 +703,7 @@ def build_report(
             if wavelengths:
                 report["wavelengths"] = wavelengths
         except Exception as exc:  # noqa: BLE001
-            report["wavelengthNote"] = f"Per-wavelength statistics unavailable: {exc}"
+            print(f"[report] per-wavelength statistics: {exc}")
         sweep_names = [_sweep_name(e, members) for e in experiments]
         try:
             batches = batch_analysis(table, experiments, sweep_names)

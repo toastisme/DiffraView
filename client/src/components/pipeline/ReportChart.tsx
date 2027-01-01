@@ -92,8 +92,8 @@ export function ReportChart({
   if (!geometry) {
     return (
       <figure className="rounded-lg border border-border bg-card p-2">
-        <figcaption className="text-xs font-medium">{title}</figcaption>
-        <p className="py-6 text-center text-xs text-muted-foreground">No data</p>
+        <figcaption className="text-base font-medium">{title}</figcaption>
+        <p className="py-6 text-center text-base text-muted-foreground">No data</p>
       </figure>
     )
   }
@@ -137,7 +137,7 @@ export function ReportChart({
 
   return (
     <figure className="rounded-lg border border-border bg-card p-2">
-      <figcaption className="flex items-baseline justify-between gap-2 text-xs">
+      <figcaption className="flex items-baseline justify-between gap-2 text-base">
         <span className="font-medium">{title}</span>
         {hovered && hovered.y !== null && (
           <span className="tabular-nums text-muted-foreground">
@@ -248,7 +248,7 @@ export function ReportChart({
             </text>
           </g>
         )}
-        <g clipPath={`url(#clip-${clipId})`} className="text-[#257de0] dark:text-[#338ced]">
+        <g clipPath={`url(#clip-${clipId})`} className="text-[#75bafc]">
           {segments.map((d, i) => (
             <path
               key={i}
@@ -266,7 +266,7 @@ export function ReportChart({
             ))}
         </g>
         {hovered && hovered.y !== null && (
-          <g className="text-[#257de0] dark:text-[#338ced]" pointerEvents="none">
+          <g className="text-[#75bafc]" pointerEvents="none">
             <line
               x1={toX(hovered.x)}
               x2={toX(hovered.x)}

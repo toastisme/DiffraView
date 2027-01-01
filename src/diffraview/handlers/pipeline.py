@@ -561,26 +561,6 @@ class PipelineHandlers:
             await self.update_state("root", {"processingDir": paths[0]})
         await self._pipeline_state({"browsed": {"field": msg.get("field"), "paths": paths}})
 
-    @command("pipeline.export_summary", run=Run.TASK, status=PIPELINE)
-    async def export_pipeline_summary(self, msg):
-        watcher = self._pipeline_watcher
-        summary = (watcher.state.get("summary") if watcher else None) or {}
-        csv_path = summary.get("csvPath")
-        if not csv_path:
-            await self._pipeline_error("No summary to export.")
-            return
-        text = await asyncio.get_running_loop().run_in_executor(
-            None, watcher.host.read_file, csv_path
-        )
-        if text is None:
-            await self._pipeline_error(f"Could not read {csv_path}.")
-            return
-        path = select_save_path(msg, "Export Pipeline Output", "pipeline_summary.csv")
-        if path is None:
-            return
-        await asyncio.get_running_loop().run_in_executor(None, _write_text, path, text)
-        await self._pipeline_state({"exported": path})
-
 
 def _shown_images(manager) -> tuple | None:
     """(image templates, experiments, images) of the selected file, to tell
@@ -596,11 +576,6 @@ def _shown_images(manager) -> tuple | None:
         return (templates, manager.get_num_experiments(), manager.get_num_images())
     except Exception:  # noqa: BLE001 - not comparable: reloaded
         return None
-
-
-def _write_text(path: str, text: str) -> None:
-    with open(path, "w") as f:
-        f.write(text)
 
 
 # Pipeline Setup's images, processing folder and host, if saved with a pipeline

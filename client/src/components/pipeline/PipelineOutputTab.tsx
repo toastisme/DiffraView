@@ -1,21 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, FolderOpen, Table } from 'lucide-react'
+import { FolderOpen, Table } from 'lucide-react'
 import { ProgressTabTrigger } from '@/components/ui/ProgressTabTrigger'
-import { Button } from '@/components/ui/button'
 import { usePipelineContext, type PipelineSummary, type PipelineSummaryRow } from '@/contexts/pipeline/PipelineContext'
 import { useRootContext } from '@/contexts/RootContext'
 import { useImportContext } from '@/contexts/ImportContext'
 import { serverMessage } from '@/lib/protocol'
-import { ProcessingReports } from './ProcessingReport'
-import type { ProcessingReportData } from './reportTypes'
+import { ProcessingReports, SpotBars } from './ProcessingReport'
+import type { ProcessingReportData, ReportSweep } from './reportTypes'
 
-type Format = 'int' | 'yesno' | 'text' | 'path' | number
+type Format = 'int' | 'text' | 'path' | 'sweep' | number
 
 // Keys and headers match pipeline/pipeline_summary.py's COLUMNS; a number is
 // the decimal places shown.
 const COLUMNS: { key: string; header: string; format: Format }[] = [
   { key: 'imageset', header: 'imageset', format: 'int' },
-  { key: 'solved', header: 'solved', format: 'yesno' },
   { key: 'dMin', header: 'high res limit', format: 2 },
   { key: 'dMax', header: 'low res limit', format: 2 },
   { key: 'completeness', header: 'completeness', format: 1 },
@@ -46,9 +44,6 @@ const COLUMNS: { key: string; header: string; format: Format }[] = [
 ]
 
 const HEADER_TITLES: Record<string, string> = {
-  solved:
-    'Indexed, and at least one reflection survived scaling. "pending" until the ' +
-    'datasets are scaled together at the end of the run.',
   dMin: 'Å',
   dMax: 'Å',
   completeness: '%',
@@ -61,30 +56,81 @@ const HEADER_TITLES: Record<string, string> = {
   cellVolume: 'Å³',
 }
 
+// From the processing report's sweep (matched by data location), after the
+// column named; not in pipeline_summary.py's COLUMNS or the CSV
+const SWEEP_COLUMNS: { key: string; header: string; after: string }[] = [
+  { key: 'sweepOutcome', header: 'outcome', after: 'imageset' },
+  { key: 'sweepImages', header: 'images', after: 'imageset' },
+  { key: 'sweepPerImage', header: 'per image', after: 'numUnindexed' },
+  { key: 'sweepLattice', header: 'lattice', after: 'spaceGroup' },
+  { key: 'sweepRmsd', header: 'rmsd (px)', after: 'pctIndexed' },
+  { key: 'sweepMosaicity', header: 'mosaicity', after: 'pctIndexed' },
+]
+
+type Column = { key: string; header: string; format: Format }
+
+function withSweepColumns(columns: Column[]): Column[] {
+  return columns.flatMap((c): Column[] => [
+    c,
+    ...SWEEP_COLUMNS.filter(s => s.after === c.key).map((s): Column => ({ key: s.key, header: s.header, format: 'sweep' })),
+  ])
+}
+
+function outcomeClass(outcome: string) {
+  if (outcome === 'scaled') return 'text-emerald-700 dark:text-emerald-400'
+  if (outcome.startsWith('failed')) return 'text-red-700 dark:text-red-400'
+  return 'text-amber-700 dark:text-amber-400'
+}
+
+function SweepCell({ sweep, column }: { sweep: ReportSweep | undefined; column: Column }) {
+  const none = <span className="text-muted-foreground">—</span>
+  if (!sweep) return none
+  switch (column.key) {
+    case 'sweepOutcome':
+      return <span className={outcomeClass(sweep.outcome)}>{sweep.outcome}</span>
+    case 'sweepImages':
+      return sweep.imageRange ? <>{`${sweep.imageRange[0]}–${sweep.imageRange[1]}`}</> : none
+    case 'sweepPerImage':
+      return sweep.spots ? <SpotBars counts={sweep.spots.perImage} /> : none
+    case 'sweepLattice':
+      return sweep.indexing ? (
+        <span
+          title={sweep.indexing.finalSetting ? 'In the setting the data were scaled in.' : 'As indexed (P1); the sweep was not scaled.'}
+        >
+          {sweep.indexing.lattice}
+        </span>
+      ) : none
+    case 'sweepRmsd':
+      return sweep.integration?.rmsdLow != null && sweep.integration.rmsdHigh != null
+        ? <>{`${sweep.integration.rmsdLow.toFixed(2)}–${sweep.integration.rmsdHigh.toFixed(2)}`}</>
+        : none
+    case 'sweepMosaicity':
+      return sweep.integration?.mosaicity != null ? <>{sweep.integration.mosaicity.toFixed(3)}</> : none
+    default:
+      return none
+  }
+}
+
+// Each row's sweep: same data location (a dataset's, or a sweep's first image)
+function matchSweeps(rows: PipelineSummaryRow[], reports: ProcessingReportData[]) {
+  const unused = reports.flatMap(r => r.sweeps)
+  return rows.map(row => {
+    const i = unused.findIndex(s => s.dataLocation === row.dataLocation)
+    return i < 0 ? undefined : unused.splice(i, 1)[0]
+  })
+}
+
 // The cell's errors, shown only when the run was given a unit cell
 const ERROR_KEYS = new Set(['aErr', 'bErr', 'cErr', 'alphaErr', 'betaErr', 'gammaErr'])
 
 const isNumeric = (format: Format) => typeof format === 'number' || format === 'int'
 
-function Cell({ row, column }: { row: PipelineSummaryRow; column: (typeof COLUMNS)[number] }) {
+function Cell({ row, column }: { row: PipelineSummaryRow; column: Column }) {
   const value = row[column.key]
-  if (column.format === 'yesno' && value === null) {
-    return (
-      <span className="italic text-muted-foreground" title="Decided once every dataset has been scaled together.">
-        pending
-      </span>
-    )
-  }
   if (value === null || value === undefined || value === '') {
     return <span className="text-muted-foreground">—</span>
   }
   switch (column.format) {
-    case 'yesno':
-      return value ? (
-        <span className="font-medium text-emerald-700 dark:text-emerald-400">yes</span>
-      ) : (
-        <span className="font-medium text-red-700 dark:text-red-400">no</span>
-      )
     case 'int':
       return <>{Math.round(Number(value))}</>
     case 'text':
@@ -95,6 +141,8 @@ function Cell({ row, column }: { row: PipelineSummaryRow; column: (typeof COLUMN
           {String(value)}
         </span>
       )
+    case 'sweep':
+      return <span className="text-muted-foreground">—</span>
     default:
       return <>{Number(value).toFixed(column.format)}</>
   }
@@ -110,7 +158,7 @@ const CELL_KEYS = new Set(['a', 'aErr', 'b', 'bErr', 'c', 'cErr', 'alpha', 'alph
 // Its label spans the imageset column
 const LABEL_SPAN = 1
 
-function CombinedRow({ row, sticky, columns }: { row: PipelineSummaryRow; sticky: boolean; columns: typeof COLUMNS }) {
+function CombinedRow({ row, sticky, columns }: { row: PipelineSummaryRow; sticky: boolean; columns: Column[] }) {
   const groupName = row.groupName ? String(row.groupName) : null
   return (
     <tr
@@ -131,11 +179,7 @@ function CombinedRow({ row, sticky, columns }: { row: PipelineSummaryRow; sticky
             isNumeric(column.format) ? 'text-right' : ''
           }`}
         >
-          {column.key === 'solved' ? (
-            <>
-              {Number(row.solved ?? 0)}/{Number(row.nDatasets ?? 0)}
-            </>
-          ) : CELL_KEYS.has(column.key) ? (
+          {CELL_KEYS.has(column.key) || column.format === 'sweep' ? (
             <span className="text-muted-foreground" title="Each dataset keeps its own cell.">
               —
             </span>
@@ -180,17 +224,15 @@ export function PipelineOutputTrigger() {
 }
 
 export function PipelineOutputPanel() {
-  const { summary, running, exported } = usePipelineContext()
+  const { summary } = usePipelineContext()
   const { serverWS, setActiveAlgorithmTab, setAlgorithmView } = useRootContext()
   const { setBrowseImagesEnabled, softwareBackend } = useImportContext()
   const rows = summary?.rows ?? []
   const combinedGroups = summary?.combinedGroups ?? (summary?.combined ? [summary.combined] : [])
   const remoteHost = summary?.host && summary.host !== 'local' ? summary.host : null
   const reports = (summary?.reports ?? []) as ProcessingReportData[]
-  const status = running ? 'running' : 'idle'
-  const columns = summary?.unitCellGiven ? COLUMNS : COLUMNS.filter(c => !ERROR_KEYS.has(c.key))
-
-  const exportPipelineSummary = () => serverWS.current?.send(serverMessage('pipeline.export_summary'))
+  const columns = withSweepColumns(summary?.unitCellGiven ? COLUMNS : COLUMNS.filter(c => !ERROR_KEYS.has(c.key)))
+  const sweeps = matchSweeps(rows, reports)
 
   const openInDiffraView = (folder: string) => {
     setBrowseImagesEnabled(false)
@@ -227,49 +269,21 @@ export function PipelineOutputPanel() {
   return (
     // The whole tab scrolls once a report is under the table; the table keeps
     // its own scroll (and sticky header/combined row) inside a capped height.
-    <div className="dark w-full h-full flex flex-col text-sm p-3 gap-2 min-h-0 overflow-auto rounded-lg border border-border bg-card text-card-foreground" data-testid="pipeline-output">
+    <div className="dark w-full h-full flex flex-col text-base p-3 gap-2 min-h-0 overflow-auto rounded-lg border border-border bg-card text-card-foreground" data-testid="pipeline-output">
       {rows.length === 0 ? null : (
         <>
-          <div className="flex items-start gap-3">
-          <p className="flex-1 min-w-0 text-xs text-muted-foreground">
-            {rows.length} dataset{rows.length === 1 ? '' : 's'}
-            {status === 'running' && ' so far'} ·{' '}
-            {rows.filter(r => r.solved).length} solved
-            {summary?.csvPath && (
-              <>
-                {' · saved to '}
-                <span className="font-mono">{summary.csvPath}</span>
-              </>
-            )}
-            {exported && (
-              <>
-                {' · exported to '}
-                <span className="font-mono">{exported}</span>
-              </>
-            )}
-          </p>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="gap-1.5 shrink-0"
-            onClick={exportPipelineSummary}
-            title={
-              status === 'running'
-                ? 'Exports the rows so far; solved and merging stats fill in when the run finishes.'
-                : 'Save this table as a CSV file.'
-            }
-          >
-            <Download className="size-4" />
-            Export CSV
-          </Button>
-          </div>
+          {summary?.csvPath && (
+            <p className="shrink-0 text-base text-muted-foreground font-mono truncate" title={summary.csvPath}>
+              {summary.csvPath}
+            </p>
+          )}
           <div
             className={`${
               reports.length > 0 ? 'max-h-[60vh] shrink-0' : 'flex-1 min-h-0'
             } overflow-auto rounded-lg border border-border`}
             onScroll={() => setMenu(null)}
           >
-            <table className="text-xs tabular-nums border-collapse">
+            <table className="text-base tabular-nums border-collapse">
               <thead className="sticky top-0 z-10 bg-muted">
                 <tr>
                   {columns.map(column => (
@@ -306,7 +320,9 @@ export function PipelineOutputPanel() {
                           isNumeric(column.format) ? 'text-right' : ''
                         }`}
                       >
-                        <Cell row={row} column={column} />
+                        {column.format === 'sweep'
+                          ? <SweepCell sweep={sweeps[index]} column={column} />
+                          : <Cell row={row} column={column} />}
                       </td>
                     ))}
                   </tr>
@@ -324,7 +340,7 @@ export function PipelineOutputPanel() {
           </div>
           {menu && (
             <div
-              className="fixed z-50 min-w-52 rounded-md border border-border bg-card shadow-xl py-1 text-xs"
+              className="fixed z-50 min-w-52 rounded-md border border-border bg-card shadow-xl py-1 text-sm"
               // Kept inside the window near its right/bottom edge
               style={{
                 left: Math.min(menu.x, window.innerWidth - 300),
@@ -357,7 +373,7 @@ export function PipelineOutputPanel() {
           {combinedGroups
             .filter(row => row.statsNote)
             .map((row, i) => (
-              <p key={String(row.group ?? i)} className="text-xs text-muted-foreground">
+              <p key={String(row.group ?? i)} className="text-base text-muted-foreground">
                 Scaled together{row.groupName ? ` (${String(row.groupName)})` : ''}:{' '}
                 {String(row.statsNote)}
               </p>

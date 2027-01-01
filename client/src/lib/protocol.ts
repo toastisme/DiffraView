@@ -37,7 +37,7 @@ export type ServerRequestType =
   | "mask.set_active" | "mask.update" | "mask.store" | "mask.clear"
   | "pipeline.run" | "pipeline.cancel" | "pipeline.list_runs" | "pipeline.attach"
   | "pipeline.detach" | "pipeline.forget" | "pipeline.list_hosts" | "pipeline.add_host"
-  | "pipeline.list_scripts" | "pipeline.browse" | "pipeline.export_summary"
+  | "pipeline.list_scripts" | "pipeline.browse"
   | "file.import_inputs" | "pipeline.node_types" | "pipeline.load_template" | "pipeline.load_graph" | "pipeline.save_graph"
   | "pipeline.apply_params";
 
@@ -93,7 +93,6 @@ export interface PipelineState {
   hostAdded?: string;
   scripts?: Record<string, unknown>[];
   browsed?: { field: string; paths: string[] };
-  exported?: string;
   nodeTypes?: PipelineNodeType[];
   templates?: PipelineTemplate[];
   graph?: Pipeline;  // a loaded graph file

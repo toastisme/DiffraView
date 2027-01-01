@@ -220,7 +220,6 @@ interface PipelineContextType {
   runs: PipelineRun[]
   hosts: { name: string; slurm: boolean }[]
   hostAdded: string | null
-  exported: string | null
   running: boolean
 
   // Pipeline Setup
@@ -302,7 +301,6 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [runs, setRuns] = useState<PipelineRun[]>([])
   const [hosts, setHosts] = useState<{ name: string; slurm: boolean }[]>([{ name: "local", slurm: false }])
   const [hostAdded, setHostAdded] = useState<string | null>(null)
-  const [exported, setExported] = useState<string | null>(null)
   const [imageDirs, setImageDirs] = useState<string[]>([])
   const [workDir, setWorkDir] = useState("")
   const [importedInputs, setImportedInputs] = useState<string[]>([])
@@ -430,7 +428,6 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
       setImageDirs(paths)
       setImportedInputs(paths)
     },
-    exported: setExported,
     paramsApplied: (seq: number) => {
       if (seq === applySent.current) setParamsApplied(true)
     },
@@ -455,7 +452,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         runningNode: run?.state === "running" ? activeStep?.node ?? null : null,
         failedNodes, clearFailedNode, pipelineTab, setPipelineTab, focusNode, requestFocus,
         summary, error, setError, runs, hosts, hostAdded,
-        exported, running: run?.state === "running",
+        running: run?.state === "running",
         imageDirs, setImageDirs, workDir, setWorkDir, importedInputs, host, setHost,
         determineSymmetry, setDetermineSymmetry, resolutionCutoff, setResolutionCutoff,
         smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,

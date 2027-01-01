@@ -254,7 +254,11 @@ export formats), the processing report and summary table (a row per imageset of
 each dataset's imported.expt, or per experiment without imagesets, matched in
 later files by image paths and range; rewritten after each step,
 `pipeline/run.py`; the cell's errors shown only when the run was given a unit
-cell), and writes
+cell; the Pipeline Report table adds each row's sweep's outcome, images,
+spots per image, lattice, rmsd and mosaicity from the processing report,
+matched by data location, whose "Integration status per image" table lists
+each sweep by imageset),
+and writes
 `diffraview_state.json`, so DiffraView opens the folders it makes.
 
 - **Pipelines and graph files** are DiffraLib `Pipeline` JSON
@@ -584,7 +588,7 @@ The client and server exchange JSON over a WebSocket
   - `pipeline.list_hosts`, `pipeline.add_host {name, hostname, user, port,
     sshKeyPath, remotePython, remoteSetup, slurm}`, `pipeline.list_scripts`
     (each with its `spec`), `pipeline.browse {field, title, directory,
-    multiple}` and `pipeline.export_summary`. The client asks for node
+    multiple}`. The client asks for node
     types, scripts, hosts and runs on connecting.
   - `pipeline.apply_params {pipeline, seq}` fills the step tabs from the
     nodes' params (`state.update` per tab, `root` `backendArgs`), then

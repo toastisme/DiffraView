@@ -1124,7 +1124,7 @@ class PerImageResult:
 # (dataset_index, planned_dataset, chain_result) -> None. Called by
 # run_pipeline_datasets as each dataset's own chain finishes -- before any
 # cohort scale, so a live summary can show it straight away (see
-# pipeline_summary.summarize_live_rows' scaling_pending).
+# pipeline_summary.summarize_live_rows).
 OnDatasetDone = Callable[[int, PlannedDataset, ChainResult], None]
 
 

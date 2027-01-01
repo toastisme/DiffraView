@@ -96,7 +96,7 @@ function Section({
     <section className="space-y-2">
       <button
         type="button"
-        className="flex items-center gap-1 text-xs font-semibold text-foreground"
+        className="flex items-center gap-1 text-base font-semibold text-foreground"
         onClick={() => setOpen(o => !o)}
       >
         {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
@@ -111,7 +111,7 @@ function Table1({ heading, merging }: { heading: string; merging?: Table1Merging
   if (!merging) return null
   const rows = merging.anomalous ? [...TABLE1, ...TABLE1_ANOM] : TABLE1
   return (
-    <table className="text-xs tabular-nums border-collapse">
+    <table className="text-base tabular-nums border-collapse">
       <thead>
         <tr className="border-b border-border">
           <th className="px-2 py-1 text-left font-medium">{heading}</th>
@@ -140,7 +140,7 @@ function Symmetry({ report }: { report: ProcessingReport }) {
   const cell = report.unitCell
   if (!report.spaceGroup && !cell) return null
   return (
-    <div className="text-xs space-y-1">
+    <div className="text-base space-y-1">
       {report.spaceGroup && (
         <p>
           Assuming spacegroup: <span className="font-medium">{report.spaceGroup}</span>
@@ -149,8 +149,7 @@ function Symmetry({ report }: { report: ProcessingReport }) {
       {cell && (
         <div>
           <p>
-            Unit cell (with estimated std devs){' '}
-            <span className="text-muted-foreground">— {cell.basis}</span>:
+            Unit cell (with estimated std devs):
           </p>
           <p className="font-mono">
             {cell.values.slice(0, 3).map((v, i) => withSd(v, cell.sds?.[i])).join('  ')}
@@ -282,7 +281,7 @@ function BatchPlots({ batches }: { batches: NonNullable<ProcessingReport['batche
 function ShellTable({ shells }: { shells: MergingBin[] }) {
   return (
     <div className="overflow-auto rounded-lg border border-border max-w-4xl">
-      <table className="text-xs tabular-nums border-collapse w-full">
+      <table className="text-base tabular-nums border-collapse w-full">
         <thead className="bg-muted">
           <tr>
             {SHELL_COLUMNS.map(c => (
@@ -305,7 +304,7 @@ function ShellTable({ shells }: { shells: MergingBin[] }) {
           ))}
         </tbody>
       </table>
-      <p className="px-2 py-1 text-[11px] text-muted-foreground">
+      <p className="px-2 py-1 text-sm text-muted-foreground">
         * CC½ significant at the 0.1% level.
       </p>
     </div>
@@ -313,12 +312,12 @@ function ShellTable({ shells }: { shells: MergingBin[] }) {
 }
 
 // xia2.txt's spots-per-image histogram, as bars.
-function SpotBars({ counts }: { counts: number[] }) {
+export function SpotBars({ counts }: { counts: number[] }) {
   const peak = Math.max(...counts, 1)
   return (
     <svg
       viewBox={`0 0 ${counts.length * 4} 20`}
-      className="h-5 w-24 text-[#257de0] dark:text-[#338ced]"
+      className="h-5 w-24 text-[#75bafc]"
       preserveAspectRatio="none"
     >
       {counts.map((c, i) => (
@@ -330,7 +329,7 @@ function SpotBars({ counts }: { counts: number[] }) {
   )
 }
 
-function StatusString({ status }: { status: string }) {
+export function StatusString({ status }: { status: string }) {
   return (
     <span className="font-mono tracking-tight">
       {status.split('').map((ch, i) => (
@@ -342,21 +341,16 @@ function StatusString({ status }: { status: string }) {
   )
 }
 
-function outcomeClass(outcome: string) {
-  if (outcome === 'scaled') return 'text-emerald-700 dark:text-emerald-400'
-  if (outcome.startsWith('failed')) return 'text-red-700 dark:text-red-400'
-  return 'text-amber-700 dark:text-amber-400'
-}
-
+// Each sweep's integration; its outcome, images, spots, lattice and rmsd are
+// in the summary table above (PipelineOutputTab's SWEEP_COLUMNS)
 function SweepTable({ sweeps }: { sweeps: ReportSweep[] }) {
   return (
     <div className="space-y-1">
       <div className="overflow-auto rounded-lg border border-border">
-        <table className="text-xs tabular-nums border-collapse">
+        <table className="text-base tabular-nums border-collapse">
           <thead className="bg-muted">
             <tr>
-              {['sweep', 'outcome', 'images', 'spots', 'per image', 'indexed', 'lattice', 'cell',
-                'batches', 'rmsd (px)', 'integration status per image', 'mosaicity', 'notes'].map(h => (
+              {['imageset', 'integration status per image'].map(h => (
                 <th key={h} className="px-2 py-1 text-left font-medium whitespace-nowrap">
                   {h}
                 </th>
@@ -366,56 +360,18 @@ function SweepTable({ sweeps }: { sweeps: ReportSweep[] }) {
           <tbody>
             {sweeps.map((s, i) => (
               <tr key={s.name + i} className="even:bg-muted/40 align-top">
-                <td className="px-2 py-1 whitespace-nowrap font-mono" title={s.dataLocation}>
-                  {s.name}
-                </td>
-                <td className={`px-2 py-1 whitespace-nowrap ${outcomeClass(s.outcome)}`}>{s.outcome}</td>
-                <td className="px-2 py-1 whitespace-nowrap">
-                  {s.imageRange ? `${s.imageRange[0]}–${s.imageRange[1]}` : '—'}
-                </td>
-                <td className="px-2 py-1 text-right">{s.spots?.total ?? '—'}</td>
-                <td className="px-2 py-1">{s.spots ? <SpotBars counts={s.spots.perImage} /> : '—'}</td>
-                <td className="px-2 py-1 whitespace-nowrap text-right">
-                  {s.indexing?.nIndexed !== undefined
-                    ? s.indexing.nSpots
-                      ? `${s.indexing.nIndexed}/${s.indexing.nSpots}`
-                      : s.indexing.nIndexed
-                    : '—'}
-                </td>
-                <td
-                  className="px-2 py-1"
-                  title={
-                    s.indexing?.finalSetting
-                      ? 'In the setting the data were scaled in.'
-                      : 'As indexed (P1); the sweep was not scaled.'
-                  }
-                >
-                  {s.indexing?.lattice ?? '—'}
-                </td>
-                <td className="px-2 py-1 whitespace-nowrap font-mono">
-                  {s.indexing ? s.indexing.cell.map(v => v.toFixed(2)).join(' ') : '—'}
-                </td>
-                <td className="px-2 py-1 whitespace-nowrap">
-                  {s.batches ? `${s.batches[0]}–${s.batches[1]}` : '—'}
-                </td>
-                <td className="px-2 py-1 whitespace-nowrap">
-                  {s.integration?.rmsdLow != null && s.integration.rmsdHigh != null
-                    ? `${s.integration.rmsdLow.toFixed(2)}–${s.integration.rmsdHigh.toFixed(2)}`
-                    : '—'}
+                <td className="px-2 py-1 whitespace-nowrap text-right" title={`${s.name}: ${s.dataLocation}`}>
+                  {s.imageset ?? '—'}
                 </td>
                 <td className="px-2 py-1 whitespace-nowrap">
                   {s.integration ? <StatusString status={s.integration.status} /> : '—'}
-                </td>
-                <td className="px-2 py-1 text-right">{fmt(s.integration?.mosaicity, 3)}</td>
-                <td className="px-2 py-1 text-muted-foreground min-w-[28rem]">
-                  {s.notes.length ? s.notes.map((n, j) => <div key={j}>{n}</div>) : ''}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-muted-foreground font-mono">
+      <p className="text-sm text-muted-foreground font-mono">
         {STATUS_LEGEND.map(([ch, label]) => (
           <span key={ch} className="mr-3">
             <span className={STATUS_CLASS[ch]}>"{ch}"</span> =&gt; {label}
@@ -445,7 +401,7 @@ function ClusterView({ clusters }: { clusters: SweepClusters }) {
   const [hover, setHover] = useState<[number, number] | null>(null)
   const n = clusters.names.length
   const m = clusters.cc_matrix
-  if (!n || m.length !== n) return <p className="text-xs text-muted-foreground">No CC matrix.</p>
+  if (!n || m.length !== n) return <p className="text-base text-muted-foreground">No CC matrix.</p>
   // Members of each cluster together, outliers last, so blocks read as squares.
   const order: number[] = []
   for (const c of clusters.clusters) for (const p of c.positions) if (!order.includes(p)) order.push(p)
@@ -463,7 +419,7 @@ function ClusterView({ clusters }: { clusters: SweepClusters }) {
   const size = cell * n
   const hovered = hover ? `${clusters.names[hover[0]]} × ${clusters.names[hover[1]]}: CC ${m[hover[0]][hover[1]].toFixed(3)}` : ''
   return (
-    <div className="flex flex-wrap gap-6 items-start text-xs">
+    <div className="flex flex-wrap gap-6 items-start text-base">
       <div className="space-y-1">
         <svg width={size} height={size} onMouseLeave={() => setHover(null)} role="img"
           aria-label="Pairwise intensity correlation between sweeps">
@@ -518,17 +474,17 @@ function ReportView({ report, defaultOpen }: { report: ProcessingReport; default
   const shells = report.merging?.shells ?? []
   return (
     <Section title={`Processing report: ${report.title}`} defaultOpen={defaultOpen}>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-base text-muted-foreground">
         {report.nScaled} of {report.sweeps.length} sweep{report.sweeps.length === 1 ? '' : 's'} scaled
       </p>
       {report.notes.length > 0 && (
-        <div className="text-xs text-muted-foreground font-mono space-y-0.5">
+        <div className="text-base text-muted-foreground font-mono space-y-0.5">
           {report.notes.map((n, i) => (
             <p key={i}>{n}</p>
           ))}
         </div>
       )}
-      {report.statsNote && <p className="text-xs text-muted-foreground">{report.statsNote}</p>}
+      {report.statsNote && <p className="text-base text-muted-foreground">{report.statsNote}</p>}
       <div className="flex flex-wrap gap-6 items-start">
         <Table1 heading={`For ${report.title}`} merging={report.merging} />
         <Symmetry report={report} />
@@ -541,7 +497,7 @@ function ReportView({ report, defaultOpen }: { report: ProcessingReport; default
               return w.merging ? (
                 <Table1 key={w.wavelength} heading={heading} merging={w.merging} />
               ) : (
-                <p key={w.wavelength} className="text-xs text-muted-foreground">
+                <p key={w.wavelength} className="text-base text-muted-foreground">
                   {heading}: {w.statsNote}
                 </p>
               )
@@ -549,7 +505,6 @@ function ReportView({ report, defaultOpen }: { report: ProcessingReport; default
           </div>
         </Section>
       )}
-      {report.wavelengthNote && <p className="text-xs text-muted-foreground">{report.wavelengthNote}</p>}
       {report.clusters && (
         <Section title="Sweep clustering (dials.correlation_matrix)">
           <ClusterView clusters={report.clusters} />
@@ -565,18 +520,18 @@ function ReportView({ report, defaultOpen }: { report: ProcessingReport; default
           <BatchPlots batches={report.batches} />
         </Section>
       )}
-      {report.batchNote && <p className="text-xs text-muted-foreground">{report.batchNote}</p>}
+      {report.batchNote && <p className="text-base text-muted-foreground">{report.batchNote}</p>}
       {shells.length > 0 && (
         <Section title={`Statistics by resolution shell (${report.merging?.nBins ?? shells.length} bins)`} defaultOpen={false}>
           <ShellTable shells={shells} />
         </Section>
       )}
-      <Section title="Sweeps">
+      <Section title="Integration status per image">
         <SweepTable sweeps={report.sweeps} />
       </Section>
       {report.files.length > 0 && (
         <Section title="Output files" defaultOpen={false}>
-          <table className="text-xs border-collapse">
+          <table className="text-base border-collapse">
             <tbody>
               {report.files.map(f => (
                 <tr key={f.path}>
@@ -603,8 +558,8 @@ export function ProcessingReports({
   return (
     <div className="space-y-4 pt-2 border-t border-border">
       {reportPath && (
-        <p className="text-xs text-muted-foreground">
-          Text report (xia2.txt layout) saved to <span className="font-mono">{reportPath}</span>
+        <p className="text-base text-muted-foreground font-mono truncate" title={reportPath}>
+          {reportPath}
         </p>
       )}
       {reports.map((r, i) => (
