@@ -19,6 +19,7 @@ export function RLVTrigger() {
   return (
     <ProgressTabTrigger
       progress={progress}
+      loading={status === Status.Loading}
       className={status === Status.Loading ? "border border-foreground flex-1" : "flex-1"}
       value="rlv"
       disabled={!enabled}>

@@ -472,6 +472,27 @@ def _first_image(expt_path: str) -> str:
         return expt_path
 
 
+def xia2_log(folders: list[tuple[str, str]]) -> str:
+    """The Pipeline tab's log (`pipeline` state `log`): each sweep's step logs, in order."""
+    from ...execution.runs import format_log
+
+    names = [(StepId.IMPORT, "dials.import.log")] + [
+        (step_id, name) for step_id, files in _STEP_LOGS.items() for name in files
+    ]
+    blocks = []
+    for sweep_name, folder in folders:
+        parts = []
+        for step_id, name in names:
+            path = join(folder, name)
+            if isfile(path):
+                with open(path, errors="replace") as f:
+                    parts.append(format_log(step_id.value, f.read()))
+        if parts and len(folders) > 1:
+            blocks.append(f"<b>=== {sweep_name} ===</b>")
+        blocks.extend(parts)
+    return "<br><br>".join(blocks)
+
+
 def xia2_summary(run_dir: str, folders: list[tuple[str, str]]) -> dict:
     """
     The Pipeline Report (`pipeline` state `summary`) of a xia2 run: a row per

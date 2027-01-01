@@ -2,7 +2,6 @@ import { serverMessage } from "@/lib/protocol";
 import {
   Tabs,
   TabsContent,
-  TabsTrigger,
 } from "@/components/ui/tabs"
 import { ScrollableTabsList } from "@/components/ui/ScrollableTabsList"
 import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
@@ -181,21 +180,21 @@ export function RotationAlgorithmTabs() {
       <RotationPipelineSync />
       <ScrollableTabsList className="flex gap-2 xl:gap-10 w-full">
         <StepTabMenu nodeId={tabNode.get("import")}>
-          <ProgressTabTrigger value="import" progress={importProgress} className={triggerClassName(tabStatus("import", importStatus))}>
+          <ProgressTabTrigger value="import" progress={importProgress} loading={importStatus === Status.Loading || runningTab === "import"} className={triggerClassName(tabStatus("import", importStatus))}>
             <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
             <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
           </ProgressTabTrigger>
         </StepTabMenu>
         {tabs.map((t) => t.kind === "script" ? (
           <StepTabMenu key={t.value} nodeId={t.nodeId}>
-          <TabsTrigger value={t.value} className={`min-w-fit ${triggerClassName(tabStatus(t.value, Status.Default))}`}>
+          <ProgressTabTrigger value={t.value} progress={0} loading={runningTab === t.value} className={triggerClassName(tabStatus(t.value, Status.Default))}>
             <TabLoadingIndicator loading={runningTab === t.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
-          </TabsTrigger>
+          </ProgressTabTrigger>
           </StepTabMenu>
         ) : (
           <StepTabMenu key={t.tab.value} nodeId={tabNode.get(t.tab.value)}>
-          <ProgressTabTrigger value={t.tab.value} progress={states[t.tab.step].progress} className={triggerClassName(tabStatus(t.tab.value, states[t.tab.step].status))} data-testid={`tab-${t.tab.value}`}>
+          <ProgressTabTrigger value={t.tab.value} progress={states[t.tab.step].progress} loading={states[t.tab.step].status === Status.Loading || runningTab === t.tab.value} className={triggerClassName(tabStatus(t.tab.value, states[t.tab.step].status))} data-testid={`tab-${t.tab.value}`}>
             <TabLoadingIndicator loading={states[t.tab.step].status === Status.Loading || runningTab === t.tab.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={t.tab.icon} style={{ marginRight: '5px', marginTop: "0px" }} />{t.tab.label}
           </ProgressTabTrigger>

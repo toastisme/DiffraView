@@ -17,6 +17,7 @@ export function ExperimentViewerTrigger() {
   return (
     <ProgressTabTrigger
       progress={progress}
+      loading={status === Status.Loading}
       className={status === Status.Loading ? "border border-foreground flex-1" : "flex-1"}
       value="experiment_viewer">
       <TabLoadingIndicator loading={status === Status.Loading} />

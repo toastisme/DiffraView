@@ -24,6 +24,7 @@ export function ExperimentPlannerTrigger({ onClose }: { onClose?: () => void }) 
     <ProgressTabTrigger
       onClose={onClose}
       progress={progress}
+      loading={status === Status.Loading}
       className={status === Status.Loading ? "border border-foreground flex-1" : "flex-1"}
       value="experiment_planner"
       disabled={!enabled}>

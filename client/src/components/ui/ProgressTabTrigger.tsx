@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/hooks/useTheme";
@@ -25,6 +25,8 @@ interface ProgressTabTriggerProps extends React.ComponentProps<typeof TabsTrigge
   flash?: number;
   /** Shows a close button on hover */
   onClose?: () => void;
+  /** The tab flashes once when this goes from true to false */
+  loading?: boolean;
 }
 
 const HIGHLIGHT = "rgba(255,255,255,0.32)";
@@ -33,8 +35,15 @@ const FLASH_LIGHT = "rgba(15,23,42,0.25)";
 export const ProgressTabTrigger = React.forwardRef<
   React.ElementRef<typeof TabsTrigger>,
   ProgressTabTriggerProps
->(function ProgressTabTrigger({ progress, flash = 0, onClose, style, className, children, ...props }, ref) {
+>(function ProgressTabTrigger({ progress, flash = 0, onClose, loading = false, style, className, children, ...props }, ref) {
   const { isDark } = useTheme();
+  const [loaded, setLoaded] = useState(0);
+  const wasLoading = useRef(loading);
+  useEffect(() => {
+    if (wasLoading.current && !loading) setLoaded(n => n + 1);
+    wasLoading.current = loading;
+  }, [loading]);
+  const flashes = flash + loaded;
   // overflow: hidden lets a flex item shrink below its label; min-w-fit stops that
   return (
     <TabsTrigger ref={ref} style={{ position: "relative", overflow: "hidden", ...style }} className={cn("min-w-fit group", className)} {...props}>
@@ -54,9 +63,9 @@ export const ProgressTabTrigger = React.forwardRef<
           }}
         />
       )}
-      {flash > 0 && (
+      {flashes > 0 && (
         <span
-          key={flash}
+          key={flashes}
           style={{
             position: "absolute",
             inset: 0,

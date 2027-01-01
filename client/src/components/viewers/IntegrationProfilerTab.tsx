@@ -27,6 +27,7 @@ export function IntegrationProfilerTrigger({ onClose }: { onClose?: () => void }
     <ProgressTabTrigger
       onClose={onClose}
       progress={progress}
+      loading={status === Status.Loading}
       className={borderClass(status, "flex-1")}
       value="integration_profiler"
       disabled={!enabled}>

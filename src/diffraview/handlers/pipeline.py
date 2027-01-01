@@ -15,7 +15,7 @@ from diffralib import record as lib_record
 from diffralib.kinds import ExperimentType
 
 from ..backends.dials.phil import PHIL_TABS, params_from_args
-from ..backends.dials.xia2 import xia2_summary
+from ..backends.dials.xia2 import xia2_log, xia2_summary
 from ..dialogs import select_paths, select_save_path
 from ..execution import runs
 from ..execution.hosts import LOCAL, LocalHost, get_host
@@ -261,8 +261,9 @@ class PipelineHandlers:
         except Exception as e:  # noqa: BLE001 - the folders are still open
             logger.warning("No Pipeline Report for %s: %s", run_dir, e)
             summary = None
+        log = await asyncio.to_thread(xia2_log, folders)
         self._stop_following()
-        await self._pipeline_state({"summary": summary, "summaryLoading": False})
+        await self._pipeline_state({"summary": summary, "log": log, "summaryLoading": False})
 
     def _follow(
         self,

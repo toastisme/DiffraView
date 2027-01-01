@@ -218,7 +218,7 @@ export function PipelineOutputTrigger() {
   const { summary, summaryLoading } = usePipelineContext()
   const flash = useReportUpdates(summary)
   return (
-    <ProgressTabTrigger value="pipeline_output" progress={0} flash={flash} className="flex-1" disabled={!summary?.rows?.length && !summaryLoading} data-testid="pipeline-output-tab">
+    <ProgressTabTrigger value="pipeline_output" progress={0} flash={flash} loading={summaryLoading} className={summaryLoading ? "border border-foreground flex-1" : "flex-1"} disabled={!summary?.rows?.length && !summaryLoading} data-testid="pipeline-output-tab">
       {summaryLoading
         ? <span className="mr-1.5 inline-flex"><TabLoadingIndicator loading /></span>
         : <Table className="size-4 mr-1.5" />}
@@ -273,7 +273,7 @@ export function PipelineOutputPanel() {
   return (
     // The whole tab scrolls once a report is under the table; the table keeps
     // its own scroll (and sticky header/combined row) inside a capped height.
-    <div className="dark w-full h-full flex flex-col text-base p-3 gap-2 min-h-0 overflow-auto rounded-lg border border-border bg-card text-card-foreground" data-testid="pipeline-output">
+    <div className={`dark w-full h-full flex flex-col text-base p-3 gap-2 min-h-0 overflow-auto rounded-lg border ${summaryLoading ? "border-foreground" : "border-border"} bg-card text-card-foreground`} data-testid="pipeline-output">
       {summaryLoading && (
         <div
           className={`${rows.length === 0 ? 'flex-1 ' : 'shrink-0 '}flex items-center justify-center gap-2 text-muted-foreground`}

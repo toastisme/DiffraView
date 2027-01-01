@@ -435,7 +435,7 @@ function Toggle({ id, label, title, checked, onChange, disabled }: {
 }
 
 export function PipelineSetupTrigger() {
-  const { run, running, stepResults, datasets, pipeline } = usePipelineContext()
+  const { run, running, stepResults, datasets, pipeline, summaryLoading } = usePipelineContext()
   const total = (pipeline?.nodes.length ?? 1) * Math.max(1, datasets.count)
   const progress = running ? Math.min(100, (stepResults.length / total) * 100) : 0
   const failed = run?.state === "failed"
@@ -444,12 +444,13 @@ export function PipelineSetupTrigger() {
     <ProgressTabTrigger
       value="pipeline-setup"
       progress={progress}
-      className={running ? "border border-foreground flex-1" : failed ? "border border-red-500 flex-1" : "flex-1"}
+      loading={running || summaryLoading}
+      className={running || summaryLoading ? "border border-foreground flex-1" : failed ? "border border-red-500 flex-1" : "flex-1"}
       data-testid="pipeline-setup-tab"
     >
       <TabLoadingIndicator
-        loading={running}
-        onCancel={() => serverWS.current?.send(serverMessage("pipeline.cancel", {}))}
+        loading={running || summaryLoading}
+        onCancel={running ? () => serverWS.current?.send(serverMessage("pipeline.cancel", {})) : undefined}
       />
       <Workflow className="size-4 mr-1.5" />
       Pipeline
@@ -462,7 +463,7 @@ export function PipelineSetupTab() {
   const { serverWS, setAlgorithmView } = useRootContext()
   const {
     pipeline, setPipeline, setSelectedNodeId, setPipelineTab, graphPath, savedInputs, applySavedInputs, nodeTypes, templates, scripts, run, runs, datasets, stepResults, activeStep, log, error,
-    setError, hosts, running,
+    setError, hosts, running, summaryLoading,
     imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
     resolutionCutoff, setResolutionCutoff,
     smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, runPayload, dataType,
@@ -788,18 +789,25 @@ export function PipelineSetupTab() {
         <Card
           className={
             "flex-1 min-h-64 flex flex-col overflow-y-hidden custom-scrollbar border" +
-            (running ? " border-foreground" : run?.state === "failed" ? " border-red-500" : "")
+            (running || summaryLoading ? " border-foreground" : run?.state === "failed" ? " border-red-500" : "")
           }
         >
           <CardHeader>
             <CardDescription>Pipeline Log</CardDescription>
           </CardHeader>
-          <CardContent
-            ref={logRef}
-            className="flex-1 min-h-0 overflow-y-scroll text-base"
-            data-testid="pipeline-log"
-            dangerouslySetInnerHTML={{ __html: log }}
-          />
+          {summaryLoading && !running && !log ? (
+            <CardContent className="flex-1 flex items-center justify-center gap-2 text-muted-foreground" data-testid="pipeline-log-loading">
+              <ClipLoader color="currentColor" size={16} aria-label="Loading Spinner" />
+              Loading pipeline log…
+            </CardContent>
+          ) : (
+            <CardContent
+              ref={logRef}
+              className="flex-1 min-h-0 overflow-y-scroll text-base"
+              data-testid="pipeline-log"
+              dangerouslySetInnerHTML={{ __html: log }}
+            />
+          )}
         </Card>
       </CardContent>
       <SavePipelineDialog
