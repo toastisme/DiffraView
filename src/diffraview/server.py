@@ -13,7 +13,6 @@ import websockets
 from .processing.steps import STEP_TARGETS, StepId
 from .app_types import Status
 from .handlers import (
-    BeamPositionHandlers,
     FileHandlers,
     MaskHandlers,
     PipelineHandlers,
@@ -21,7 +20,6 @@ from .handlers import (
     PluginHandlers,
     ReflectionHandlers,
     TOFHandlers,
-    TwoThetaRefineHandlers,
     UtilsHandlers,
     ViewerHandlers,
     WorkflowHandlers,
@@ -51,8 +49,6 @@ class DiffraViewServer(
     ViewerHandlers,
     MaskHandlers,
     UtilsHandlers,
-    BeamPositionHandlers,
-    TwoThetaRefineHandlers,
     PipelineHandlers,
 ):
     """
@@ -85,6 +81,8 @@ class DiffraViewServer(
         # A (re)connected GUI asked for the open dataset, once the viewers are connected
         self.restore_pending = False
         self.restore_task = None
+        # Lines for the head of a step's log, set by handlers/workflow.py
+        self._step_notes: list[str] = []
         self.processing_dir = None
         self.initial_processing_dir = initial_processing_dir
         self.initial_plugin_dir = initial_plugin_dir

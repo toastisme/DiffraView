@@ -25,7 +25,7 @@ from ..processing.manifest import CHAIN_STEPS, node_id, step_name
 from .graph_chain import node_phil, step_logs
 from .pipeline_runner import ChainResult, plan_datasets, run_pipeline_datasets
 from .pipeline_summary import summarize_live_rows, summarize_run, write_summary
-from .pipeline_walker import FAILED, PASSED_ON_FILES
+from .pipeline_walker import FAILED, PASSED_ON_FILES, RECORDED_PARAMS
 from .run_spec import RunSpec, run_dir, status_path
 from .step import StepResult
 
@@ -110,6 +110,8 @@ def step_result_from_json(entry: dict[str, Any]) -> StepResult:
         descriptors.update(series=entry["series"], params=entry.get("adjusted", {}))
     if entry.get(PASSED_ON_FILES):
         descriptors[PASSED_ON_FILES] = entry[PASSED_ON_FILES]
+    if entry.get(RECORDED_PARAMS) is not None:
+        descriptors[RECORDED_PARAMS] = entry[RECORDED_PARAMS]
     descriptors.update(entry.get("descriptors") or {})
     return StepResult(
         entry.get("step", ""),
@@ -252,6 +254,7 @@ def execute(
             inputs=inputs,
             origin=spec.origin,
             experiment_type=spec.data_type(),
+            **({"extras_as_nodes": True} if spec.extras_as_nodes else {}),
             **resume,
         )
         status["status"] = "finished" if result.ok else "failed"

@@ -52,6 +52,8 @@ export const RotationFindSpotsProvider = ({ children }: { children: ReactNode })
 	"numImages": setNumImages,
 	"algorithm": setAlgorithm,
 	"gain": setGain,
+	// The Estimate Gain tab's result
+	"estimatedGain": (value: number | null) => { if (value != null) setGain(String(value)); },
 	"sigmaStrong": setSigmaStrong,
 	"sigmaBackground": setSigmaBackground,
 	"globalThreshold": setGlobalThreshold,

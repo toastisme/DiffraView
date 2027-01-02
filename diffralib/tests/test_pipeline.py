@@ -62,32 +62,52 @@ def fake_xds_registry() -> SpecRegistry:
 
 # DiffraView's processing/steps.py tables, which the default pipeline must reproduce
 STEP_INPUT_FROM = {
+    "estimate_gain": "import",
     "find_spots": "import",
+    "detect_blanks": "find_spots",
+    "search_beam_position": "find_spots",
     "index": "find_spots",
+    "check_indexing_symmetry": "index",
     "refine_bravais_settings": "index",
     "reindex": "index",
     "refine": "index",
     "integrate": "refine",
     "symmetry": "integrate",
     "apply_symmetry": "integrate",
+    "cluster": "apply_symmetry",
     "scale": "integrate",
+    "estimate_resolution": "scale",
+    "space_group": "scale",
+    "two_theta_refine": "scale",
     "export_scaled": "scale",
     "merge": "scale",
     "export": "integrate",
 }
+_SCALED = ["scale", "estimate_resolution", "space_group", "two_theta_refine"]
 STEP_INPUT_OPTIONS = {
-    "scale": ["integrate", "apply_symmetry"],
+    "find_spots": ["import", "estimate_gain"],
+    "search_beam_position": ["find_spots", "detect_blanks"],
+    "index": ["find_spots", "detect_blanks", "search_beam_position"],
+    "refine": ["index", "reindex", "check_indexing_symmetry"],
+    "scale": ["integrate", "apply_symmetry", "cluster"],
+    "space_group": _SCALED[:2],
+    "two_theta_refine": _SCALED[:3],
+    "export_scaled": _SCALED,
+    "merge": _SCALED,
     "export": ["integrate", "apply_symmetry"],
 }
-AFTER_INTEGRATE = ["symmetry", "apply_symmetry", "scale", "export_scaled", "merge", "export"]
+AFTER_SCALE = ["estimate_resolution", "space_group", "two_theta_refine", "export_scaled", "merge"]
+AFTER_INTEGRATE = ["symmetry", "apply_symmetry", "cluster", "scale", *AFTER_SCALE, "export"]
+AFTER_REFINE = ["integrate", *AFTER_INTEGRATE]
+AFTER_INDEX = ["check_indexing_symmetry", "refine_bravais_settings", "reindex", "refine", *AFTER_REFINE]
 SUCCEEDING_STEPS = {
-    "find_spots": ["index", "refine_bravais_settings", "reindex", "refine", "integrate", *AFTER_INTEGRATE],
-    "index": ["refine_bravais_settings", "reindex", "refine", "integrate", *AFTER_INTEGRATE],
-    "reindex": ["refine", "integrate", *AFTER_INTEGRATE],
-    "refine": ["integrate", *AFTER_INTEGRATE],
+    "find_spots": ["detect_blanks", "search_beam_position", "index", *AFTER_INDEX],
+    "index": AFTER_INDEX,
+    "reindex": ["refine", *AFTER_REFINE],
+    "refine": AFTER_REFINE,
     "integrate": AFTER_INTEGRATE,
-    "apply_symmetry": ["scale", "export_scaled", "merge", "export"],
-    "scale": ["export_scaled", "merge"],
+    "apply_symmetry": ["cluster", "scale", *AFTER_SCALE, "export"],
+    "scale": AFTER_SCALE,
 }
 
 
@@ -208,7 +228,14 @@ def test_downstream_through_chosen_edges():
     data_only = lambda edge: edge.target_slot != "solutions"  # noqa: E731
     assert "apply_symmetry" in pipeline.downstream("symmetry")
     assert pipeline.downstream("symmetry", data_only) == []
-    assert pipeline.upstream("reindex", data_only) == ["import", "find_spots", "index"]
+    assert pipeline.upstream("reindex", data_only) == [
+        "import",
+        "estimate_gain",
+        "find_spots",
+        "detect_blanks",
+        "search_beam_position",
+        "index",
+    ]
 
 
 def test_add_default_node_to_another_pipeline():

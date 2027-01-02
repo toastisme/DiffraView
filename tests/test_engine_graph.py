@@ -151,7 +151,8 @@ class NodeTypesTest(unittest.TestCase):
     def test_engine_node_types(self):
         types = node_types(check_installed=False)
         keys = [(t["kind"], t["implementation"]) for t in types]
-        self.assertEqual(keys[0], ("find_spots", "dials"))
+        self.assertEqual(keys[:2], [("estimate_gain", "dials"), ("find_spots", "dials")])
+        self.assertIn(("space_group", "dials"), keys)
         self.assertIn(("integrate", "xds"), keys)
         self.assertNotIn("mantid", {t["implementation"] for t in types})
         self.assertNotIn("refine_bravais_settings", {t["kind"] for t in types})
@@ -274,8 +275,13 @@ class TemplateTests(unittest.TestCase):
             "import", "spotfinder", "indexer", "refiner", "integrator", "symmetry", "scaler",
             "exporter",
         ]
+        # xia2's default extras as their own nodes (README "xia2 steps")
         dials = check_pipeline(load_template("xia2_dials", False), check_installed=False)
-        self.assertEqual(pipeline_steps(dials), steps)
+        self.assertEqual(pipeline_steps(dials), [
+            "import", "spotfinder", "detect_blanks", "indexer", "refiner", "integrator",
+            "symmetry", "scaler", "estimate_resolution", "space_group", "two_theta_refine",
+            "exporter",
+        ])
         xds = check_pipeline(load_template("xia2_xds", False), check_installed=False)
         self.assertEqual(
             pipeline_steps(xds), [s for s in steps if s not in ("refiner", "symmetry")]
@@ -302,7 +308,7 @@ class TemplateTests(unittest.TestCase):
         graph.connect("integrate", "experiments", "scale", "experiments")
         graph.connect("integrate", "reflections", "scale", "reflections")
         steps = pipeline_steps(check_pipeline(graph, check_installed=False))
-        self.assertEqual(steps[-3:], ["integrator", "scaler", "exporter"])
+        self.assertEqual(steps[5:8], ["integrator", "scaler", "estimate_resolution"])
         # An older graph file gets the node back, later nodes moved right
         scale_x = graph.node("scale").ui["x"]
         self.assertTrue(add_symmetry_node(graph))
@@ -314,6 +320,28 @@ class TemplateTests(unittest.TestCase):
         self.assertFalse(add_symmetry_node(graph))
         self.assertFalse(add_symmetry_node(load_template("xia2_xds", False)))
         self.assertFalse(add_symmetry_node(load_template("tof_dials", False)))
+
+    def test_xia2_steps(self):
+        steps = [
+            "estimate_gain", "spotfinder", "detect_blanks", "search_beam_position", "indexer",
+            "check_indexing_symmetry", "refiner", "integrator", "symmetry", "cluster", "scaler",
+            "estimate_resolution", "space_group", "two_theta_refine", "exporter",
+        ]
+        pipeline = check_pipeline(chain(*steps), check_installed=False)
+        self.assertEqual(pipeline_steps(pipeline), ["import", *steps])
+        # Each passes its files on to the next
+        self.assertIn(
+            ("search_beam_position", "experiments", "index", "experiments"), _edges(pipeline)
+        )
+        self.assertIn(
+            ("two_theta_refine", "reflections", "export_scaled", "reflections"), _edges(pipeline)
+        )
+        for removed in ("estimate_gain", "cluster", "space_group"):
+            with self.subTest(removed):
+                rest = [s for s in steps if s != removed]
+                self.assertEqual(
+                    pipeline_steps(check_pipeline(chain(*rest), False)), ["import", *rest]
+                )
 
     def test_xds_integrate_needs_no_refine(self):
         graph = load_template("xia2_xds", False)

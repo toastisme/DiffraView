@@ -72,6 +72,7 @@ export function ToFLauePipelineSync() {
   const { serverWS, currentFileKey, backendFor, stepBackends, setStepBackend, backendArgs, capabilities } = useRootContext()
   const {
     pipeline, editPipeline, applyRequest, applySent, paramsApplied, requestApply, dataType, tofCorrections, setTOFCorrections, run,
+    tofRange, setTOFRange,
   } = usePipelineContext()
   const findSpots = useToFLaueFindSpotsContext()
   const index = useToFLaueIndexContext()
@@ -200,6 +201,28 @@ export function ToFLauePipelineSync() {
       }
     }
   }, [pipeline, capabilities, stepBackends, backendParams, enabled])
+
+  // The Find Spots tab's TOF range is Pipeline Setup's (null: every time of
+  // flight); lastRange is the value both had, to tell which one moved
+  const lastRange = useRef("")
+  useEffect(() => {
+    const { minTOF, maxTOF, stepTOF, currentMinTOF, currentMaxTOF } = findSpots
+    if (!(maxTOF > minTOF && stepTOF > 0)) return
+    const half = stepTOF / 2
+    const whole = currentMinTOF <= minTOF + half && currentMaxTOF >= maxTOF - half
+    const tab: [number, number] | null = whole ? null : [currentMinTOF, currentMaxTOF]
+    const tabKey = JSON.stringify(tab)
+    const setupKey = JSON.stringify(tofRange)
+    if (tabKey === setupKey) {
+      lastRange.current = tabKey
+    } else if (setupKey !== lastRange.current) {
+      lastRange.current = setupKey
+      const [low, high] = tofRange ?? [minTOF, maxTOF]
+      serverWS.current?.send(serverMessage("tof.set_range", { current_tof_min: low, current_tof_max: high }))
+    } else {
+      setTOFRange(tab)
+    }
+  }, [findSpots.minTOF, findSpots.maxTOF, findSpots.stepTOF, findSpots.currentMinTOF, findSpots.currentMaxTOF, tofRange])
 
   return null
 }

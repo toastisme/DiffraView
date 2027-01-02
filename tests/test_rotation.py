@@ -18,6 +18,7 @@ from test_pipeline import (
     last_params,
     last_viewer_payload,
     state_seen,
+    step_finished,
     viewer_got,
 )
 from test_steps import dials
@@ -50,16 +51,10 @@ async def run_rotation_pipeline(images, work_dir):
         )
         caps = capabilities(gui_msgs)
         assert caps["experimentType"] == "ROTATION"
-        assert caps["features"] == [
-            "beam_position_search",
-            "param_search",
-            "pipeline",
-            "reciprocal_space_mesh",
-            "two_theta_refine",
-        ]
+        assert caps["features"] == ["param_search", "pipeline", "reciprocal_space_mesh"]
         assert caps["viewers"] == ["experiment_viewer", "rlv"]
-        # Utils > Refine Cell (2θ) needs integrated reflections
-        assert last_params(gui_msgs, "two_theta_refine") == {"inputs": []}
+        # The xia2 steps that read the imported files can run
+        assert last_params(gui_msgs, "estimate_gain")["enabled"] is True
         # The client routes tab updates by experiment type
         keys = [gui_key(m) for m in gui_msgs]
         assert keys.index("session.capabilities") < keys.index("find_spots")
@@ -383,38 +378,21 @@ async def run_rotation_pipeline(images, work_dir):
         )
         assert last_params(gui_msgs, "export_scaled")["enabled"] is True
 
-        # Utils > Refine Cell (2θ), of the scaled or integrated files
-        assert last_params(gui_msgs, "two_theta_refine") == {
-            "inputs": ["scale", "apply_symmetry"]
-        }
-        gui_msgs, _ = await c.run_until_quiet(
-            "two_theta_refine.run",
-            until=state_seen("two_theta_refine", has="result"),
-            timeout=300,
+        # Refine Cell (2θ) of the scaled files, which stay the current ones
+        assert last_params(gui_msgs, "two_theta_refine")["enabled"] is True
+        gui_msgs, _ = await c.run_step(
+            "workflow.run",
+            "two_theta_refine",
+            300,
+            step="two_theta_refine",
+            after=step_finished("two_theta_refine"),
             args={"refinement.triclinic": "True"},
-            input_from="scale",
-            formats=["cif", "p4p"],
         )
-        result = last_params(gui_msgs, "two_theta_refine")["result"]
-        assert result["status"] == "Default", result["log"]
-        (refined_cell,) = result["refinedCells"]
-        assert len(refined_cell["sd"]) == 6
-        assert result["inputCells"][0]["parameters"] != refined_cell["parameters"]
-        refine_dir = processing_dir / "two_theta_refine"
-        assert [Path(p) for p in result["files"]] == [
-            refine_dir / "refined_cell.cif",
-            refine_dir / "refined_cell.p4p",
-        ]
-        assert Path(result["refinedExpt"]) == refine_dir / "refined_cell.expt"
-        gui_msgs, _ = await c.run_until_quiet(
-            "two_theta_refine.run",
-            until=state_seen("two_theta_refine", has="result"),
-            args={"output.cif": "x.cif"},
-            input_from="scale",
-        )
-        result = last_params(gui_msgs, "two_theta_refine")["result"]
-        assert result["status"] == "Failed"
-        assert "set automatically" in result["log"]
+        refine_params = last_params(gui_msgs, "two_theta_refine")
+        assert refine_params["status"] == "Default", refine_params["log"]
+        result = refine_params["result"]
+        assert len(result["cell"]) == 6 and len(result["cellSd"]) == 6
+        assert (processing_dir / "two_theta_refine_refined_cell.expt").is_file()
 
         # Scaled reflections, unmerged (dials.export) and merged (dials.merge)
         exports = (
@@ -485,13 +463,74 @@ async def run_rotation_pipeline(images, work_dir):
         assert scale_params["enabled"] is True
         assert scale_params["reportAvailable"] is True
         assert "Summary of merging statistics" in scale_params["log"]
-        assert last_params(gui_msgs, "two_theta_refine") == {
-            "inputs": ["scale", "apply_symmetry"]
-        }
+        assert len(last_params(gui_msgs, "two_theta_refine")["result"]["cell"]) == 6
 
 
 def test_rotation_pipeline(server, centroid_images, tmp_path):
     asyncio.run(run_rotation_pipeline(centroid_images, tmp_path))
+
+
+async def run_xia2_steps(images, work_dir):
+    """The xia2 steps before integration, run from their Details tabs, each
+    passing its files on (README "xia2 steps")."""
+    processing_root = work_dir / "processing"
+    processing_root.mkdir()
+    async with connected_client() as c:
+        await c.run_until_quiet("file.set_processing_root", paths=[str(processing_root)])
+        await c.run_step(
+            "workflow.run",
+            "import",
+            120,
+            step="import",
+            after=viewer_got("rlv", "experiment.new"),
+            filenames=[str(i) for i in images],
+            backend="DIALS",
+        )
+
+        async def run(step, args=None, after=None):
+            gui_msgs, _ = await c.run_step(
+                "workflow.run",
+                step,
+                600,
+                step=step,
+                after=after or step_finished(step),
+                args=args or {},
+                backend="DIALS",
+                processingInputs={},
+            )
+            params = last_params(gui_msgs, step)
+            assert params["status"] == "Default", params["log"]
+            return gui_msgs, params
+
+        gui_msgs, gain = await run("estimate_gain")
+        assert gain["result"]["gain"] > 0
+        # The Find Spots tab takes the gain
+        assert last_params(gui_msgs, "find_spots")["estimatedGain"] == gain["result"]["gain"]
+        await run("find_spots", {"gain": "1.0"}, viewer_got("rlv", "reciprocal_cells.clear"))
+        _, blanks = await run("detect_blanks", {"remove_blanks": "True"})
+        assert blanks["result"]["blankImages"] == 0
+        _, beam = await run("search_beam_position")
+        assert beam["result"]["before"] != beam["result"]["after"]
+        await run("index", {}, viewer_got("rlv", "reflections.update"))
+        _, hkl = await run("check_indexing_symmetry")
+        assert "hklOffset" in hkl["result"]
+        await c.run_until_quiet("file.close_all", quiet=1)
+
+        (folder,) = processing_root.glob("dv_*")
+        # Index read the moved beam
+        assert "search_beam_position_optimised.expt" in (folder / "dials.index.log").read_text()
+        gui_msgs, _ = await c.run_until_quiet(
+            "file.open_processing_folder",
+            until=state_seen("experiment_viewer", status="Default"),
+            paths=[str(folder)],
+        )
+        assert last_params(gui_msgs, "estimate_gain")["result"]["gain"] == gain["result"]["gain"]
+        assert last_params(gui_msgs, "detect_blanks")["args"] == {"remove_blanks": "True"}
+        assert last_params(gui_msgs, "search_beam_position")["result"]["after"]
+
+
+def test_xia2_steps(server, centroid_images, tmp_path):
+    asyncio.run(run_xia2_steps(centroid_images, tmp_path))
 
 
 def test_images_scaled():

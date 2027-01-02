@@ -138,7 +138,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   const [capabilities, setCapabilities] = useState<Capabilities>(DEFAULT_CAPABILITIES);
   const [activeAlgorithmTab, setActiveAlgorithmTab] = useState<string>("import");
   const [algorithmView, setAlgorithmView] = useState<AlgorithmView>("pipeline");
-  const { workDir: processingDir, setWorkDir: setProcessingDir } = usePipelineContext();
+  const { workDir: processingDir, setWorkDir: setProcessingDir, processingInputsPayload } = usePipelineContext();
   const [stepBackends, setStepBackends] = useState<Partial<Record<StepName, string>>>({});
   const [backendArgs, setBackendArgs] = useState<Partial<Record<StepName, Record<string, string>>>>({});
 
@@ -165,8 +165,12 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
     setBackendArgs((prev) => ({ ...prev, [step]: { ...(prev[step] ?? {}), [key]: value } }));
   }
 
+  // Mantid steps, scale and symmetry read Pipeline Setup's inputs, as their pipeline nodes do
   function stepPayload(step: StepName, payload: Record<string, unknown> = {}) {
-    return { "step": step, "backend": backendFor(step), ...payload };
+    const backend = backendFor(step);
+    const shared = backend === "MANTID" || step === "scale" || step === "symmetry";
+    const inputs = shared ? { processingInputs: processingInputsPayload() } : {};
+    return { "step": step, "backend": backend, ...inputs, ...payload };
   }
 	
   const {

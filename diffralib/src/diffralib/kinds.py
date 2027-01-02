@@ -96,6 +96,8 @@ class StepKind(str, Enum):
     ESTIMATE_RESOLUTION = "estimate_resolution"
     TWO_THETA_REFINE = "two_theta_refine"
     CLUSTER = "cluster"
+    # Space group from systematic absences (or the one given) on scaled data
+    SPACE_GROUP = "space_group"
     # A script that reads a step's outputs and may set later steps' params
     ANALYSIS = "analysis"
 

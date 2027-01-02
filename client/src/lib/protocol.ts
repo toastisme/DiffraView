@@ -17,9 +17,6 @@ export type ServerRequestType =
   | "workflow.run" | "workflow.reindex" | "workflow.save_params" | "workflow.load_params"
   | "workflow.get_report" | "workflow.param_definitions"
   | "utils.generate_report"
-  | "beam_position.search" | "beam_position.cancel" | "beam_position.use_optimised"
-  | "beam_position.get_centres"
-  | "two_theta_refine.run" | "two_theta_refine.cancel"
   | "tof.set_range"
   | "lineplot.update"
   | "profiler.update" | "profiler.set_method"
@@ -52,7 +49,7 @@ export function serverMessage(
 export type StateTarget =
   | "root" | "import" | "find_spots" | "index" | "refine" | "integrate"
   | "symmetry" | "cosym" | "lambda_norm" | "scale" | "export_scaled" | "experiment_viewer" | "rlv" | "experiment_planner" | "integration_profiler"
-  | "plugin" | "utils" | "beam_position" | "two_theta_refine" | "pipeline";
+  | "plugin" | "utils" | "pipeline" | ExtraStepName;
 
 // The `pipeline` state target (handlers/pipeline.py, execution/runs.py).
 // Updates carry only the keys that changed.
@@ -120,7 +117,14 @@ export interface PipelineTemplate {
 export type StepName =
   | "import" | "find_spots" | "index" | "refine_bravais_settings" | "reindex"
   | "refine" | "integrate" | "symmetry" | "apply_symmetry" | "cosym" | "lambda_norm"
-  | "scale" | "export_scaled" | "merge" | "export";
+  | "scale" | "export_scaled" | "merge" | "export" | ExtraStepName;
+
+// The xia2 steps around the main ones, each with its own tab (pipeline/extra_steps.py)
+export const EXTRA_STEPS = [
+  "estimate_gain", "detect_blanks", "search_beam_position", "check_indexing_symmetry",
+  "cluster", "estimate_resolution", "space_group", "two_theta_refine",
+] as const;
+export type ExtraStepName = (typeof EXTRA_STEPS)[number];
 
 // Viewer tabs a mode can provide (ExperimentMode.viewers)
 export type ViewerName =

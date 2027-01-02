@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { usePipelineContext, type BrowseField, type SweepPrep } from "@/contexts/pipeline/PipelineContext"
+import { usePipelineContext, type BrowseField } from "@/contexts/pipeline/PipelineContext"
 import { useRootContext } from "@/contexts/RootContext"
 import { useImportContext } from "@/contexts/ImportContext"
 import { Status } from "@/types"
@@ -467,11 +467,10 @@ export function PipelineSetupTrigger() {
 export function PipelineSetupTab() {
   const { serverWS, setAlgorithmView } = useRootContext()
   const {
-    pipeline, setPipeline, setSelectedNodeId, setPipelineTab, graphPath, savedInputs, applySavedInputs, nodeTypes, templates, scripts, run, runs, datasets, stepResults, activeStep, log, error,
+    pipeline, setPipeline, setSelectedNodeId, setPipelineTab, graphPath, savedInputs, applySavedInputs, detailsResume, setDetailsResume, nodeTypes, templates, scripts, run, runs, datasets, stepResults, activeStep, log, error,
     setError, hosts, running, summaryLoading,
     imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
-    resolutionCutoff, setResolutionCutoff,
-    smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, runPayload, dataType,
+    smallMolecule, setSmallMolecule, runPayload, dataType,
   } = usePipelineContext()
   const { status: importStatus } = useImportContext()
   const { importInputs, blocked: importBlocked } = useImportInputs()
@@ -506,10 +505,8 @@ export function PipelineSetupTab() {
   }
 
   const kinds = new Set(pipeline?.nodes.map((n) => n.kind) ?? [])
-  const hasSpotFinding = kinds.has("find_spots")
   const hasIndexing = kinds.has("index")
   const hasScaling = kinds.has("scale")
-  const hasSymmetry = kinds.has("symmetry")
   const tof = dataType === "TOF"
   const mantidKinds = new Set(pipeline?.nodes.filter((n) => n.implementation === "mantid").map((n) => n.kind) ?? [])
   const remote = host !== "local"
@@ -538,11 +535,15 @@ export function PipelineSetupTab() {
     if (!canRun) return
     const node = resumableNode(run, stepResults, pipeline, { imageDirs, workDir, host })
     if (node) setResumeNode(node)
-    else send("pipeline.run", runPayload())
+    else send("pipeline.run", { ...runPayload(), detailsSteps: "ask" })
   }
   const runAgain = (resume: boolean) => {
     setResumeNode(null)
     send("pipeline.run", resume && run ? { ...runPayload(), resumeRun: run.runId } : runPayload())
+  }
+  const runAfterDetails = (reuse: boolean) => {
+    setDetailsResume(null)
+    send("pipeline.run", { ...runPayload(), detailsSteps: reuse ? "reuse" : "ignore" })
   }
 
   const totalSteps = pipeline?.nodes.length ?? 1
@@ -551,7 +552,6 @@ export function PipelineSetupTab() {
   // The progress while a step ran, before its result counted
   const pctBefore = (r: PipelineStepResult) =>
     Math.min(100, (stepResults.indexOf(r) / (totalSteps * Math.max(1, datasets.count))) * 100)
-  const sweep = (patch: Partial<SweepPrep>) => setSweepPrep(patch)
 
   return (
     <Card className="h-full flex flex-col" data-testid="pipeline-setup">
@@ -711,8 +711,7 @@ export function PipelineSetupTab() {
         <ProcessingInputsPanel
           hasIndexing={hasIndexing}
           hasScaling={hasScaling}
-          resolutionCutoff={resolutionCutoff}
-          hasSymmetry={hasSymmetry}
+          resolutionCutoff={kinds.has("estimate_resolution")}
           remote={remote}
           tof={tof}
         >
@@ -720,53 +719,8 @@ export function PipelineSetupTab() {
             {hasScaling && (
               <Toggle
                 id="small-molecule" label="Small Molecule" checked={smallMolecule} disabled={running}
-                onChange={(v) => {
-                  setSmallMolecule(v)
-                  setResolutionCutoff(!v)
-                }}
-                title="xia2's small-molecule mode: no resolution cutoff, glide planes tested for the space group, SHELX output from export"
-              />
-            )}
-            {hasScaling && (
-              <Toggle
-                id="resolution-cutoff" label="Apply Resolution Cutoff" checked={resolutionCutoff} disabled={running}
-                onChange={setResolutionCutoff}
-                title="After scaling, estimate the resolution limit (dials.estimate_resolution) and scale again to it, as xia2 does"
-              />
-            )}
-            {hasSpotFinding && (
-              <Toggle
-                id="estimate-gain" label="Estimate Gain" checked={sweepPrep.estimateGain} disabled={running}
-                onChange={(v) => sweep({ estimateGain: v })}
-                title="Estimate the detector gain (dials.estimate_gain) for spot finding"
-              />
-            )}
-            {hasSpotFinding && (
-              <Toggle
-                id="detect-blanks" label="Detect Blank Images" checked={sweepPrep.detectBlanks} disabled={running}
-                onChange={(v) => sweep(v ? { detectBlanks: true } : { detectBlanks: false, removeBlanks: false })}
-                title="After spot finding, flag images with few or no spots, as xia2 does"
-              />
-            )}
-            {hasIndexing && (
-              <Toggle
-                id="search-beam-centre" label="Search Beam Centre" checked={sweepPrep.searchBeamCentre} disabled={running}
-                onChange={(v) => sweep({ searchBeamCentre: v })}
-                title="Refine the beam centre from the strong spots (dials.search_beam_position) before indexing"
-              />
-            )}
-            {hasIndexing && (
-              <Toggle
-                id="check-indexing-symmetry" label="Check Indexing Offset" checked={sweepPrep.checkIndexingSymmetry}
-                disabled={running} onChange={(v) => sweep({ checkIndexingSymmetry: v })}
-                title="After indexing, test Miller index offsets (dials.check_indexing_symmetry) and reindex if one fits better"
-              />
-            )}
-            {hasSpotFinding && hasIndexing && sweepPrep.detectBlanks && (
-              <Toggle
-                id="remove-blanks" label="Remove Blank Images" checked={sweepPrep.removeBlanks} disabled={running}
-                onChange={(v) => sweep({ removeBlanks: v })}
-                title="Process only the longest stretch of each sweep without blank images (dials.slice_sequence)"
+                onChange={setSmallMolecule}
+                title="xia2's small-molecule mode: glide planes tested for the space group (Space Group), SHELX output from export. xia2 also leaves out the resolution cutoff: remove the Resolution Cutoff node for that"
               />
             )}
           </div>}
@@ -857,6 +811,16 @@ export function PipelineSetupTab() {
         onRestart={() => runAgain(false)}
         onResume={() => runAgain(true)}
         onCancel={() => setResumeNode(null)}
+      />
+      <ResumeRunDialog
+        open={detailsResume !== null}
+        node={detailsResume?.node ?? null}
+        fromDetails
+        pipeline={pipeline}
+        scripts={scripts}
+        onRestart={() => runAfterDetails(false)}
+        onResume={() => runAfterDetails(true)}
+        onCancel={() => setDetailsResume(null)}
       />
     </Card>
   )

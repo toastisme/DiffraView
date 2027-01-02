@@ -316,7 +316,7 @@ class FileHandlers:
                 mode_params[target] = {**mode_params.get(target, {}), **params}
         find_spots_params["enabled"] = True
 
-        if last_step != StepId.IMPORT:
+        if last_step not in (StepId.IMPORT, StepId.ESTIMATE_GAIN):
             find_spots_params["log"] = self.file_manager.get_algorithm_log(
                 StepId.FIND_SPOTS
             )

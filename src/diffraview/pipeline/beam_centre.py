@@ -58,7 +58,11 @@ def _search_image_range(imported_expt: str, strong_refl: str) -> tuple[int, int]
 
 
 def _search_beam_position(
-    imported_expt: str, strong_refl: str, work_dir: str, dataset_name: str
+    imported_expt: str,
+    strong_refl: str,
+    work_dir: str,
+    dataset_name: str,
+    extra_args: tuple[str, ...] = (),
 ) -> StepResult:
     """
     `dials.search_beam_position` at its defaults. output_files key
@@ -78,8 +82,9 @@ def _search_beam_position(
         image_range = _search_image_range(imported_expt, strong_refl)
     except Exception:  # noqa: BLE001 -- the limit is an economy, not a requirement
         image_range = None
-    if image_range is not None:
+    if image_range is not None and not any(a.startswith("image_range=") for a in extra_args):
         args.append(f"image_range={image_range[0]},{image_range[1]}")
+    args += extra_args
     success, stdout, stderr = run_dials_command(args, work_dir)
     log = stdout + stderr
     if not success or not os.path.exists(out_expt):
@@ -153,7 +158,11 @@ def best_hkl_offset(
 
 
 def _check_indexing_symmetry(
-    indexed_expt: str, indexed_refl: str, work_dir: str, dataset_name: str
+    indexed_expt: str,
+    indexed_refl: str,
+    work_dir: str,
+    dataset_name: str,
+    extra_args: tuple[str, ...] = (),
 ) -> StepResult:
     """
     The check, and `dials.reindex hkl_offset=` when it finds an offset.
@@ -168,6 +177,7 @@ def _check_indexing_symmetry(
             "grid=1",
             "symop_threshold=0.7",
             f"output.log={os.path.join(work_dir, f'{dataset_name}_check_indexing_symmetry.log')}",
+            *extra_args,
         ],
         work_dir,
     )

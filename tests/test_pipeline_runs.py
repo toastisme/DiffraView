@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from diffralib import record as lib_record
-from test_pipeline import connected_client, gui_key, state_seen, viewer_got
+from test_pipeline import connected_client, gui_key, state_seen, step_finished, viewer_got
 
 from diffraview.execution.hosts import LocalHost
 from diffraview.pipeline.run_spec import run_dir, status_path
@@ -374,6 +374,114 @@ def test_run_after_spots_found(server, image_folder, tmp_path):
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     asyncio.run(run_reuses_import(image_folder, work_dir, find_spots=True))
+
+
+def offer_or_run(gui_msgs, _viewer_msgs):
+    state = pipeline_state(gui_msgs)
+    return "detailsResume" in state or (state.get("run") or {}).get("state") in (
+        "finished",
+        "failed",
+    )
+
+
+async def run_after_details_steps(image_folder, work_dir):
+    """Run Pipeline after steps run in the Details view offers to start after
+    them; resuming reuses their files and records the params they ran with."""
+    async with connected_client() as c:
+        await c.run_until_quiet(
+            "file.import_inputs",
+            timeout=300,
+            until=state_seen("pipeline", has="imageInputs"),
+            paths=[str(image_folder)],
+            processingDir=str(work_dir),
+            backend="DIALS",
+            args={},
+        )
+        run = dict(imageDirs=[str(image_folder)], workDir=str(work_dir), **graph(CHAIN[:3]))
+        # The import alone is reused without asking
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run", timeout=600, until=offer_or_run, detailsSteps="ask", **run
+        )
+        assert "detailsResume" not in pipeline_state(msgs)
+        assert pipeline_state(msgs)["run"]["state"] == "finished"
+        await c.run_until_quiet("pipeline.detach", quiet=1)
+        for step, args in (("find_spots", {"gain": "1.3"}), ("index", {})):
+            await c.run_step(
+                "workflow.run", step, 600, step=step, after=step_finished(step), args=args, backend="DIALS"
+            )
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run", timeout=600, until=offer_or_run, detailsSteps="ask", **run
+        )
+        assert pipeline_state(msgs)["detailsResume"] == {
+            "node": "refine",
+            "done": ["import", "find_spots", "index"],
+        }
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run", timeout=600, until=run_state("finished", "failed"), detailsSteps="reuse", **run
+        )
+        state = pipeline_state(msgs)
+        assert state["run"]["state"] == "finished", state.get("error")
+        folder = Path(state["run"]["workDir"])
+        status = json.loads(Path(status_path(run_dir(str(folder), state["run"]["runId"]))).read_text())
+        for step in ("spotfinder", "indexer"):
+            assert status["steps"][f"dataset/{step}"]["log_text"].startswith("Run in ")
+        assert not status["steps"]["dataset/refiner"]["log_text"].startswith("Run in ")
+        (dataset,) = [p.parent for p in folder.rglob(lib_record.RECORD_FILENAME)]
+        assert lib_record.load(str(dataset)).run("find_spots").params["gain"] == "1.3"
+        await c.run_until_quiet("pipeline.detach", quiet=1)
+
+
+def test_run_after_details_steps(server, image_folder, tmp_path):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    asyncio.run(run_after_details_steps(image_folder, work_dir))
+
+
+async def run_after_xia2_details_steps(image_folder, work_dir):
+    """A run can start after xia2 steps run in the Details view (README "xia2 steps")."""
+    async with connected_client() as c:
+        await c.run_until_quiet(
+            "file.import_inputs",
+            timeout=300,
+            until=state_seen("pipeline", has="imageInputs"),
+            paths=[str(image_folder)],
+            processingDir=str(work_dir),
+            backend="DIALS",
+            args={},
+        )
+        steps = ("estimate_gain", {}), ("find_spots", {}), ("detect_blanks", {"remove_blanks": "True"})
+        for step, args in steps:
+            await c.run_step(
+                "workflow.run", step, 600, step=step, after=step_finished(step), args=args,
+                backend="DIALS", processingInputs={},
+            )
+        pipeline = manifest.build_pipeline(
+            ["import", "estimate_gain", "spotfinder", "detect_blanks", "indexer"]
+        ).to_json()
+        run = dict(imageDirs=[str(image_folder)], workDir=str(work_dir), pipeline=pipeline)
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run", timeout=600, until=offer_or_run, detailsSteps="ask", **run
+        )
+        assert pipeline_state(msgs)["detailsResume"] == {
+            "node": "index",
+            "done": ["import", "estimate_gain", "find_spots", "detect_blanks"],
+        }
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.run", timeout=600, until=run_state("finished", "failed"), detailsSteps="reuse", **run
+        )
+        state = pipeline_state(msgs)
+        assert state["run"]["state"] == "finished", state.get("error")
+        (dataset,) = [p.parent for p in Path(state["run"]["workDir"]).rglob(lib_record.RECORD_FILENAME)]
+        record = lib_record.load(str(dataset))
+        assert record.run("detect_blanks").params == {"remove_blanks": "True"}
+        assert record.run("index").status == lib_record.RunStatus.SUCCEEDED
+        await c.run_until_quiet("pipeline.detach", quiet=1)
+
+
+def test_run_after_xia2_details_steps(server, image_folder, tmp_path):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    asyncio.run(run_after_xia2_details_steps(image_folder, work_dir))
 
 
 async def bad_run_reported(tmp_path):

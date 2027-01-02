@@ -18,6 +18,9 @@ from ..backends.dials.phil import (
 from ..modes import mode_class
 from ..dialogs import PHIL_WILDCARD, select_paths, select_save_path
 from ..protocol import CAPABILITIES
+from ..pipeline.processing_inputs import ProcessingInputs
+from ..pipeline.tof_steps import mantid_params_from_inputs
+from ..processing import manifest
 from ..processing.steps import KEEP_CURRENT_FILES, StepId, StepOutputs
 from ..router import Run, command
 
@@ -53,6 +56,14 @@ def _input_from(payload: dict) -> StepId | None:
     """Step whose outputs the step reads in place of its usual input."""
     input_from = payload.get("input_from")
     return StepId(input_from) if input_from else None
+
+
+def _options(payload: dict) -> dict:
+    """What the xia2 steps take from Pipeline Setup (processing/backend._run_extra)."""
+    return {
+        "inputs": payload.get("processingInputs"),
+        "small_molecule": payload.get("smallMolecule") is True,
+    }
 
 
 class WorkflowHandlers:
@@ -98,6 +109,15 @@ class WorkflowHandlers:
             )
             return
 
+        self._step_notes = []
+        args = self._with_mantid_inputs(step_id, msg, args)
+        try:
+            args = self._with_rotation_inputs(step_id, msg, args)
+        except ValueError as e:
+            await self.update_state(
+                self.step_target(step_id), {"status": Status.Failed.value, "log": str(e)}
+            )
+            return
         prepare = getattr(self, f"_prepare_{step_id.value}", None)
         if prepare is not None and not await prepare(msg, args):
             return
@@ -115,7 +135,9 @@ class WorkflowHandlers:
         self.active_task_algorithm = DIALSTask(
             self.step_target(step_id),
             asyncio.create_task(
-                self.file_manager.run(step_id, backend_name, _input_from(msg), space_group)
+                self.file_manager.run(
+                    step_id, backend_name, _input_from(msg), space_group, _options(msg)
+                )
             ),
         )
         try:
@@ -134,6 +156,8 @@ class WorkflowHandlers:
         finished = algorithm_status == AlgorithmStatus.finished
         # A last streamed (shortened) log would replace the final one
         self.stop_log_stream()
+        if finished and self._step_notes:
+            self.file_manager.selected_file.add_log_notes(step_id, self._step_notes)
 
         kwargs = {}
         if step_id == StepId.INTEGRATE:
@@ -292,6 +316,45 @@ class WorkflowHandlers:
         self._add_mask_arg(msg, args, "spotfinder.lookup.mask")
         return True
 
+    def _with_mantid_inputs(self, step_id: StepId, msg: dict, args: dict) -> dict:
+        """A TOF Mantid step's args after Pipeline Setup's inputs as keywords,
+        as its pipeline node has them (the tab's keywords win)."""
+        active_file = self.file_manager.selected_file
+        if msg.get("backend") != SoftwareBackend.MANTID.value or active_file is None:
+            return args
+        if active_file.experiment_type != ExperimentType.TOF:
+            return args
+        inputs = ProcessingInputs.from_wire(msg.get("processingInputs"))
+        params, notes = mantid_params_from_inputs(manifest.step_name(step_id.value), inputs)
+        self._step_notes += notes
+        return {**params, **args}
+
+    def _with_rotation_inputs(self, step_id: StepId, msg: dict, args: dict) -> dict:
+        """A rotation DIALS scale or symmetry step's args after Pipeline Setup's
+        inputs, as its pipeline node has them (the tab's args win)."""
+        active_file = self.file_manager.selected_file
+        if step_id not in (StepId.SCALE, StepId.SYMMETRY) or "processingInputs" not in msg:
+            return args
+        if active_file is None or active_file.experiment_type != ExperimentType.ROTATION:
+            return args
+        if SoftwareBackend(msg.get("backend") or active_file.software_backend) != SoftwareBackend.DIALS:
+            return args
+        inputs, problems = ProcessingInputs.from_wire(msg["processingInputs"]).validate()
+        if problems:
+            raise ValueError("\n".join(problems))
+        given: dict = {}
+        if step_id == StepId.SCALE:
+            for line in inputs.phil_for("scaler").splitlines():
+                name, value = line.split("=", 1)
+                given[name] = value.strip('"')
+        elif inputs.laue_group:
+            given = {"laue_group": inputs.laue_group, "systematic_absences.check": "False"}
+        if given:
+            self._step_notes.append(
+                "[inputs] from Pipeline Setup: " + " ".join(f"{k}={v}" for k, v in given.items())
+            )
+        return {**given, **args}
+
     def _add_mask_arg(self, msg, args, arg_name):
         """The mask drawn in the experiment viewer, unless use_mask is false (DIALS only)."""
         active_file = self.file_manager.selected_file
@@ -348,6 +411,22 @@ class WorkflowHandlers:
         # Re-running find spots invalidates any crystal/reciprocal cell
         # data from a previous indexing run.
         await self.send_viewer("rlv", "reciprocal_cells.clear")
+
+    # The xia2 steps (pipeline/extra_steps.py)
+
+    async def _after_detect_blanks(self, output_params, args):
+        await self._send_reflection_table(output_params)
+
+    async def _after_search_beam_position(self, output_params, args):
+        # The beam moved: the viewers' geometry changes
+        await self.load_active_state(restore_pipeline=False, reload_images=False)
+        active_file = self.file_manager.selected_file
+        await self.update_state(
+            "search_beam_position", active_file.mode._extra_params(StepId.SEARCH_BEAM_POSITION)
+        )
+
+    async def _after_check_indexing_symmetry(self, output_params, args):
+        await self._send_experiment_to_rlv(output_params)
 
     # Index and refine
 

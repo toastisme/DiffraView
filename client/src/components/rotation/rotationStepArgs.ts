@@ -223,3 +223,12 @@ export function symmetryArgs(params: RotationSymmetryParams, advancedOptions: Ad
   });
   return withAdvancedOptions(args, advancedOptions);
 }
+
+// A xia2 step's tab (RotationExtraStepTab): Blank Images' switch, then its advanced options
+export function extraArgs(s: {
+  step: string; removeBlanks: boolean; advancedOptions: AdvancedOption[];
+}): StepArgs {
+  const args: Record<string, string> = s.step === "detect_blanks" && s.removeBlanks
+    ? { remove_blanks: "True" } : {};
+  return withAdvancedOptions(args, s.advancedOptions);
+}

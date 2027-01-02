@@ -40,7 +40,7 @@ import os
 import re
 from typing import Any
 
-from .pipeline_runner import ChainResult, PerImageResult
+from .pipeline_runner import ChainResult, PerImageResult, final_scaled
 from .step import StepResult
 
 #: xia2's merging_statistics.n_bins default.
@@ -770,7 +770,7 @@ def _build_reports(
             build_report(
                 "dataset",
                 [("dataset", chain, location)],
-                chain.scaler_result,
+                final_scaled(chain),
                 chain.exporter_result,
                 files,
             )
@@ -785,7 +785,7 @@ def _build_reports(
                 build_report(
                     title,
                     [(name, chain, location)],
-                    chain.scaler_result,
+                    final_scaled(chain),
                     chain.exporter_result,
                     files,
                 )

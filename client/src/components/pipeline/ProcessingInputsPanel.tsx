@@ -14,7 +14,6 @@ export function ProcessingInputsPanel({
   hasIndexing,
   hasScaling,
   resolutionCutoff,
-  hasSymmetry,
   remote,
   tof,
   children,
@@ -22,7 +21,6 @@ export function ProcessingInputsPanel({
   hasIndexing: boolean
   hasScaling: boolean
   resolutionCutoff: boolean
-  hasSymmetry: boolean
   remote: boolean
   tof: boolean
   // Pipeline Setup's other options, shown above these fields
@@ -226,37 +224,6 @@ export function ProcessingInputsPanel({
                   )}
                 </div>
               </Field>
-              <Field
-                label="Refine Final Cell"
-                title={
-                  'xia2 scale.two_theta_refine (on by default): refine one cell from all the scaled ' +
-                  'sweeps\' reflection positions (dials.two_theta_refine) and report it with its ' +
-                  'esds, writing a .cif and .p4p beside the scaled data.'
-                }
-              >
-                <Switch
-                  checked={inputs.twoThetaRefine}
-                  onCheckedChange={v => set({ twoThetaRefine: v })}
-                  disabled={sessionLocked}
-                />
-              </Field>
-              {hasSymmetry && (
-                <Field
-                  label="Cluster Sweeps"
-                  title={
-                    'Like xia2.multiplex: after dials.cosym, compare every pair of sweeps\' intensities ' +
-                    '(dials.correlation_matrix) and report the clusters and outliers it finds, with ' +
-                    'the CC matrix in the report. Report only; every sweep is still scaled. Needs ' +
-                    '3 or more sweeps in a folder.'
-                  }
-                >
-                  <Switch
-                    checked={inputs.clusterSweeps}
-                    onCheckedChange={v => set({ clusterSweeps: v })}
-                    disabled={sessionLocked}
-                  />
-                </Field>
-              )}
               </>)}
             </>
           )}

@@ -222,7 +222,12 @@ def _run_symmetry(
 
 
 def _run_absences(
-    scaled_expt: str, scaled_refl: str, work_dir: str, tag: str, small_molecule: bool = False
+    scaled_expt: str,
+    scaled_refl: str,
+    work_dir: str,
+    tag: str,
+    small_molecule: bool = False,
+    extra_args: tuple[str, ...] = (),
 ) -> StepResult:
     """
     dials.symmetry in absences-only mode on scaled data: keeps the Laue group,
@@ -243,6 +248,7 @@ def _run_absences(
             f"output.experiments={out_expt}",
             f"output.reflections={out_refl}",
             f"output.html={os.path.join(work_dir, f'{tag}_absences.html')}",
+            *extra_args,
         ],
         work_dir,
     )

@@ -244,19 +244,56 @@ _STEPS: dict[str, tuple[str, dict[str, str]]] = {
     "scaler": ("scale", {"scaled.expt": "experiments", "scaled.refl": "reflections"}),
     # DiffraView's export_scaled; files recorded by name (see _artefacts)
     "exporter": ("export_scaled", {}),
+    # The xia2 steps around the main ones, named by their node ids
+    "estimate_gain": ("estimate_gain", {"imported.expt": "experiments"}),
+    "detect_blanks": (
+        "detect_blanks",
+        {"imported.expt": "experiments", "strong.refl": "reflections"},
+    ),
+    "search_beam_position": (
+        "search_beam_position",
+        {"imported.expt": "experiments", "strong.refl": "reflections"},
+    ),
+    "check_indexing_symmetry": (
+        "check_indexing_symmetry",
+        {"indexed.expt": "experiments", "indexed.refl": "reflections"},
+    ),
+    "cluster": ("cluster", {"symmetrized.expt": "experiments", "symmetrized.refl": "reflections"}),
+    "estimate_resolution": (
+        "estimate_resolution",
+        {"scaled.expt": "experiments", "scaled.refl": "reflections"},
+    ),
+    "space_group": ("space_group", {"scaled.expt": "experiments", "scaled.refl": "reflections"}),
+    "two_theta_refine": (
+        "two_theta_refine",
+        {"scaled.expt": "experiments", "scaled.refl": "reflections"},
+    ),
 }
+
+# The xia2 steps' nodes, whose other files are recorded as reports
+_EXTRA_REPORTS = frozenset(
+    {"cluster", "estimate_resolution", "space_group", "two_theta_refine"}
+)
 
 # Order of a ChainResult's steps, with its attribute
 CHAIN_STEPS = (
     ("import", "import_result"),
+    ("estimate_gain", "estimate_gain_result"),
     ("spotfinder", "spotfinder_result"),
+    ("detect_blanks", "detect_blanks_result"),
+    ("search_beam_position", "search_beam_position_result"),
     ("indexer", "indexer_result"),
+    ("check_indexing_symmetry", "check_indexing_symmetry_result"),
     ("refiner", "refiner_result"),
     ("integrator", "integrator_result"),
     ("cosym", "cosym_result"),
     ("lambda_norm", "lambda_norm_result"),
     ("symmetry", "symmetry_result"),
+    ("cluster", "cluster_result"),
     ("scaler", "scaler_result"),
+    ("estimate_resolution", "estimate_resolution_result"),
+    ("space_group", "space_group_result"),
+    ("two_theta_refine", "two_theta_refine_result"),
     ("exporter", "exporter_result"),
 )
 
@@ -372,6 +409,9 @@ def _artefacts(step_name: str, result: StepResult, folder: str) -> dict[str, lib
             artefacts["hkl"] = lib_record.Artefact(
                 ArtefactType(DataKind.HKL, _HKL_STAGES[label]), relative
             )
+        elif step_name in _EXTRA_REPORTS:
+            # e.g. refined_cell.cif, correlation_matrix.html
+            artefacts[label] = lib_record.Artefact(ArtefactType(DataKind.REPORT), relative)
         elif step_name == "exporter":
             # merged.mtz is the step's hkl output; the other formats by name
             slot = "hkl" if label in ("merged.mtz", TOF_EXPORT_HKL, TOF_EXPORT_MTZ) else label

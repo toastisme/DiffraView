@@ -40,6 +40,8 @@ class RunSpec:
     # Nodes not run again (a resumed run's, or an import already done):
     # dataset name -> node id -> its status entry (run.step_result_json)
     resume: dict[str, dict[str, dict]] = field(default_factory=dict)
+    # The xia2 steps run only as their own nodes (DiffraView's runs)
+    extras_as_nodes: bool = False
 
     def load_pipeline(self) -> Pipeline:
         return Pipeline.from_json(self.pipeline)

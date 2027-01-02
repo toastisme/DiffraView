@@ -109,7 +109,7 @@ def test_index_and_scale_params():
     assert not problems
     index, _ = params_from_inputs("indexer", inputs)
     assert index == {
-        "indexing.joint_indexing": "False",
+        "joint_indexing": "False",
         "indexing.known_symmetry.unit_cell": "5.64,5.64,5.64,90,90,90",
         "indexing.known_symmetry.space_group": "F m -3 m",
     }

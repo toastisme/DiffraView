@@ -14,17 +14,25 @@ from ..app_types import SoftwareBackend, Status
 
 class StepId(str, Enum):
     IMPORT = "import"
+    ESTIMATE_GAIN = "estimate_gain"
     FIND_SPOTS = "find_spots"
+    DETECT_BLANKS = "detect_blanks"
+    SEARCH_BEAM_POSITION = "search_beam_position"
     INDEX = "index"
+    CHECK_INDEXING_SYMMETRY = "check_indexing_symmetry"
     REFINE_BRAVAIS_SETTINGS = "refine_bravais_settings"
     REINDEX = "reindex"
     REFINE = "refine"
     INTEGRATE = "integrate"
     SYMMETRY = "symmetry"
     APPLY_SYMMETRY = "apply_symmetry"
+    CLUSTER = "cluster"
     COSYM = "cosym"
     LAMBDA_NORM = "lambda_norm"
     SCALE = "scale"
+    ESTIMATE_RESOLUTION = "estimate_resolution"
+    SPACE_GROUP = "space_group"
+    TWO_THETA_REFINE = "two_theta_refine"
     EXPORT_SCALED = "export_scaled"
     MERGE = "merge"
     EXPORT = "export"
@@ -65,7 +73,29 @@ STEP_TARGETS = {
     StepId.EXPORT_SCALED: "export_scaled",
     StepId.MERGE: "export_scaled",
     StepId.EXPORT: "integrate",
+    StepId.ESTIMATE_GAIN: "estimate_gain",
+    StepId.DETECT_BLANKS: "detect_blanks",
+    StepId.SEARCH_BEAM_POSITION: "search_beam_position",
+    StepId.CHECK_INDEXING_SYMMETRY: "check_indexing_symmetry",
+    StepId.CLUSTER: "cluster",
+    StepId.ESTIMATE_RESOLUTION: "estimate_resolution",
+    StepId.SPACE_GROUP: "space_group",
+    StepId.TWO_THETA_REFINE: "two_theta_refine",
 }
+
+# The xia2 steps around the main ones (pipeline/extra_steps.py), run by DiffraView
+EXTRA_STEP_IDS = frozenset(
+    {
+        StepId.ESTIMATE_GAIN,
+        StepId.DETECT_BLANKS,
+        StepId.SEARCH_BEAM_POSITION,
+        StepId.CHECK_INDEXING_SYMMETRY,
+        StepId.CLUSTER,
+        StepId.ESTIMATE_RESOLUTION,
+        StepId.SPACE_GROUP,
+        StepId.TWO_THETA_REFINE,
+    }
+)
 
 # DiffraView's workflows (node ids are StepId values): rotation's, and TOF's
 # (Laue's is the same), which symmetrizes and scales with other steps
@@ -107,6 +137,10 @@ KEEP_CURRENT_FILES = frozenset(
         StepId.COSYM,
         StepId.LAMBDA_NORM,
         StepId.SCALE,
+        StepId.CLUSTER,
+        StepId.ESTIMATE_RESOLUTION,
+        StepId.SPACE_GROUP,
+        StepId.TWO_THETA_REFINE,
         StepId.EXPORT_SCALED,
         StepId.MERGE,
         StepId.EXPORT,

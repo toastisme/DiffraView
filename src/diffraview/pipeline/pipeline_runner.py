@@ -64,6 +64,9 @@ from .dataset_discovery import (
 )
 from .dials_utils import merge_phil_text, params_used
 from .export_step import ExportDataset, ExporterStep
+from . import extra_steps
+from .extra_steps import EXTRA_STEPS, ExtraContext, run_extra
+from .extra_steps import succeeded as extra_succeeded
 from .graph_chain import SCRIPTS_DIR
 from .import_step import ImportDataset, ImportStep
 from .indexer_step import IndexDataset, IndexerStep
@@ -75,7 +78,7 @@ from .multi_crystal import (
     clusters_summary,
     two_theta_summary,
 )
-from .pipeline_walker import NodeInputs, NodeOutcome, walk
+from .pipeline_walker import FAILED, RECORDED_PARAMS, NodeInputs, NodeOutcome, walk
 from .processing_inputs import ProcessingInputs
 from .refiner_step import RefineDataset, RefinerStep
 from .resolution_step import _estimate_resolution, cutoff_decision
@@ -133,6 +136,15 @@ class ChainResult:
     exporter_result: StepResult | None = None
     # Script node id -> result (custom nodes); not part of ok
     script_results: dict[str, StepResult] = field(default_factory=dict)
+    # The xia2 steps' nodes (extra_steps.py)
+    estimate_gain_result: StepResult | None = None
+    detect_blanks_result: StepResult | None = None
+    search_beam_position_result: StepResult | None = None
+    check_indexing_symmetry_result: StepResult | None = None
+    cluster_result: StepResult | None = None
+    estimate_resolution_result: StepResult | None = None
+    space_group_result: StepResult | None = None
+    two_theta_refine_result: StepResult | None = None
 
     @property
     def ok(self) -> bool:
@@ -151,7 +163,31 @@ class ChainResult:
                 return False
         if self.exporter_result is not None and not self.exporter_result.output_files:
             return False
-        return True
+        return all(
+            extra_succeeded(name, result)
+            for name in EXTRA_STEPS
+            if (result := getattr(self, f"{name}_result")) is not None
+        )
+
+
+def final_scaled(chain: ChainResult) -> StepResult | None:
+    """The scale's result with what the xia2 step nodes after it found
+    (cut data, space group, refined cell, clusters), as one result."""
+    scaler = chain.scaler_result
+    if scaler is None:
+        return None
+    files = dict(scaler.output_files)
+    descriptors = dict(scaler.output_descriptors)
+    for name in ("cluster", "estimate_resolution", "space_group", "two_theta_refine"):
+        extra = getattr(chain, f"{name}_result", None)
+        if extra is None or not extra.output_files or extra.output_descriptors.get(FAILED):
+            continue
+        if name != "cluster":
+            files.update(extra.output_files)
+        descriptors.update(
+            {k: v for k, v in extra.output_descriptors.items() if k not in (FAILED, "params")}
+        )
+    return dataclasses.replace(scaler, output_files=files, output_descriptors=descriptors)
 
 
 def run_import_find_index_chain(
@@ -177,6 +213,7 @@ def run_import_find_index_chain(
     origin: str = "diffraproc",
     experiment_type: ExperimentType = EXPERIMENT_TYPE,
     resume: dict[str, StepResult] | None = None,
+    extras_as_nodes: bool = False,
 ) -> ChainResult:
     """
     Runs the chain (see _run_chain), then writes the run record (origin: the
@@ -244,6 +281,7 @@ def run_import_find_index_chain(
         used_params=used_params,
         experiment_type=experiment_type,
         done=resume,
+        extras_as_nodes=extras_as_nodes,
     )
     write_record(
         work_dir,
@@ -261,17 +299,18 @@ def run_import_find_index_chain(
 
 
 def _recorded_params(work_dir: str, resume: dict[str, StepResult]) -> dict[str, dict[str, str]]:
-    """Step name -> params recorded in work_dir for the resumed nodes."""
+    """Step name -> params of the resumed nodes: recorded in work_dir, else
+    passed on with their results."""
     if not resume:
         return {}
     record = lib_record.load(work_dir)
-    if record is None:
-        return {}
     params = {}
-    for node in resume:
-        run = record.run(node)
+    for node, result in resume.items():
+        run = record.run(node) if record is not None else None
         if run is not None:
             params[step_name(node)] = dict(run.params)
+        elif result.output_descriptors.get(RECORDED_PARAMS) is not None:
+            params[step_name(node)] = dict(result.output_descriptors[RECORDED_PARAMS])
     return params
 
 
@@ -366,6 +405,7 @@ def _run_chain(
     used_params: dict[str, dict[str, str]] | None = None,
     experiment_type: ExperimentType = EXPERIMENT_TYPE,
     done: dict[str, StepResult] | None = None,
+    extras_as_nodes: bool = False,
 ) -> ChainResult:
     """
     Runs pipeline's nodes (dials.import, then any of spot finding, indexing,
@@ -419,6 +459,9 @@ def _run_chain(
     used_params, if given, is filled with what each step ran with (step name
     -> PHIL assignments differing from its defaults), for the run record.
     done: node id -> result, of nodes a resumed run does not run again.
+    extras_as_nodes: the xia2 steps around the main ones run only as their
+    own nodes (extra_steps.py; DiffraView's pipelines), not by the
+    sweep_prep, resolution_cutoff and inputs switches.
     A node run by a program other than DIALS (e.g. "xds") is a BackendStep.
     """
     context = _ChainContext(
@@ -436,6 +479,7 @@ def _run_chain(
         small_molecule=small_molecule,
         steps_in_chain=set(pipeline_steps(pipeline)),
         experiment_type=experiment_type,
+        extras_as_nodes=extras_as_nodes,
     )
     return run_pipeline(pipeline, context, on_step_result, done)
 
@@ -465,6 +509,9 @@ class _ChainContext:
     results: dict[str, StepResult] = field(default_factory=dict)
     # Step name -> lines for the head of its log (params set by scripts)
     notes: dict[str, list[str]] = field(default_factory=dict)
+    extras_as_nodes: bool = False
+    # Scales again with a d_min, for the Resolution Cutoff node (set by the scale)
+    rescale: Callable[[float], StepResult] | None = None
 
     def params_for(
         self,
@@ -555,12 +602,28 @@ class _StepRunner:
             self.context.pool, dataset, params=params, upstream=upstream
         ).result()
 
+    def upstream(self, inputs: NodeInputs) -> StepResult | None:
+        """The last main step's result, past any xia2 step nodes between."""
+        if inputs.upstream is None or inputs.upstream.step not in EXTRA_STEPS:
+            return inputs.upstream
+        names = [name for name, _attr in CHAIN_STEPS]
+        earlier = names[: names.index(self.name)] if self.name in names else names
+        return next(
+            (
+                self.context.results[name]
+                for name in reversed(earlier)
+                if name not in EXTRA_STEPS and name in self.context.results
+            ),
+            inputs.upstream,
+        )
+
     def run(self, node: Node, inputs: NodeInputs) -> NodeOutcome:
         dataset = self.dataset(inputs)
+        upstream = self.upstream(inputs)
         params = self.context.params_for(
-            self.name, self.step, dataset, inputs.upstream, inputs.adjustments
+            self.name, self.step, dataset, upstream, inputs.adjustments
         )
-        outcome = self.after(self.submit(dataset, params, inputs.upstream))
+        outcome = self.after(self.submit(dataset, params, upstream))
         outcome.result = _with_notes(outcome.result, self.context.take_notes(self.name), {})
         return outcome
 
@@ -619,14 +682,20 @@ class _SpotFinderRunner(_StepRunner):
     def run(self, node: Node, inputs: NodeInputs) -> NodeOutcome:
         context = self.context
         dataset = self.dataset(inputs)
-        params = context.params_for(
-            self.name, self.step, dataset, inputs.upstream, inputs.adjustments
-        )
+        upstream = self.upstream(inputs)
+        params = context.params_for(self.name, self.step, dataset, upstream, inputs.adjustments)
         notes: list[str] = context.take_notes(self.name)
         metrics: dict[str, float] = {}
+        if context.extras_as_nodes:
+            gain = context.results.get("estimate_gain")
+            gain = gain.output_metrics.get("estimated_gain") if gain is not None else None
+            if gain is not None:
+                params = self._use_gain(gain, params, notes, metrics)
+            result = _with_notes(self.submit(dataset, params, upstream), notes, metrics)
+            return NodeOutcome(result)
         if context.sweep_prep.estimate_gain:
             params = self._estimate_gain(inputs.files["imported.expt"], params, notes, metrics)
-        result = self.submit(dataset, params, inputs.upstream)
+        result = self.submit(dataset, params, upstream)
         index_expt = result.output_files.get("imported.expt")
         index_refl = result.output_files.get("strong.refl")
         if index_refl is not None:
@@ -652,21 +721,34 @@ class _SpotFinderRunner(_StepRunner):
             _estimate_gain, imported_expt, context.work_dir, context.dataset_name
         ).result()
         gain = gain_result.output_metrics.get("estimated_gain")
-        note = gain_summary(gain_result)
+        if gain is None:
+            notes.append(gain_summary(gain_result))
+            return params
+        return self._use_gain(gain, params, notes, metrics, gain_summary(gain_result))
+
+    def _use_gain(
+        self,
+        gain: float,
+        params: Any,
+        notes: list[str],
+        metrics: dict[str, float],
+        note: str | None = None,
+    ) -> Any:
+        context = self.context
+        note = note or f"[gain] estimated gain {gain:.2f}, used for spot finding"
         # A model prediction or a .phil that names the gain is the user's
         # answer to the same question; it wins.
-        if gain is not None and isinstance(self.step, BackendStep):
+        if isinstance(self.step, BackendStep):
             program = self.step.implementation
             note = f"[gain] estimated {gain:.2f}, not used: {program} spot finding"
-        elif gain is not None and self.name in context.params_providers:
+        elif self.name in context.params_providers:
             note = f"[gain] estimated {gain:.2f}, not used: model predictions set the gain"
-        elif gain is not None and phil_sets_gain(context.phil_overrides.get(self.name)):
+        elif phil_sets_gain(context.phil_overrides.get(self.name)):
             note = f"[gain] estimated {gain:.2f}, not used: the spot-finding .phil sets it"
-        elif gain is not None:
+        else:
             params = set_spotfinder_gain(params or self.step.default_params(), gain)
             context.used_params[self.name] = params_used(self.step, params)
-        if gain is not None:
-            metrics["estimated_gain"] = gain
+        metrics["estimated_gain"] = gain
         notes.append(note)
         return params
 
@@ -730,7 +812,8 @@ class _IndexerRunner(_StepRunner):
     def after(self, result: StepResult) -> NodeOutcome:
         context = self.context
         if (
-            context.sweep_prep.check_indexing_symmetry
+            not context.extras_as_nodes
+            and context.sweep_prep.check_indexing_symmetry
             and "indexed.refl" in result.output_files
             and n_experiments(result.output_files["indexed.expt"]) == 1
         ):
@@ -835,23 +918,30 @@ class _ScalerRunner(_StepRunner):
         context = self.context
         dataset = self.dataset(inputs)
         symmetry_result = inputs.sources.get("symmetry")
+        if symmetry_result is None and "cluster" in inputs.sources:
+            symmetry_result = context.results.get("symmetry")
         upstream = context.results.get("integrator") if symmetry_result else inputs.upstream
         # Params are worked out from the P1 integrated data, as in training
         # (a scaler model's observation is built from it).
         params = context.params_for(self.name, self.step, dataset, upstream, inputs.adjustments)
-        result, _ = _symmetry_then_scale(
-            context.pool,
-            _symmetry_step(context) if symmetry_result else None,
-            self.step,
-            [dataset],
-            [upstream],
-            params,
-            tag=context.dataset_name,
-            per_dataset_names=False,
-            resolution_cutoff=context.resolution_cutoff,
-            inputs=context.inputs,
-            symmetry_result=symmetry_result,
-        )
+        def scale(scale_params: Any) -> StepResult:
+            return _symmetry_then_scale(
+                context.pool,
+                _symmetry_step(context) if symmetry_result else None,
+                self.step,
+                [dataset],
+                [upstream],
+                scale_params,
+                tag=context.dataset_name,
+                per_dataset_names=False,
+                resolution_cutoff=context.resolution_cutoff and not context.extras_as_nodes,
+                inputs=context.inputs,
+                symmetry_result=symmetry_result,
+                extras=not context.extras_as_nodes,
+            )[0]
+
+        result = scale(params)
+        context.rescale = lambda d_min: scale(self.step.params_with_d_min(params, d_min))
         return NodeOutcome(_with_notes(result, context.take_notes(self.name), {}))
 
 
@@ -953,6 +1043,35 @@ class _TOFRunner(_StepRunner):
         return bool(result.output_files)
 
 
+class _ExtraRunner(_StepRunner):
+    """One of the xia2 steps around the main ones (extra_steps.py)."""
+
+    def run(self, node: Node, inputs: NodeInputs) -> NodeOutcome:
+        context = self.context
+        expt_label, refl_label = extra_steps.FILES[self.name]
+        args = _phil_args(context.phil_overrides.get(self.name, ""))
+        context.used_params[self.name] = dict(a.split("=", 1) for a in args)
+        extra = ExtraContext(
+            work_dir=context.work_dir,
+            tag=context.dataset_name,
+            inputs=context.inputs,
+            small_molecule=context.small_molecule,
+            rescale=context.rescale,
+        )
+        result = run_extra(
+            self.name,
+            inputs.files.get(expt_label, ""),
+            inputs.files.get(refl_label) if refl_label else None,
+            args,
+            extra,
+        )
+        print(extra_steps.summary(result), flush=True)
+        return NodeOutcome(_with_notes(result, context.take_notes(self.name), {}))
+
+    def succeeded(self, result: StepResult) -> bool:
+        return extra_succeeded(self.name, result)
+
+
 _RUNNERS: dict[str, type[_StepRunner]] = {
     "import": _ImportRunner,
     "spotfinder": _SpotFinderRunner,
@@ -964,11 +1083,14 @@ _RUNNERS: dict[str, type[_StepRunner]] = {
     "exporter": _ExporterRunner,
     "cosym": _TOFRunner,
     "lambda_norm": _TOFRunner,
+    **{name: _ExtraRunner for name in EXTRA_STEPS},
 }
 
 
 def _make_step(name: str, context: _ChainContext) -> Any:
     work_dir = context.work_dir
+    if name in EXTRA_STEPS:
+        return None
     if context.experiment_type != EXPERIMENT_TYPE and name != "import":
         implementation = context.implementations.get(name, DIALS)
         return BackendStep(name, implementation, work_dir, {}, context.experiment_type)
@@ -1035,7 +1157,9 @@ def run_pipeline(
     }
     # Fails fast if the steps don't chain together (as Pipeline.__init__
     # checks before training).
-    validate_chain([r.step for nid, r in runners.items() if nid not in script_ids])
+    validate_chain(
+        [r.step for nid, r in runners.items() if nid not in script_ids and r.step is not None]
+    )
 
     def on_result(node: Node, result: StepResult) -> None:
         context.results[names[node.id]] = result
@@ -1339,6 +1463,7 @@ def _symmetry_then_scale(
     resolution_cutoff: bool = False,
     inputs: ProcessingInputs | None = None,
     symmetry_result: StepResult | None = None,
+    extras: bool = True,
 ) -> tuple[StepResult, StepResult | None]:
     """
     xia2's scaler order: Laue group and consistent indexing (dials.symmetry
@@ -1365,6 +1490,8 @@ def _symmetry_then_scale(
     dials.two_theta_refine for the final cell and, for a cosym cohort,
     dials.correlation_matrix clustering (multi_crystal.py). Their files join
     the result's output_files, their findings its descriptors and log head.
+    extras False: none of these after the scale (their own nodes run them,
+    extra_steps.py), only the symmetry and the scale.
     Returns (scaler result, symmetry result or None).
     """
     inputs = inputs or ProcessingInputs()
@@ -1426,7 +1553,7 @@ def _symmetry_then_scale(
         descriptors = dict(scaled.output_descriptors)
         if not inputs.is_default:
             descriptors["processing_inputs"] = inputs.to_wire()
-        if inputs.two_theta_refine:
+        if inputs.two_theta_refine and extras:
             scaled_expt = files["scaled.expt"]
             refined = _run_or_fail(
                 pool,
@@ -1477,6 +1604,11 @@ def _symmetry_then_scale(
     descriptors["laue_group"] = outcome.laue_group
     descriptors["symmetry_excluded"] = list(outcome.excluded)
     output_files = dict(scaled.output_files)
+    if not extras:
+        descriptors["space_group"] = outcome.space_group
+        return finish(
+            scaled, output_files=output_files, output_descriptors=descriptors
+        ), symmetry_result
     if inputs.cluster_sweeps and outcome.program == "dials.cosym":
         clusters = _run_or_fail(
             pool,

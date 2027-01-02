@@ -9,7 +9,7 @@ export type DataKind = (typeof dataKindValues)[number]
 export const stageValues = ["imported", "strong", "indexed", "refined", "integrated", "symmetrised", "scaled", "merged"] as const
 export type Stage = (typeof stageValues)[number]
 
-export const stepKindValues = ["import", "find_spots", "index", "refine_bravais_settings", "reindex", "refine", "integrate", "symmetry", "apply_symmetry", "cosym", "lambda_norm", "scale", "merge", "export", "estimate_gain", "detect_blanks", "remove_blanks", "search_beam_position", "check_indexing_symmetry", "overload_report", "estimate_resolution", "two_theta_refine", "cluster", "analysis"] as const
+export const stepKindValues = ["import", "find_spots", "index", "refine_bravais_settings", "reindex", "refine", "integrate", "symmetry", "apply_symmetry", "cosym", "lambda_norm", "scale", "merge", "export", "estimate_gain", "detect_blanks", "remove_blanks", "search_beam_position", "check_indexing_symmetry", "overload_report", "estimate_resolution", "two_theta_refine", "cluster", "space_group", "analysis"] as const
 export type StepKind = (typeof stepKindValues)[number]
 
 export const implementationValues = ["dials", "xds", "mantid", "ccp4"] as const
@@ -1012,7 +1012,16 @@ export const stepSpecs: StepSpec[] = [
         "optional": false
       }
     },
-    "outputs": {},
+    "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "imported"
+        },
+        "passthrough": "experiments",
+        "optional": false
+      }
+    },
     "experiment_types": [
       "ROTATION",
       "STILL"
@@ -1024,7 +1033,11 @@ export const stepSpecs: StepSpec[] = [
     ],
     "descriptors": [],
     "label": "Estimate Gain",
-    "adjusts": {}
+    "adjusts": {
+      "find_spots": [
+        "spotfinder.threshold.dispersion.gain"
+      ]
+    }
   },
   {
     "kind": "detect_blanks",
@@ -1049,15 +1062,34 @@ export const stepSpecs: StepSpec[] = [
         "optional": false
       }
     },
-    "outputs": {},
+    "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "imported"
+        },
+        "passthrough": null,
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "strong"
+        },
+        "passthrough": null,
+        "optional": false
+      }
+    },
     "experiment_types": [
       "ROTATION"
     ],
     "cardinality": "per_dataset",
     "program": "dials.detect_blanks",
-    "metrics": [],
+    "metrics": [
+      "blank_images"
+    ],
     "descriptors": [],
-    "label": "Detect Blanks",
+    "label": "Blank Images",
     "adjusts": {}
   },
   {
@@ -1142,6 +1174,14 @@ export const stepSpecs: StepSpec[] = [
         },
         "passthrough": null,
         "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "strong"
+        },
+        "passthrough": "reflections",
+        "optional": false
       }
     },
     "experiment_types": [
@@ -1177,7 +1217,24 @@ export const stepSpecs: StepSpec[] = [
         "optional": false
       }
     },
-    "outputs": {},
+    "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "indexed"
+        },
+        "passthrough": "experiments",
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "indexed"
+        },
+        "passthrough": null,
+        "optional": false
+      }
+    },
     "experiment_types": [
       "ROTATION"
     ],
@@ -1249,6 +1306,22 @@ export const stepSpecs: StepSpec[] = [
       }
     },
     "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "scaled"
+        },
+        "passthrough": null,
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "scaled"
+        },
+        "passthrough": null,
+        "optional": false
+      },
       "report": {
         "type": {
           "kind": "report",
@@ -1267,23 +1340,15 @@ export const stepSpecs: StepSpec[] = [
       "d_min"
     ],
     "descriptors": [],
-    "label": "Estimate Resolution",
+    "label": "Resolution Cutoff",
     "adjusts": {}
   },
   {
-    "kind": "two_theta_refine",
+    "kind": "space_group",
     "implementation": "dials",
     "inputs": {
       "experiments": {
         "accepts": [
-          {
-            "kind": "experiments",
-            "stage": "integrated"
-          },
-          {
-            "kind": "experiments",
-            "stage": "symmetrised"
-          },
           {
             "kind": "experiments",
             "stage": "scaled"
@@ -1293,14 +1358,6 @@ export const stepSpecs: StepSpec[] = [
       },
       "reflections": {
         "accepts": [
-          {
-            "kind": "reflections",
-            "stage": "integrated"
-          },
-          {
-            "kind": "reflections",
-            "stage": "symmetrised"
-          },
           {
             "kind": "reflections",
             "stage": "scaled"
@@ -1317,6 +1374,75 @@ export const stepSpecs: StepSpec[] = [
         },
         "passthrough": null,
         "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "scaled"
+        },
+        "passthrough": null,
+        "optional": false
+      }
+    },
+    "experiment_types": [
+      "ROTATION"
+    ],
+    "cardinality": "per_dataset",
+    "program": "dials.symmetry",
+    "metrics": [],
+    "descriptors": [
+      "space_group"
+    ],
+    "label": "Space Group",
+    "adjusts": {}
+  },
+  {
+    "kind": "two_theta_refine",
+    "implementation": "dials",
+    "inputs": {
+      "experiments": {
+        "accepts": [
+          {
+            "kind": "experiments",
+            "stage": "scaled"
+          }
+        ],
+        "optional": false
+      },
+      "reflections": {
+        "accepts": [
+          {
+            "kind": "reflections",
+            "stage": "scaled"
+          }
+        ],
+        "optional": false
+      }
+    },
+    "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "scaled"
+        },
+        "passthrough": "experiments",
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "scaled"
+        },
+        "passthrough": "reflections",
+        "optional": false
+      },
+      "report": {
+        "type": {
+          "kind": "report",
+          "stage": null
+        },
+        "passthrough": null,
+        "optional": true
       }
     },
     "experiment_types": [
@@ -1325,7 +1451,9 @@ export const stepSpecs: StepSpec[] = [
     "cardinality": "per_dataset",
     "program": "dials.two_theta_refine",
     "metrics": [],
-    "descriptors": [],
+    "descriptors": [
+      "unit_cell"
+    ],
     "label": "Refine Cell (2\u03b8)",
     "adjusts": {}
   },
@@ -1338,10 +1466,6 @@ export const stepSpecs: StepSpec[] = [
           {
             "kind": "experiments",
             "stage": "symmetrised"
-          },
-          {
-            "kind": "experiments",
-            "stage": "scaled"
           }
         ],
         "optional": false
@@ -1351,16 +1475,28 @@ export const stepSpecs: StepSpec[] = [
           {
             "kind": "reflections",
             "stage": "symmetrised"
-          },
-          {
-            "kind": "reflections",
-            "stage": "scaled"
           }
         ],
         "optional": false
       }
     },
     "outputs": {
+      "experiments": {
+        "type": {
+          "kind": "experiments",
+          "stage": "symmetrised"
+        },
+        "passthrough": "experiments",
+        "optional": false
+      },
+      "reflections": {
+        "type": {
+          "kind": "reflections",
+          "stage": "symmetrised"
+        },
+        "passthrough": "reflections",
+        "optional": false
+      },
       "report": {
         "type": {
           "kind": "report",

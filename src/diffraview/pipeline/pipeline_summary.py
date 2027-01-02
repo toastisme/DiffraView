@@ -25,7 +25,7 @@ import os
 from collections.abc import Iterable
 from typing import Any
 
-from .pipeline_runner import ChainResult, PerImageResult, PlannedDataset
+from .pipeline_runner import ChainResult, PerImageResult, PlannedDataset, final_scaled
 from .step import StepResult
 
 # (wire key, CSV/table header), in table order. The frontend's column list in
@@ -311,8 +311,8 @@ def _summarize_group(
             print(f"[summary] {dataset}: spot counts unavailable: {exc}")
 
     crystal = None
-    scaled_expt = _output(chain.scaler_result, "scaled.expt")
-    scaled_refl = _output(chain.scaler_result, "scaled.refl")
+    scaled_expt = _output(final_scaled(chain), "scaled.expt")
+    scaled_refl = _output(final_scaled(chain), "scaled.refl")
     if has_indexed and scaled_expt and scaled_refl:
         try:
             from dials.array_family import flex

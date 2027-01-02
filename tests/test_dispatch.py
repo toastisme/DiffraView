@@ -111,11 +111,8 @@ def test_new_window_replaces_old(server):
     assert old.closed_with == REPLACED_CLOSE_CODE and new.closed_with is None
 
 
-def test_tof_modes_cannot_search_beam_position():
-    from diffraview.modes.laue import LaueMode
-    from diffraview.modes.rotation import RotationMode
-    from diffraview.modes.tof import TOFMode
+def test_tof_cannot_search_beam_position():
+    from diffraview.processing.steps import TOF_WORKFLOW, WORKFLOW
 
-    assert "beam_position_search" in RotationMode.features
-    assert "beam_position_search" not in TOFMode.features
-    assert "beam_position_search" not in LaueMode.features
+    assert WORKFLOW.has_node("search_beam_position")
+    assert not TOF_WORKFLOW.has_node("search_beam_position")

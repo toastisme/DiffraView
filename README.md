@@ -158,16 +158,8 @@ produced them, so each processing step can be run by a different program.
     (`utils.generate_report`), writing `dials.report.html` in the processing
     folder, and sends it as `generalReport` (or `generalReportError`).
   - A mode can add its own entries (`UtilsMenuItems`/`UtilsDialogs` in
-    `components/modes.tsx`). Rotation adds Search Beam Position, which runs dials.search_beam_position on
-    the current `.expt`, and Refine Cell (`two_theta_refine.run {args,
-    input_from, formats}`, state target `two_theta_refine`), which runs
-    dials.two_theta_refine on scaled or integrated data
-    It is enabled once one of these exists: every step's output (and
-    reopening a folder) sends `inputs`, the steps it can read. It runs in a
-    `two_theta_refine` folder, writing `refined_cell.expt` and, if chosen,
-    `refined_cell.cif` / `.mmcif` / `.p4p` (`output.*` are set by DiffraView
-    from `formats`), and sends the input and refined cells with their
-    standard uncertainties. The refined experiments are not used by later steps.
+    `components/modes.tsx`). Rotation's beam position search and 2θ cell
+    refinement are step tabs (see "xia2 steps").
     TOF/Laue adds Experiment Planner and Integration Profiler
     (`ToFLaueUtilsMenu`): those viewers' tabs are hidden until opened here,
     and closed from the tab's ✕ on hover (`OPTIONAL_VIEWERS` in
@@ -275,8 +267,7 @@ the GUI: each step a DIALS step class (`*_step.py`) or a DiffraLib backend
 (XDS, CCP4: `backend_step.py`),
 walked in pipeline order (`pipeline_walker.py`, `pipeline_runner.py`). Each
 folder's images are imported together and processed jointly. It adds xia2's
-extras (sweep preparation, beam centre checks, symmetry, resolution cutoff,
-export formats), the processing report and summary table (a row per imageset of
+extras (as their own nodes, see "xia2 steps"; symmetry, export formats), the processing report and summary table (a row per imageset of
 each dataset's imported.expt, or per experiment without imagesets, matched in
 later files by image paths and range; rewritten after each step,
 `pipeline/run.py`; the cell's errors shown only when the run was given a unit
@@ -291,20 +282,20 @@ and writes
   (`pipeline/graph_chain.py`): the graph editor's positions and groups are
   in each node's and the pipeline's `ui`. Processing nodes have DiffraView's
   step ids (`find_spots`, `index`, `refine`, `integrate`, `symmetry`,
-  `scale`, `export_scaled`), so a run's results, logs and record are named
+  `scale`, `export_scaled` and the xia2 steps'), so a run's results, logs and record are named
   as the step tabs are. The engine runs an import node, then spot finding
   and any prefix of indexing, refinement, integration, symmetry, scaling and
-  export, each reading the one before it, by DIALS or another program
+  export, with any of the xia2 steps in their places, each reading the one before it, by DIALS or another program
   (`pipeline.node_types` lists them, from DiffraLib's specs). Before a run,
   `check_pipeline` checks this and rebuilds the edges between processing
   nodes.
 - **Symmetry** (rotation): the `symmetry` node runs dials.symmetry, or
   dials.cosym for several experiments, on the integrated data (the Laue group
   and a consistent indexing; `_SymmetryRunner`, `symmetry_step.py`; the
-  node's params are passed on to either). The scale node scales its output,
-  then picks the space group from the scaled data's systematic absences (or
-  reindexes to the given space group), as xia2 does
-  (`_symmetry_then_scale`). The node may be left out: the P1 data is then
+  node's params are passed on to either). The scale node scales its output;
+  the `space_group` node then picks the space group (see "xia2 steps").
+  Without a graph (DiffraProc) the scale does that itself, with the
+  resolution cutoff and 2θ refinement (`_symmetry_then_scale`, `extras_as_nodes` off). The node may be left out: the P1 data is then
   scaled. If it fails the chain goes on and the scale scales the P1 data,
   saying so at the top of its log. It can't precede an XDS scale, which finds
   the symmetry itself. A graph file without one (from before the node) gets
@@ -343,6 +334,55 @@ and writes
   earlier node runs it and what follows it. The record keeps the skipped
   steps' params. Changed processing inputs (e.g. TOF corrections) do not
   rerun the steps before the failed one.
+- **xia2 steps** (rotation): separate DIALS programs xia2 runs around the
+  main steps are optional nodes and Details tabs of their own, each passing
+  its input files on (DiffraLib's specs: pass-through outputs), in this
+  order: Estimate Gain (`estimate_gain`, after import; its gain is find
+  spots' `gain` unless that is set), Blank Images (`detect_blanks`, after
+  find spots; `remove_blanks=True` also drops the blank images' spots),
+  Search Beam Position (`search_beam_position`, before index), Check
+  Indexing Symmetry (`check_indexing_symmetry`, after index; may reindex),
+  Cluster (`cluster`, after symmetry; a report of the sweeps' clusters),
+  Resolution Cutoff (`estimate_resolution`, after scale: dials.estimate_resolution, then
+  dials.scale again at that d_min unless the Pipeline tab gives one),
+  Space Group (`space_group`: the given space group, or the scaled data's
+  systematic absences, glide planes too with Small Molecule) and Refine Cell
+  (2θ) (`two_theta_refine`: the cell with its esds, `.cif`/`.p4p`). The
+  engine runs them with `_ExtraRunner` (DiffraView's runs set the spec's
+  `extras_as_nodes`, so the other runners don't run them inline), and a tab
+  runs `python -m diffraview.pipeline.extra_steps <spec>` (`processing/backend.py`
+  `_run_extra`, stopped with the step), the same functions
+  (`pipeline/extra_steps.py`), writing `<step>_result.json` (files, metrics,
+  summary) and `dials.<step>.log`. Their outputs are named `<step>_*` in a
+  Details folder; the four after scale never become the current files
+  (`KEEP_CURRENT_FILES`). `workflow.run` for them sends the Pipeline tab's
+  `processingInputs` and `smallMolecule`; Search Beam Position reloads the
+  dataset. `xia2_dials` has Blank Images, Resolution Cutoff, Space Group
+  and Refine Cell (2θ), which xia2 runs by default.
+- **The Pipeline tab's inputs in the Details tabs:** a step run from its
+  Details tab does what its node does in a run. The rotation Index tab's
+  unit cell and space group and the Scale tab's Anomalous switch are the
+  Pipeline tab's (one value in `PipelineContext`); scale and symmetry runs
+  send `processingInputs`, and a DIALS scale gets the resolution limits,
+  absorption level and reference and the symmetry the Laue group, as their
+  nodes do (`handlers/workflow.py` `_with_rotation_inputs`; the tab's args
+  win; noted at the top of the log). The TOF Find Spots range is Pipeline Setup's TOF range
+  (`ToFLauePipelineSync`), the TOF Index tab's unit cell and space group are
+  Pipeline Setup's (as rotation's), and a Mantid step gets Pipeline Setup's
+  inputs as keywords (`processingInputs` in its `workflow.run`,
+  `tof_steps.mantid_params_from_inputs`; the tab's keywords win, as a
+  node's do).
+- **After steps run in the Details view:** Run Pipeline sends
+  `detailsSteps: "ask"`. If an open file of the run's images has results of
+  the pipeline's first nodes beyond the import (same node ids and program,
+  each reading only from those before it; reindex's files for index), at
+  least one run in the Details view and a node left to run, the server
+  answers with `detailsResume {node, done}` and does not start the run;
+  the same dialog asks whether to start from the beginning (`"ignore"`) or
+  resume from `node` (`"reuse"`: the files are copied into the new run's
+  folder and the nodes passed on as done, `reuse_details_steps`, with the
+  params they ran with for the record). Params are not compared: resuming
+  keeps what was run.
 - **The server** (`handlers/pipeline.py`, `execution/runs.py`) starts runs
   and follows one at a time by reading its status file, step logs and
   heartbeat (state target `pipeline`, see "Message protocol"). A run with no
@@ -644,11 +684,12 @@ The client and server exchange JSON over a WebSocket
   - `pipeline.run {pipeline | nodes, edges, imageDirs (image files and/or
     folders), workDir (the processing folder; the run gets its own
     `dv_<time>` folder in it), host,
-    philOverrides, processingInputs, resolutionCutoff,
-    smallMolecule, detectBlanks, removeBlanks, estimateGain,
-    searchBeamCentre, checkIndexingSymmetry, models, predictSamples,
-    experimentType, resumeRun}` starts a run and follows it (`resumeRun`: a
-    failed or stopped run's id, see "Resuming a run"); `philOverrides` and
+    philOverrides, processingInputs,
+    smallMolecule, models, predictSamples,
+    experimentType, resumeRun, detailsSteps}` starts a run and follows it
+    (`resumeRun`: a failed or stopped run's id, see "Resuming a run";
+    `detailsSteps`: `ask`, `reuse` or `ignore`, see "After steps run in the
+    Details view"); `philOverrides` and
     `models` are keyed by node id. `experimentType` (`ROTATION`, `TOF`;
     default `ROTATION`) picks the chain (see "TOF pipelines").
     `pipeline.cancel {runId}` stops it (default: the followed run).
@@ -720,7 +761,7 @@ files anywhere. So nothing from the client reaches a DIALS program unchecked:
   (`localhost`, `127.0.0.1`, `[::1]` on any port) or the packaged Electron app
   (`file://`), and from clients sending no `Origin` (not browsers, e.g. the
   tests); `static_files.origin_allowed`.
-- The `args` of `workflow.run`, `beam_position.search` and `two_theta_refine.run` are checked before
+- The `args` of `workflow.run` are checked before
   the step's `_prepare_*` hook adds DiffraView's own (masks, export files):
   `Backend.check_args`, for DIALS `diffralib.dials.params`. Each name must
   be one of the program's parameters (from its `phil_scope`), given in full or

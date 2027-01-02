@@ -2,25 +2,15 @@
 
 from __future__ import annotations
 
-from os.path import getmtime
-
 import dials.algorithms.rs_mapper as recviewer
 import numpy as np
 from dxtbx import flumpy
-from dxtbx.serialize import load
 from scitbx import matrix
 
 from ..app_types import ExperimentType, Status
-from ..backends.dials.beam_position import (
-    BeamPositionResult,
-    beam_centres,
-    search_beam_position,
-)
-from ..backends.dials.two_theta_refine import (
-    TwoThetaRefineResult,
-    two_theta_refine,
-)
-from ..processing.steps import StepId
+from ..backends.dials.beam_position import beam_centres
+from ..processing.backend import extra_result
+from ..processing.steps import EXTRA_STEP_IDS, STEP_TARGETS, WORKFLOW, StepId
 from .base import ExperimentMode, rs_grid_shells
 
 DISPLAY_SCALE = 0.04
@@ -54,103 +44,105 @@ class RotationMode(ExperimentMode):
     features = frozenset(
         {
             "reciprocal_space_mesh",
-            "beam_position_search",
             "param_search",
-            "two_theta_refine",
             "pipeline",
         }
     )
     viewers = ("experiment_viewer", "rlv")
 
-    def __init__(self, af):
-        super().__init__(af)
-        self.optimised_expt = None
-
-    async def search_beam_position(
-        self, args: dict[str, str], on_progress=None
-    ) -> BeamPositionResult:
-        """dials.search_beam_position of the current expt."""
-        af = self.af
-        if af.current_expt_file is None:
-            raise RuntimeError("Nothing to search yet")
-        refl = None
-        if args.get("method", "default") == "default":
-            refl = af.step_output(StepId.FIND_SPOTS, "refl")
-            if refl is None:
-                raise RuntimeError(
-                    "The default method needs spots: run Find Spots first"
-                )
-        self.optimised_expt = None
-        searched = self._expt_version()
-        result = await search_beam_position(
-            af.current_expt_file, refl, args, af.processing_dir, on_progress
-        )
-        if result.optimised_expt is not None:
-            self.optimised_expt = (result.optimised_expt, searched)
-        return result
-
-    def _expt_version(self) -> tuple[str, float]:
-        return self.af.current_expt_file, getmtime(self.af.current_expt_file)
-
-    def beam_centres(self, optimised: bool = False) -> list[dict]:
-        """Beam centres of the current expt, or of the last search's."""
-        if optimised:
-            return beam_centres(self.optimised_expt[0])
-        if self.af.current_expt_file is None:
-            return []
-        return beam_centres(self.af.current_expt_file)
-
-    def use_optimised_beam_position(self) -> None:
-        """Replace the current expt with the last search's, and update the current reflections' rlps."""
-        af = self.af
-        if self.optimised_expt is None:
-            raise RuntimeError("No optimised beam position to use")
-        optimised, searched = self.optimised_expt
-        if searched != self._expt_version():
-            raise RuntimeError(
-                "The experiments have changed since the search: search again"
-            )
-        experiments = load.experiment_list(optimised, check_format=False)
-        experiments.as_file(af.current_expt_file)
-        self.optimised_expt = None
-        if af.current_refl_file is not None:
-            table = af._get_reflection_table_raw()
-            if "xyzobs.px.value" in table:
-                table.centroid_px_to_mm(experiments)
-                table.map_centroids_to_reciprocal_space(experiments)
-                table.as_msgpack_file(af.current_refl_file)
-
-    def two_theta_refine_inputs(self) -> list[str]:
-        """Steps whose files dials.two_theta_refine can read: scaled, then integrated."""
-        steps = self.af.steps
-        inputs = []
-        if steps[StepId.SCALE].outputs is not None:
-            inputs.append(StepId.SCALE.value)
-        if steps[StepId.INTEGRATE].outputs is not None:
-            inputs.append(self.af.integrated_step().value)
-        return inputs
-
-    async def two_theta_refine(
-        self, args: dict[str, str], input_from: str, formats: list[str]
-    ) -> TwoThetaRefineResult:
-        """dials.two_theta_refine of the scaled or integrated files."""
-        if input_from not in self.two_theta_refine_inputs():
-            raise RuntimeError(f"No {input_from} files: run that step first")
-        step_id = StepId(input_from)
-        af = self.af
-        return await two_theta_refine(
-            af.require_step_output(step_id, "expt"),
-            af.require_step_output(step_id, "refl"),
-            args,
-            formats,
-            af.processing_dir,
-        )
-
     def output_params(self, step_id: StepId, **kwargs) -> dict:
         params = super().output_params(step_id, **kwargs)
-        # Any step can add or remove the files two_theta_refine reads
-        params["two_theta_refine"] = {"inputs": self.two_theta_refine_inputs()}
+        if self.af.steps[step_id].outputs is not None:
+            # The xia2 steps that read this one's files can run now
+            for target in _later_extra_steps(step_id):
+                params.setdefault(STEP_TARGETS[target], {})["enabled"] = True
         return params
+
+    def _extra_params(self, step_id: StepId) -> dict:
+        """A xia2 step's tab: its log and what it found (extra_result)."""
+        params, _status = self._step_params(step_id)
+        params["enabled"] = self.af.can_run(step_id)
+        params["args"] = dict(self.af.steps[step_id].args)
+        if self.af.steps[step_id].outputs is not None:
+            params["result"] = self._extra_found(step_id)
+        return params
+
+    def _extra_found(self, step_id: StepId) -> dict:
+        found = extra_result(self.af.processing_dir, step_id)
+        metrics, descriptors = found["metrics"], found["descriptors"]
+        result: dict = {"summary": found.get("summary", "")}
+        if step_id == StepId.ESTIMATE_GAIN:
+            result["gain"] = metrics.get("estimated_gain")
+        elif step_id == StepId.DETECT_BLANKS:
+            result["blankImages"] = int(metrics.get("blank_images", 0))
+            result["removed"] = int(metrics.get("blank_images_removed", 0))
+        elif step_id == StepId.SEARCH_BEAM_POSITION:
+            source = self.af.default_input_source(step_id)
+            before = self.af.step_output(source, "expt")
+            after = self.af.step_output(step_id, "expt")
+            result["before"] = beam_centres(before) if before else []
+            result["after"] = beam_centres(after) if after else []
+        elif step_id == StepId.CHECK_INDEXING_SYMMETRY:
+            result["hklOffset"] = descriptors.get("hkl_offset")
+        elif step_id == StepId.CLUSTER:
+            result["clusters"] = descriptors.get("sweep_clusters")
+        elif step_id == StepId.ESTIMATE_RESOLUTION:
+            result["dMin"] = descriptors.get("resolution_cutoff")
+            result["dMinEstimate"] = metrics.get("d_min_estimate")
+        elif step_id == StepId.SPACE_GROUP:
+            result["spaceGroup"] = descriptors.get("space_group")
+        elif step_id == StepId.TWO_THETA_REFINE:
+            result["cell"] = descriptors.get("unit_cell")
+            result["cellSd"] = descriptors.get("unit_cell_sd")
+        return result
+
+    def _extra_output_params(self, step_id: StepId, changes_crystals: bool = False) -> dict:
+        params = {STEP_TARGETS[step_id]: self._extra_params(step_id)}
+        if self.af.steps[step_id].status == Status.Failed:
+            return params
+        if step_id == StepId.ESTIMATE_GAIN:
+            params["find_spots"] = {"estimatedGain": params["estimate_gain"]["result"]["gain"]}
+        if changes_crystals:
+            params["import"] = {"crystalSummary": self.af.get_crystal_summary()}
+        return params
+
+    def _estimate_gain_output_params(self, **kwargs) -> dict:
+        return self._extra_output_params(StepId.ESTIMATE_GAIN)
+
+    def _detect_blanks_output_params(self, **kwargs) -> dict:
+        params = self._extra_output_params(StepId.DETECT_BLANKS)
+        if self.af.steps[StepId.DETECT_BLANKS].status != Status.Failed:
+            self._reflections_changed(params)
+        return params
+
+    def _search_beam_position_output_params(self, **kwargs) -> dict:
+        return self._extra_output_params(StepId.SEARCH_BEAM_POSITION)
+
+    def _check_indexing_symmetry_output_params(self, **kwargs) -> dict:
+        params = self._extra_output_params(StepId.CHECK_INDEXING_SYMMETRY)
+        if self.af.steps[StepId.CHECK_INDEXING_SYMMETRY].status != Status.Failed:
+            self._reflections_changed(params)
+        return params
+
+    def _cluster_output_params(self, **kwargs) -> dict:
+        return self._extra_output_params(StepId.CLUSTER)
+
+    def _estimate_resolution_output_params(self, **kwargs) -> dict:
+        return self._extra_output_params(StepId.ESTIMATE_RESOLUTION)
+
+    def _space_group_output_params(self, **kwargs) -> dict:
+        return self._extra_output_params(StepId.SPACE_GROUP, changes_crystals=True)
+
+    def _two_theta_refine_output_params(self, **kwargs) -> dict:
+        return self._extra_output_params(StepId.TWO_THETA_REFINE, changes_crystals=True)
+
+    def _reflections_changed(self, params: dict) -> None:
+        """The current reflections (e.g. blank images cut) in the table and viewers."""
+        root_params: dict = {}
+        import_params = params.setdefault("import", {})
+        self.af.add_additional_data_to_reflections()
+        self._observed_reflection_params(root_params, import_params)
+        params["root"] = root_params
 
     def on_step_finished(self, step_id: StepId, args: dict) -> None:
         if step_id == StepId.EXPORT:
@@ -195,7 +187,7 @@ class RotationMode(ExperimentMode):
             StepId.INDEX: ("indexing.stills.",),
             StepId.INTEGRATE: ("integration.mp.method", "integration.mp.njobs"),
             StepId.SCALE: ("cross_validation.",),
-        }.get(step_id, ())
+        }.get(step_id, ("output.", "input.") if step_id in EXTRA_STEP_IDS else ())
 
     def restored_params(self) -> dict:
         steps = self.af.steps
@@ -231,7 +223,7 @@ class RotationMode(ExperimentMode):
             "symmetry": symmetry_params,
             "scale": scale_params,
             "export_scaled": export_params,
-            "two_theta_refine": {"inputs": self.two_theta_refine_inputs()},
+            **{STEP_TARGETS[s]: self._extra_params(s) for s in EXTRA_STEP_IDS},
         }
 
     def rs_grid_values(
@@ -551,3 +543,14 @@ class RotationMode(ExperimentMode):
             "import": import_params,
             "integrate": export_params,
         }
+
+
+def _later_extra_steps(step_id: StepId) -> list[StepId]:
+    """The xia2 steps that read step_id's files."""
+    if not WORKFLOW.has_node(step_id.value):
+        return []
+    return [
+        StepId(e.target)
+        for e in WORKFLOW.outputs_of(step_id.value)
+        if StepId(e.target) in EXTRA_STEP_IDS
+    ]

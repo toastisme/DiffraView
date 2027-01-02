@@ -7,12 +7,11 @@ import { RotationIntegrateProvider, useRotationIntegrateContext } from './Rotati
 import { RotationScaleProvider, useRotationScaleContext } from './RotationScaleContext';
 import { RotationExportProvider, useRotationExportContext } from './RotationExportContext';
 import { RotationSymmetryProvider, useRotationSymmetryContext } from './RotationSymmetryContext';
-import { RotationBeamPositionProvider, useRotationBeamPositionContext } from './RotationBeamPositionContext';
-import { RotationTwoThetaRefineProvider, useRotationTwoThetaRefineContext } from './RotationTwoThetaRefineContext';
+import { RotationExtraStepProviders, useRotationExtraStepContext } from './RotationExtraStepContexts';
+import { EXTRA_STEPS, ExtraStepName } from '@/lib/protocol';
 
 export const RotationProviders = ({ children }: { children: ReactNode }) => (
-  <RotationTwoThetaRefineProvider>
-  <RotationBeamPositionProvider>
+  <RotationExtraStepProviders>
   <RotationScaleProvider>
   <RotationExportProvider>
   <RotationSymmetryProvider>
@@ -26,8 +25,7 @@ export const RotationProviders = ({ children }: { children: ReactNode }) => (
   </RotationSymmetryProvider>
   </RotationExportProvider>
   </RotationScaleProvider>
-  </RotationBeamPositionProvider>
-  </RotationTwoThetaRefineProvider>
+  </RotationExtraStepProviders>
 );
 
 // The state.update targets this mode's contexts handle, and their reset
@@ -39,8 +37,16 @@ export const useRotationModeState = () => {
   const scale = useRotationScaleContext();
   const exportState = useRotationExportContext();
   const symmetry = useRotationSymmetryContext();
-  const beamPosition = useRotationBeamPositionContext();
-  const twoThetaRefine = useRotationTwoThetaRefineContext();
+  const extras: Record<ExtraStepName, ReturnType<typeof useRotationExtraStepContext>> = {
+    estimate_gain: useRotationExtraStepContext("estimate_gain"),
+    detect_blanks: useRotationExtraStepContext("detect_blanks"),
+    search_beam_position: useRotationExtraStepContext("search_beam_position"),
+    check_indexing_symmetry: useRotationExtraStepContext("check_indexing_symmetry"),
+    cluster: useRotationExtraStepContext("cluster"),
+    estimate_resolution: useRotationExtraStepContext("estimate_resolution"),
+    space_group: useRotationExtraStepContext("space_group"),
+    two_theta_refine: useRotationExtraStepContext("two_theta_refine"),
+  };
   const updaters: Partial<Record<StateTarget, (params: Record<string, any>) => void>> = {
     find_spots: findSpots.updateParams,
     index: index.updateParams,
@@ -49,8 +55,7 @@ export const useRotationModeState = () => {
     scale: scale.updateParams,
     symmetry: symmetry.updateParams,
     export_scaled: exportState.updateParams,
-    beam_position: beamPosition.updateParams,
-    two_theta_refine: twoThetaRefine.updateParams,
+    ...Object.fromEntries(EXTRA_STEPS.map((step) => [step, extras[step].updateParams])),
   };
   const reset = () => {
     findSpots.reset();
@@ -60,8 +65,7 @@ export const useRotationModeState = () => {
     scale.reset();
     exportState.reset();
     symmetry.reset();
-    beamPosition.reset();
-    twoThetaRefine.reset();
+    EXTRA_STEPS.forEach((step) => extras[step].reset());
   };
   return { updaters, reset };
 };

@@ -206,8 +206,9 @@ def params_from_inputs(
     if step_name == "spotfinder" and tof_range:
         params[TOF_RANGE_PARAM] = ",".join(f"{v:g}" for v in tof_range)
     if step_name == "indexer":
-        # Several runs are indexed one by one (dials.index can't decide for TOF)
-        params["indexing.joint_indexing"] = "False"
+        # Several runs are indexed one by one (dials.index can't decide for
+        # TOF); the TOF Index tab's default, and its key so the node's wins
+        params["joint_indexing"] = "False"
         if getattr(inputs, "unit_cell", None):
             params["indexing.known_symmetry.unit_cell"] = ",".join(
                 f"{v:g}" for v in inputs.unit_cell

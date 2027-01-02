@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import glob
 import json
 import logging
 import os
@@ -37,11 +38,13 @@ from ..pipeline.graph_chain import (
 )
 from ..pipeline.import_step import imported_expt_path
 from ..pipeline.pipeline_runner import plan_datasets
+from ..pipeline.pipeline_walker import RECORDED_PARAMS
 from ..pipeline.processing_inputs import ProcessingInputs
 from ..pipeline.remote import remote_config, ssh_executor
 from ..pipeline.run_spec import RunSpec, resume_entries, spec_path
+from ..processing.backend import extra_result
 from ..processing.folders import default_root, image_files, new_processing_dir
-from ..processing.steps import StepId
+from ..processing.steps import EXTRA_STEP_IDS, StepId
 from ..router import Run, command
 
 logger = logging.getLogger(__name__)
@@ -156,6 +159,7 @@ def spec_from_payload(
         params_provider=params_provider if models else None,
         predict_samples=max(1, int(msg.get("predictSamples") or 1)),
         experiment_type=experiment_type.value,
+        extras_as_nodes=True,
     )
 
 
@@ -183,22 +187,19 @@ def resume_spec(host, spec: RunSpec, run_id: str) -> None:
     spec.resume = resume_entries(old, status, spec.load_pipeline(), spec.phil_overrides)
 
 
-def reuse_imports(file_manager, spec: RunSpec) -> None:
-    """Datasets whose images an open file has imported start from a copy of
-    its imported.expt (spec.resume), so the run doesn't import them again."""
-    pipeline = spec.load_pipeline()
-    if not pipeline.has_node("import") or pipeline.node("import").implementation != "dials":
-        return
+def _open_files_of_plans(file_manager, spec: RunSpec) -> list:
+    """(plan, open file) for each dataset of spec whose images an open file has imported."""
     imported = {}
-    for active_file in file_manager.active_files.values():
+    # The selected file last, so it's the one used if several have the images
+    files = sorted(file_manager.active_files.values(), key=lambda f: f is file_manager.selected_file)
+    for active_file in files:
         expt = active_file.step_output(StepId.IMPORT, "expt")
         if expt and os.path.isfile(expt):
-            imported[frozenset(map(os.path.abspath, active_file.file_paths))] = active_file
+            imported[frozenset(_image_paths(active_file.file_paths))] = active_file
     if not imported:
-        return
+        return []
+    found = []
     for plan in plan_datasets(spec.image_dirs, spec.work_dir):
-        if "import" in spec.resume.get(plan.name, {}):
-            continue
         images = []
         for path in plan.image_paths:
             folder = os.path.dirname(path)
@@ -207,7 +208,31 @@ def reuse_imports(file_manager, spec: RunSpec) -> None:
             else:
                 images.append(path)
         active_file = imported.get(frozenset(map(os.path.abspath, images)))
-        if active_file is None:
+        if active_file is not None:
+            found.append((plan, active_file))
+    return found
+
+
+def _image_paths(paths: list[str]) -> list[str]:
+    """Absolute paths of the images, a folder's image template (e.g.
+    centroid_####.cbf, as a reopened folder has) as its files."""
+    found = []
+    for path in paths:
+        if "#" in os.path.basename(path):
+            found += sorted(glob.glob(path.replace("#", "[0-9]")))
+        else:
+            found.append(path)
+    return [os.path.abspath(p) for p in found]
+
+
+def reuse_imports(file_manager, spec: RunSpec) -> None:
+    """Datasets whose images an open file has imported start from a copy of
+    its imported.expt (spec.resume), so the run doesn't import them again."""
+    pipeline = spec.load_pipeline()
+    if not pipeline.has_node("import") or pipeline.node("import").implementation != "dials":
+        return
+    for plan, active_file in _open_files_of_plans(file_manager, spec):
+        if "import" in spec.resume.get(plan.name, {}):
             continue
         os.makedirs(plan.output_dir, exist_ok=True)
         target = imported_expt_path(plan.output_dir, plan.name)
@@ -227,6 +252,107 @@ def reuse_imports(file_manager, spec: RunSpec) -> None:
             "log_text": f"Imported in {active_file.processing_dir}; not imported again.\n\n{log}",
             "ok": True,
         }
+
+
+# Steps of the Details view a run can start from: node id -> engine step name
+_DETAILS_STEPS = {
+    StepId.IMPORT: "import",
+    StepId.ESTIMATE_GAIN: "estimate_gain",
+    StepId.FIND_SPOTS: "spotfinder",
+    StepId.DETECT_BLANKS: "detect_blanks",
+    StepId.SEARCH_BEAM_POSITION: "search_beam_position",
+    StepId.INDEX: "indexer",
+    StepId.CHECK_INDEXING_SYMMETRY: "check_indexing_symmetry",
+    StepId.REFINE: "refiner",
+    StepId.INTEGRATE: "integrator",
+}
+# The engine's file labels of each step's expt and refl
+_DETAILS_LABELS = {
+    StepId.IMPORT: ("imported.expt", None),
+    StepId.ESTIMATE_GAIN: ("imported.expt", None),
+    StepId.FIND_SPOTS: ("imported.expt", "strong.refl"),
+    StepId.DETECT_BLANKS: ("imported.expt", "strong.refl"),
+    StepId.SEARCH_BEAM_POSITION: ("imported.expt", "strong.refl"),
+    StepId.CHECK_INDEXING_SYMMETRY: ("indexed.expt", "indexed.refl"),
+    StepId.INDEX: ("indexed.expt", "indexed.refl"),
+    StepId.REFINE: ("refined.expt", "refined.refl"),
+    StepId.INTEGRATE: ("integrated.expt", "integrated.refl"),
+}
+
+
+def details_steps(pipeline, active_file) -> list[StepId]:
+    """The first nodes of pipeline that active_file has results of, from the
+    same program, each reading only from the ones before it."""
+    done: list[StepId] = []
+    for node_id in pipeline.order():
+        step_id = next((s for s in _DETAILS_STEPS if s.value == node_id), None)
+        if step_id is None:
+            break
+        step = active_file.steps[step_id]
+        # Refine reads reindex's files if it ran
+        if step_id == StepId.INDEX and active_file.steps[StepId.REINDEX].outputs is not None:
+            step = active_file.steps[StepId.REINDEX]
+        sources = {e.source for e in pipeline.inputs_of(node_id)}
+        if (
+            step.outputs is None
+            or step.backend is None
+            or step.backend.value.lower() != pipeline.node(node_id).implementation
+            or not sources <= {s.value for s in done}
+        ):
+            break
+        done.append(step_id)
+    return done
+
+
+def details_offer(file_manager, spec: RunSpec) -> dict | None:
+    """{node, done} if a run could start after steps run in the Details view
+    (not only the import, and not every node), else None."""
+    pipeline = spec.load_pipeline()
+    for _plan, active_file in _open_files_of_plans(file_manager, spec):
+        done = details_steps(pipeline, active_file)
+        rest = [n for n in pipeline.order() if n not in {s.value for s in done}]
+        ran_here = any(active_file.steps[s].run is None for s in done if s != StepId.IMPORT)
+        if len(done) > 1 and rest and ran_here:
+            return {"node": rest[0], "done": [s.value for s in done]}
+    return None
+
+
+def reuse_details_steps(file_manager, spec: RunSpec) -> None:
+    """Datasets an open file has processed start after its results of the
+    pipeline's first nodes (details_steps), copied into the run's folder."""
+    pipeline = spec.load_pipeline()
+    for plan, active_file in _open_files_of_plans(file_manager, spec):
+        os.makedirs(plan.output_dir, exist_ok=True)
+        copied: dict[str, str] = {}
+        entries = spec.resume.setdefault(plan.name, {})
+        for step_id in details_steps(pipeline, active_file):
+            if step_id == StepId.INDEX and active_file.steps[StepId.REINDEX].outputs is not None:
+                source = StepId.REINDEX
+            else:
+                source = step_id
+            files = {}
+            for kind, label in zip(("expt", "refl"), _DETAILS_LABELS[step_id]):
+                path = active_file.step_output(source, kind)
+                if step_id == StepId.FIND_SPOTS and kind == "expt" and path is None:
+                    path = active_file.step_output(StepId.IMPORT, "expt")
+                if label is None or path is None:
+                    continue
+                if path not in copied:
+                    target = os.path.join(plan.output_dir, f"{plan.name}_{step_id.value}_{label}")
+                    shutil.copyfile(path, target)
+                    copied[path] = target
+                files[label] = copied[path]
+            log = active_file.get_step_log(source)
+            entries[step_id.value] = {
+                "step": _DETAILS_STEPS[step_id],
+                "node": step_id.value,
+                "dataset": plan.name,
+                "output_files": files,
+                "output_metrics": extra_result(active_file.processing_dir, source)["metrics"],
+                "log_text": f"Run in {active_file.processing_dir}; not run again.\n\n{log}",
+                "ok": True,
+                RECORDED_PARAMS: dict(active_file.steps[source].args),
+            }
 
 
 def _empty_state() -> dict:
@@ -402,6 +528,16 @@ class PipelineHandlers:
             if msg.get("resumeRun"):
                 await loop.run_in_executor(None, resume_spec, host, spec, msg["resumeRun"])
             if local:
+                details = msg.get("detailsSteps")
+                if details == "ask":
+                    offer = await loop.run_in_executor(None, details_offer, self.file_manager, spec)
+                    if offer is not None:
+                        await self._pipeline_state({"detailsResume": offer})
+                        return
+                elif details == "reuse":
+                    await loop.run_in_executor(
+                        None, reuse_details_steps, self.file_manager, spec
+                    )
                 await loop.run_in_executor(None, reuse_imports, self.file_manager, spec)
             graph = None
             if "nodes" in msg:
@@ -633,6 +769,9 @@ class PipelineHandlers:
             backend_args = {}
             experiment_type = AppExperimentType(data_type(msg.get("experimentType")).value)
         for node in pipeline.nodes:
+            if node.id in {s.value for s in EXTRA_STEP_IDS} and node.implementation == "dials":
+                await self.update_state(node.id, {"args": dict(node.params)})
+                continue
             if node.id not in PHIL_TABS or not node.params:
                 continue
             args = {k: v.split("\n") if "\n" in v else v for k, v in node.params.items()}

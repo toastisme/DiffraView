@@ -1,6 +1,7 @@
 import React, { ReactNode, createContext, useState, useContext } from 'react';
 import { Status, DefaultAlgorithmContextType, AdvancedOption, ParamDefinition } from '@/types'
 import { Cohort } from '@/lib/protocol'
+import { usePipelineContext } from '@/contexts/pipeline/PipelineContext'
 
 // dials.scale basic parameters; an empty string is DIALS' default (None)
 export interface RotationScaleParams {
@@ -71,7 +72,10 @@ export const RotationScaleProvider = ({ children }: { children: ReactNode }) => 
   const [log, setLog] = useState<string>('');
   const [status, setStatus] = useState<Status>(Status.Default);
   const [progress, setProgress] = useState<number>(0);
-  const [params, setParams] = useState<RotationScaleParams>(SCALE_DEFAULTS);
+  const [ownParams, setParams] = useState<RotationScaleParams>(SCALE_DEFAULTS);
+  // Anomalous is Pipeline Setup's (processingInputs); kept on reset
+  const { processingInputs, setProcessingInputs } = usePipelineContext();
+  const params = { ...ownParams, anomalous: processingInputs.anomalous };
   const [advancedOptions, setAdvancedOptions] = useState<AdvancedOption[]>([]);
   const [advancedDefinitions, setAdvancedDefinitions] = useState<ParamDefinition[] | null>(null);
   const [inputFrom, setInputFrom] = useState<string>("integrate");
@@ -80,6 +84,10 @@ export const RotationScaleProvider = ({ children }: { children: ReactNode }) => 
   const [report, setReport] = useState<string>("");
 
   const setParam = <K extends keyof RotationScaleParams>(key: K, value: RotationScaleParams[K]) => {
+	if (key === "anomalous") {
+	  setProcessingInputs({ anomalous: Boolean(value) });
+	  return;
+	}
 	setParams((prev) => ({ ...prev, [key]: value }));
   };
 

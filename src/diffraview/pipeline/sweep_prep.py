@@ -90,9 +90,14 @@ class SweepPrepOptions:
 # --- gain -------------------------------------------------------------------
 
 
-def _estimate_gain(imported_expt: str, work_dir: str, tag: str) -> StepResult:
-    """`dials.estimate_gain` at its defaults. Metric `estimated_gain` on success."""
-    success, stdout, stderr = run_dials_command(["dials.estimate_gain", imported_expt], work_dir)
+def _estimate_gain(
+    imported_expt: str, work_dir: str, tag: str, extra_args: tuple[str, ...] = ()
+) -> StepResult:
+    """`dials.estimate_gain` (at its defaults, or with extra_args). Metric
+    `estimated_gain` on success."""
+    success, stdout, stderr = run_dials_command(
+        ["dials.estimate_gain", imported_expt, *extra_args], work_dir
+    )
     # It has no output.log parameter.
     with open(os.path.join(work_dir, f"{tag}_estimate_gain.log"), "w") as fh:
         fh.write(stdout + stderr)

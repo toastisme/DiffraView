@@ -5,23 +5,6 @@ import type { Pipeline } from "@/lib/diffralib"
 import type { Capabilities, PipelineNodeType, PipelineRun, PipelineStepResult, PipelineTemplate } from "@/lib/protocol"
 import { layout, ScriptDeclaration } from "@/lib/pipelineGraph"
 
-export interface SweepPrep {
-  detectBlanks: boolean
-  removeBlanks: boolean
-  estimateGain: boolean
-  searchBeamCentre: boolean
-  checkIndexingSymmetry: boolean
-}
-
-// xia2's defaults, except the beam centre search (pipeline/beam_centre.py)
-export const DEFAULT_SWEEP_PREP: SweepPrep = {
-  detectBlanks: true,
-  removeBlanks: false,
-  estimateGain: false,
-  searchBeamCentre: false,
-  checkIndexingSymmetry: false,
-}
-
 // xia2's user inputs (pipeline/processing_inputs.py); text as typed, checked
 // by the server. Blank: xia2's default.
 export interface ProcessingInputs {
@@ -67,6 +50,11 @@ export interface PipelineSummary {
 
 // importImages: the Import tab's pick, which replaces the images
 // Pipeline Setup's inputs saved in a pipeline file
+export interface DetailsResume {
+  node: string
+  done: string[]
+}
+
 export interface SavedInputs {
   images?: string[]
   processingFolder?: string
@@ -188,6 +176,9 @@ interface PipelineContextType {
   editPipeline: (edit: (pipeline: Pipeline) => Pipeline | null) => void
   graphPath: string | null
   savedInputs: SavedInputs | null
+  // The server's offer to start a run after the steps run in the Details view
+  detailsResume: DetailsResume | null
+  setDetailsResume: (value: DetailsResume | null) => void
   applySavedInputs: (accept: boolean) => void
   selectedNodeId: string | null
   setSelectedNodeId: (id: string | null) => void
@@ -237,12 +228,8 @@ interface PipelineContextType {
   setWorkDir: (dir: string) => void
   host: string
   setHost: (host: string) => void
-  resolutionCutoff: boolean
-  setResolutionCutoff: (value: boolean) => void
   smallMolecule: boolean
   setSmallMolecule: (value: boolean) => void
-  sweepPrep: SweepPrep
-  setSweepPrep: (patch: Partial<SweepPrep>) => void
   // Also the Index tab's unit cell and space group
   processingInputs: ProcessingInputs
   // The imported data's type, which decides the steps and Pipeline Setup's options
@@ -275,6 +262,8 @@ interface PipelineContextType {
   annotations: Record<string, NodeAnnotation>
   setAnnotations: (annotations: Record<string, NodeAnnotation>) => void
   // pipeline.run's payload for the current setup
+  // The processing inputs as a run sends them; also sent with a Mantid step run from its tab
+  processingInputsPayload: () => Record<string, unknown>
   runPayload: () => Record<string, unknown>
 
   updateParams: (params: Record<string, any>) => void
@@ -294,6 +283,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [pipeline, setPipelineState] = useState<Pipeline | null>(null)
   const [graphPath, setGraphPath] = useState<string | null>(null)
   const [savedInputs, setSavedInputs] = useState<SavedInputs | null>(null)
+  const [detailsResume, setDetailsResume] = useState<DetailsResume | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [pipelineTab, setPipelineTab] = useState("pipeline-setup")
   const [focusNode, setFocusNode] = useState<{ id: string; seq: number } | null>(null)
@@ -323,9 +313,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [imageDirs, setImageDirs] = useState<string[]>([])
   const [workDir, setWorkDir] = useState("")
   const [host, setHost] = useState("local")
-  const [resolutionCutoff, setResolutionCutoff] = useState(true)
   const [smallMolecule, setSmallMolecule] = useState(false)
-  const [sweepPrep, setSweepPrepState] = useState<SweepPrep>(DEFAULT_SWEEP_PREP)
   const [processingInputs, setProcessingInputsState] = useState<ProcessingInputs>(DEFAULT_PROCESSING_INPUTS)
   const [dataType, setDataType] = useState<DataType>("ROTATION")
   const [tofCorrections, setTOFCorrectionsState] = useState<TOFCorrections>(DEFAULT_TOF_CORRECTIONS)
@@ -342,7 +330,6 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [annotations, setAnnotations] = useState<Record<string, NodeAnnotation>>({})
   const [pipelineLoads, setPipelineLoads] = useState(0)
 
-  const setSweepPrep = (patch: Partial<SweepPrep>) => setSweepPrepState((prev) => ({ ...prev, ...patch }))
   const setProcessingInputs = (patch: Partial<ProcessingInputs>) =>
     setProcessingInputsState((prev) => ({ ...prev, ...patch }))
 
@@ -382,24 +369,24 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     setClearedFailures((prev) => ({ runId, nodes: [...(prev.runId === runId ? prev.nodes : []), id] }))
   }
 
+  const processingInputsPayload = (): Record<string, unknown> => dataType === "TOF"
+    ? {
+      ...processingInputs,
+      tofCorrections: tofCorrectionParams(tofCorrections),
+      tofExport: tofExportParams(tofExport),
+      tofMantid: tofMantidParams(tofMantid),
+      tofRange,
+    }
+    : { ...processingInputs }
+
   const runPayload = () => ({
     pipeline,
     host,
     imageDirs,
     workDir: workDir.trim(),
-    resolutionCutoff,
     smallMolecule,
     experimentType: dataType,
-    processingInputs: dataType === "TOF"
-      ? {
-        ...processingInputs,
-        tofCorrections: tofCorrectionParams(tofCorrections),
-        tofExport: tofExportParams(tofExport),
-        tofMantid: tofMantidParams(tofMantid),
-        tofRange,
-      }
-      : processingInputs,
-    ...sweepPrep,
+    processingInputs: processingInputsPayload(),
   })
 
   const onBrowsed = ({ field, paths }: { field: BrowseField; paths: string[] }) => {
@@ -447,6 +434,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     graphPath: setGraphPath,
     // Saved with the pipeline loaded; used once the user accepts (applySavedInputs)
     graphInputs: setSavedInputs,
+    detailsResume: setDetailsResume,
     browsed: onBrowsed,
     // What Import last imported: the images a run processes
     imageInputs: (paths: string[]) => {
@@ -470,7 +458,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   return (
     <PipelineContext.Provider
       value={{
-        pipeline, setPipeline, editPipeline, graphPath, savedInputs, applySavedInputs, selectedNodeId, setSelectedNodeId,
+        pipeline, setPipeline, editPipeline, graphPath, savedInputs, applySavedInputs, detailsResume, setDetailsResume, selectedNodeId, setSelectedNodeId,
         nodeTypes, backendParams, nodeKinds, templates, scripts,
         run, datasets, activeStep, stepResults, log, nodeLogs,
         runningNode: run?.state === "running" ? activeStep?.node ?? null : null,
@@ -478,12 +466,11 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         summary, summaryLoading, error, setError, runs, hosts, hostAdded,
         running: run?.state === "running",
         imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
-        resolutionCutoff, setResolutionCutoff,
-        smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,
+        smallMolecule, setSmallMolecule, processingInputs, setProcessingInputs,
         dataType, setDataType, tofCorrections, setTOFCorrections, tofExport, setTOFExport,
         tofMantid, setTOFMantid, tofRange, setTOFRange, applyRequest, applySent, paramsApplied, requestApply,
         pipelineLoads, tabFlash: pipeline && !savedInputs ? pipelineLoads : 0,
-        annotations, setAnnotations, runPayload,
+        annotations, setAnnotations, runPayload, processingInputsPayload,
         updateParams,
       }}
     >

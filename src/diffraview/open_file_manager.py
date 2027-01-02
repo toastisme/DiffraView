@@ -190,9 +190,11 @@ class OpenFileManager:
         return file_dir, filename
 
     async def run(
-        self, step_id: StepId, backend_name=None, input_from=None, space_group=""
+        self, step_id: StepId, backend_name=None, input_from=None, space_group="", options=None
     ) -> None:
-        return await self.selected_file.run(step_id, backend_name, input_from, space_group)
+        return await self.selected_file.run(
+            step_id, backend_name, input_from, space_group, options
+        )
 
     @ensure_selected_file
     async def get_pixel_spectra(

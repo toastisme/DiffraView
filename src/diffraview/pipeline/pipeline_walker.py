@@ -55,6 +55,8 @@ class NodeRunner(Protocol):
 # when its runner found it failed
 PASSED_ON_FILES = "passed_on_files"
 FAILED = "failed"
+# The params a node passed on as done ran with, if not recorded in its folder
+RECORDED_PARAMS = "recorded_params"
 
 
 def resumed(result: StepResult) -> StepResult:

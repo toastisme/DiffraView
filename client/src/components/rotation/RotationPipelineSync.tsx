@@ -11,9 +11,11 @@ import { useRotationExportContext } from "@/contexts/rotation/RotationExportCont
 import { useRotationSymmetryContext } from "@/contexts/rotation/RotationSymmetryContext"
 import { serverMessage, StepName } from "@/lib/protocol"
 import { steps } from "@/lib/pipelineGraph"
-import { findSpotsArgs, indexArgs, integrateArgs, mergeArgs, refineArgs, scaleArgs, StepArgs, symmetryArgs, unmergedExportArgs } from "./rotationStepArgs"
+import { useRotationExtraStepContext } from "@/contexts/rotation/RotationExtraStepContexts"
+import { ExtraStepName } from "@/lib/protocol"
+import { extraArgs, findSpotsArgs, indexArgs, integrateArgs, mergeArgs, refineArgs, scaleArgs, StepArgs, symmetryArgs, unmergedExportArgs } from "./rotationStepArgs"
 
-type TabStep = "find_spots" | "index" | "refine" | "integrate" | "symmetry" | "scale" | "export_scaled" | "merge"
+type TabStep = "find_spots" | "index" | "refine" | "integrate" | "symmetry" | "scale" | "export_scaled" | "merge" | ExtraStepName
 
 // Pipeline Setup's processing inputs, not the index node's
 const SHARED_INDEX_ARGS = ["unit_cell", "space_group"]
@@ -38,6 +40,16 @@ export function RotationPipelineSync() {
   const scale = useRotationScaleContext()
   const exportState = useRotationExportContext()
   const symmetry = useRotationSymmetryContext()
+  const extras: Record<ExtraStepName, StepArgs> = {
+    estimate_gain: extraArgs(useRotationExtraStepContext("estimate_gain")),
+    detect_blanks: extraArgs(useRotationExtraStepContext("detect_blanks")),
+    search_beam_position: extraArgs(useRotationExtraStepContext("search_beam_position")),
+    check_indexing_symmetry: extraArgs(useRotationExtraStepContext("check_indexing_symmetry")),
+    cluster: extraArgs(useRotationExtraStepContext("cluster")),
+    estimate_resolution: extraArgs(useRotationExtraStepContext("estimate_resolution")),
+    space_group: extraArgs(useRotationExtraStepContext("space_group")),
+    two_theta_refine: extraArgs(useRotationExtraStepContext("two_theta_refine")),
+  }
 
   const indexed = indexArgs(index)
   SHARED_INDEX_ARGS.forEach((key) => delete indexed[key])
@@ -51,6 +63,7 @@ export function RotationPipelineSync() {
     // The Export tab's options are one program's at a time
     export_scaled: unmergedExportArgs(exportState.unmergedParams, exportState.exportType === "unmerged" ? exportState.advancedOptions : []),
     merge: mergeArgs(exportState.mergeParams, exportState.exportType === "merged" ? exportState.advancedOptions : []),
+    ...extras,
   }
   const argsKey = JSON.stringify(args)
 
@@ -89,6 +102,9 @@ export function RotationPipelineSync() {
         let params: Record<string, string>
         if (node.implementation !== "dials") {
           params = { ...(backendArgs[step] ?? {}) }
+        } else if (step in extras) {
+          // The tab shows all of its node's params
+          params = Object.fromEntries(Object.entries(args[step]).map(([k, v]) => [k, text(v)]))
         } else {
           params = { ...(base.params[node.id] ?? {}) }
           for (const [key, value] of Object.entries(args[step])) {

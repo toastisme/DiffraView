@@ -77,7 +77,13 @@ def read_cif_cell(cif_path: str) -> tuple[list[float], list[float]]:
     return [found[k][0] for k in _CIF_ORDER], [found[k][1] for k in _CIF_ORDER]
 
 
-def _two_theta_refine(scaled_expt: str, scaled_refl: str, work_dir: str, tag: str) -> StepResult:
+def _two_theta_refine(
+    scaled_expt: str,
+    scaled_refl: str,
+    work_dir: str,
+    tag: str,
+    extra_args: tuple[str, ...] = (),
+) -> StepResult:
     """dials.two_theta_refine on the final scaled data. output_files:
     refined_cell.cif/.p4p/.expt; descriptors unit_cell, unit_cell_sd (from
     the .cif -- see the module docstring)."""
@@ -95,6 +101,7 @@ def _two_theta_refine(scaled_expt: str, scaled_refl: str, work_dir: str, tag: st
             f"output.cif={out['refined_cell.cif']}",
             f"output.p4p={out['refined_cell.p4p']}",
             f"output.log={os.path.join(work_dir, f'{tag}_two_theta_refine.log')}",
+            *extra_args,
         ],
         work_dir,
     )
@@ -124,7 +131,12 @@ def two_theta_summary(result: StepResult) -> str:
 
 
 def _reindex_space_group(
-    scaled_expt: str, scaled_refl: str, work_dir: str, tag: str, space_group: str
+    scaled_expt: str,
+    scaled_refl: str,
+    work_dir: str,
+    tag: str,
+    space_group: str,
+    extra_args: tuple[str, ...] = (),
 ) -> StepResult:
     """The user's space group on the scaled data (replaces the absence check):
     output_files scaled.expt/refl as `<tag>_scaled_spacegroup.*`."""
@@ -139,6 +151,7 @@ def _reindex_space_group(
             f"output.experiments={out_expt}",
             f"output.reflections={out_refl}",
             f"output.log={os.path.join(work_dir, f'{tag}_reindex_space_group.log')}",
+            *extra_args,
         ],
         work_dir,
     )
@@ -188,7 +201,13 @@ def parse_optics(stdout: str, n: int) -> dict[str, Any]:
     }
 
 
-def _cluster_sweeps(symmetrized_expt: str, symmetrized_refl: str, work_dir: str, tag: str):
+def _cluster_sweeps(
+    symmetrized_expt: str,
+    symmetrized_refl: str,
+    work_dir: str,
+    tag: str,
+    extra_args: tuple[str, ...] = (),
+):
     """dials.correlation_matrix on cosym's output. Descriptor `sweep_clusters`
     (JSON-safe): `labels` (each experiment's image file, matrix order),
     `cc_matrix`, OPTICS `clusters`/`outliers` (positions into labels) and the
@@ -205,6 +224,7 @@ def _cluster_sweeps(symmetrized_expt: str, symmetrized_refl: str, work_dir: str,
             f"output.json={out_json}",
             f"output.html={out_html}",
             f"output.log={os.path.join(work_dir, f'{tag}_correlation_matrix.log')}",
+            *extra_args,
         ],
         work_dir,
     )

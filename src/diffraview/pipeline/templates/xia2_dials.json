@@ -25,13 +25,24 @@
    }
   },
   {
+   "id": "detect_blanks",
+   "kind": "detect_blanks",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 480,
+    "y": 0
+   }
+  },
+  {
    "id": "index",
    "kind": "index",
    "implementation": "dials",
    "params": {},
    "label": "",
    "ui": {
-    "x": 480,
+    "x": 720,
     "y": 0
    }
   },
@@ -42,7 +53,7 @@
    "params": {},
    "label": "",
    "ui": {
-    "x": 720,
+    "x": 960,
     "y": 0
    }
   },
@@ -53,7 +64,7 @@
    "params": {},
    "label": "",
    "ui": {
-    "x": 960,
+    "x": 1200,
     "y": 0
    }
   },
@@ -64,7 +75,7 @@
    "params": {},
    "label": "",
    "ui": {
-    "x": 1200,
+    "x": 1440,
     "y": 0
    }
   },
@@ -75,7 +86,40 @@
    "params": {},
    "label": "",
    "ui": {
-    "x": 1440,
+    "x": 1680,
+    "y": 0
+   }
+  },
+  {
+   "id": "estimate_resolution",
+   "kind": "estimate_resolution",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 1920,
+    "y": 0
+   }
+  },
+  {
+   "id": "space_group",
+   "kind": "space_group",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 2160,
+    "y": 0
+   }
+  },
+  {
+   "id": "two_theta_refine",
+   "kind": "two_theta_refine",
+   "implementation": "dials",
+   "params": {},
+   "label": "",
+   "ui": {
+    "x": 2400,
     "y": 0
    }
   },
@@ -86,7 +130,7 @@
    "params": {},
    "label": "",
    "ui": {
-    "x": 1680,
+    "x": 2640,
     "y": 0
    }
   }
@@ -101,12 +145,24 @@
   {
    "source": "find_spots",
    "source_slot": "experiments",
-   "target": "index",
+   "target": "detect_blanks",
    "target_slot": "experiments"
   },
   {
    "source": "find_spots",
    "source_slot": "reflections",
+   "target": "detect_blanks",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "detect_blanks",
+   "source_slot": "experiments",
+   "target": "index",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "detect_blanks",
+   "source_slot": "reflections",
    "target": "index",
    "target_slot": "reflections"
   },
@@ -135,27 +191,9 @@
    "target_slot": "reflections"
   },
   {
-   "source": "scale",
-   "source_slot": "experiments",
-   "target": "export_scaled",
-   "target_slot": "experiments"
-  },
-  {
-   "source": "scale",
-   "source_slot": "reflections",
-   "target": "export_scaled",
-   "target_slot": "reflections"
-  },
-  {
    "source": "integrate",
    "source_slot": "experiments",
    "target": "symmetry",
-   "target_slot": "experiments"
-  },
-  {
-   "source": "symmetry",
-   "source_slot": "experiments",
-   "target": "scale",
    "target_slot": "experiments"
   },
   {
@@ -166,8 +204,62 @@
   },
   {
    "source": "symmetry",
+   "source_slot": "experiments",
+   "target": "scale",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "symmetry",
    "source_slot": "reflections",
    "target": "scale",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "scale",
+   "source_slot": "experiments",
+   "target": "estimate_resolution",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "scale",
+   "source_slot": "reflections",
+   "target": "estimate_resolution",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "estimate_resolution",
+   "source_slot": "experiments",
+   "target": "space_group",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "estimate_resolution",
+   "source_slot": "reflections",
+   "target": "space_group",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "space_group",
+   "source_slot": "experiments",
+   "target": "two_theta_refine",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "space_group",
+   "source_slot": "reflections",
+   "target": "two_theta_refine",
+   "target_slot": "reflections"
+  },
+  {
+   "source": "two_theta_refine",
+   "source_slot": "experiments",
+   "target": "export_scaled",
+   "target_slot": "experiments"
+  },
+  {
+   "source": "two_theta_refine",
+   "source_slot": "reflections",
+   "target": "export_scaled",
    "target_slot": "reflections"
   }
  ],

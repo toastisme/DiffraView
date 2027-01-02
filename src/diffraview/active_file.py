@@ -6,6 +6,8 @@ import json
 from os import remove
 from os.path import basename, commonpath, dirname, isfile, join, realpath
 from typing import Dict
+from diffralib.params import command_line
+
 from . import utils
 from .algorithm_status import AlgorithmStatus
 from .app_types import SoftwareBackend, Status
@@ -412,9 +414,10 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         backend_name: SoftwareBackend | None = None,
         input_from: StepId | None = None,
         space_group: str = "",
+        options: dict | None = None,
     ) -> None:
         """Run a step; the result is in last_algorithm_status. space_group:
-        the known one, for cosym."""
+        the known one, for cosym; options: a xia2 step's (Backend.run_step)."""
         step = self.steps[step_id]
         try:
             backend = self.backend_for(backend_name)
@@ -443,6 +446,7 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
                 self.processing_dir,
                 self.experiment_type,
                 space_group=space_group,
+                options=self._extra_options(step_id, options),
             )
         except asyncio.CancelledError:
             self.last_algorithm_status = AlgorithmStatus.cancelled
@@ -478,6 +482,17 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
             )
         self._post_process_algorithm(step_id, step.args)
         self._save_manifest()
+
+    def _extra_options(self, step_id: StepId, options: dict | None) -> dict | None:
+        """options, with Resolution Cutoff's second scale: the scale step's run."""
+        if step_id != StepId.ESTIMATE_RESOLUTION:
+            return options
+        scale = self.steps[StepId.SCALE]
+        inputs = self.step_inputs(StepId.SCALE)
+        if scale.backend != SoftwareBackend.DIALS or inputs is None:
+            return options
+        argv = ["dials.scale", inputs.expt, inputs.refl, *command_line(scale.args)]
+        return {**(options or {}), "rescale": argv}
 
     def safe_args(self, step_id: StepId) -> dict:
         """step_id's recorded args, without any its backend would refuse to run."""
@@ -556,6 +571,21 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
         name = self.backend_for(step.backend).report_file(step_id, self.experiment_type)
         path = join(self._step_folder(step), name) if name else None
         return path if path is not None and isfile(path) else None
+
+    def add_log_notes(self, step_id: StepId, notes: list[str]) -> None:
+        """Lines at the head of the step's log, and its first log file (kept
+        when the folder is reopened)."""
+        step = self.steps[step_id]
+        head = "\n".join(notes) + "\n\n"
+        step.log = utils.get_formatted_text("\n".join(notes) + "\n") + step.log
+        for log_file in self.backend_for(step.backend).log_files(step_id, self.experiment_type):
+            path = join(self._step_folder(step), log_file)
+            if isfile(path):
+                with open(path) as f:
+                    text = f.read()
+                with open(path, "w") as f:
+                    f.write(head + text)
+                break
 
     def get_step_log(self, step_id: StepId) -> str:
         """

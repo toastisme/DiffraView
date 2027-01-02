@@ -21,7 +21,10 @@ import { RotationScaleTab } from "@/components/rotation/RotationScaleTab"
 import { RotationExportTab } from "@/components/rotation/RotationExportTab"
 import { RotationSymmetryTab } from "@/components/rotation/RotationSymmetryTab"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
-import { IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust, faScaleBalanced, faCode, faSave, faShapes } from '@fortawesome/free-solid-svg-icons';
+import { IconDefinition, faImages, faDotCircle, faAreaChart, faTh, faAdjust, faScaleBalanced, faCode, faSave, faShapes, faGaugeHigh, faEyeSlash, faCrosshairs, faCheckDouble, faSitemap, faRulerHorizontal, faCubes, faBullseye } from '@fortawesome/free-solid-svg-icons';
+import { RotationExtraStepTab } from "@/components/rotation/RotationExtraStepTab"
+import { useRotationExtraStepContext } from "@/contexts/rotation/RotationExtraStepContexts"
+import { ExtraStepName } from "@/lib/protocol"
 import { TabLoadingIndicator } from "@/components/ui/TabLoadingIndicator"
 import { useRootContext } from "@/contexts/RootContext"
 import { useImportContext } from "@/contexts/ImportContext";
@@ -34,16 +37,29 @@ import { useRotationExportContext } from "@/contexts/rotation/RotationExportCont
 import { useRotationSymmetryContext } from "@/contexts/rotation/RotationSymmetryContext"
 import { Status, DefaultAlgorithmContextType } from "@/types";
 
-type StepTabName = "find_spots" | "index" | "refine" | "integrate" | "symmetry" | "scale" | "export_scaled";
+type StepTabName = "find_spots" | "index" | "refine" | "integrate" | "symmetry" | "scale" | "export_scaled" | ExtraStepName;
+
+const extraTab = (step: ExtraStepName): ComponentType => {
+  const Tab = () => <RotationExtraStepTab step={step} />;
+  return Tab;
+};
 
 // Step tabs, shown in the pipeline's order (one per pipeline node)
 const STEP_TABS: { step: StepTabName; value: string; label: string; icon: IconDefinition; Tab: ComponentType }[] = [
+  { step: "estimate_gain", value: "estimate-gain", label: "Estimate Gain", icon: faGaugeHigh, Tab: extraTab("estimate_gain") },
   { step: "find_spots", value: "find-spots", label: "Find Spots", icon: faDotCircle, Tab: RotationFindSpotsTab },
+  { step: "detect_blanks", value: "detect-blanks", label: "Blank Images", icon: faEyeSlash, Tab: extraTab("detect_blanks") },
+  { step: "search_beam_position", value: "search-beam-position", label: "Beam Position", icon: faCrosshairs, Tab: extraTab("search_beam_position") },
   { step: "index", value: "index", label: "Index", icon: faTh, Tab: RotationIndexTab },
+  { step: "check_indexing_symmetry", value: "check-indexing-symmetry", label: "Check Indexing", icon: faCheckDouble, Tab: extraTab("check_indexing_symmetry") },
   { step: "refine", value: "refine", label: "Refine", icon: faAdjust, Tab: RotationRefineTab },
   { step: "integrate", value: "integrate", label: "Integrate", icon: faAreaChart, Tab: RotationIntegrateTab },
   { step: "symmetry", value: "symmetry", label: "Symmetry", icon: faShapes, Tab: RotationSymmetryTab },
+  { step: "cluster", value: "cluster", label: "Cluster Sweeps", icon: faSitemap, Tab: extraTab("cluster") },
   { step: "scale", value: "scale", label: "Scale", icon: faScaleBalanced, Tab: RotationScaleTab },
+  { step: "estimate_resolution", value: "estimate-resolution", label: "Resolution Cutoff", icon: faRulerHorizontal, Tab: extraTab("estimate_resolution") },
+  { step: "space_group", value: "space-group", label: "Space Group", icon: faCubes, Tab: extraTab("space_group") },
+  { step: "two_theta_refine", value: "two-theta-refine", label: "Refine Cell (2θ)", icon: faBullseye, Tab: extraTab("two_theta_refine") },
   { step: "export_scaled", value: "export", label: "Export", icon: faSave, Tab: RotationExportTab },
 ];
 
@@ -138,6 +154,14 @@ export function RotationAlgorithmTabs() {
     symmetry: useRotationSymmetryContext(),
     scale: useRotationScaleContext(),
     export_scaled: useRotationExportContext(),
+    estimate_gain: useRotationExtraStepContext("estimate_gain"),
+    detect_blanks: useRotationExtraStepContext("detect_blanks"),
+    search_beam_position: useRotationExtraStepContext("search_beam_position"),
+    check_indexing_symmetry: useRotationExtraStepContext("check_indexing_symmetry"),
+    cluster: useRotationExtraStepContext("cluster"),
+    estimate_resolution: useRotationExtraStepContext("estimate_resolution"),
+    space_group: useRotationExtraStepContext("space_group"),
+    two_theta_refine: useRotationExtraStepContext("two_theta_refine"),
   };
 
   // Running a failed node's step from its tab clears its failure

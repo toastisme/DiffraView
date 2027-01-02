@@ -32,6 +32,7 @@ from ..processing.manifest import (
     pipeline_steps,
     step_kind,
 )
+from .extra_steps import EXTRA_STEPS
 
 # Scripts custom nodes can run: only those in the source tree
 SCRIPTS_DIR = os.path.join(
@@ -42,8 +43,24 @@ IMPORT = "import"
 
 # The steps the engine runs: spot finding, then any prefix of the later steps
 # (symmetry may be left out: the P1 data is scaled)
-CHAIN_STEPS = ["spotfinder", "indexer", "refiner", "integrator", "symmetry", "scaler", "exporter"]
-_ROTATION_OPTIONAL = {"symmetry"}
+CHAIN_STEPS = [
+    "estimate_gain",
+    "spotfinder",
+    "detect_blanks",
+    "search_beam_position",
+    "indexer",
+    "check_indexing_symmetry",
+    "refiner",
+    "integrator",
+    "symmetry",
+    "cluster",
+    "scaler",
+    "estimate_resolution",
+    "space_group",
+    "two_theta_refine",
+    "exporter",
+]
+_ROTATION_OPTIONAL = {"symmetry", *EXTRA_STEPS}
 # TOF data's (README "TOF pipelines"); cosym, lambda_norm and scale may be left out
 TOF_CHAIN_STEPS = [
     "spotfinder",
@@ -76,6 +93,14 @@ _LABELS = {
     "lambda_norm": "Wavelength Normalisation",
     "scaler": "Scaling",
     "exporter": "Export",
+    "estimate_gain": "Estimate Gain",
+    "detect_blanks": "Blank Images",
+    "search_beam_position": "Search Beam Position",
+    "check_indexing_symmetry": "Check Indexing Symmetry",
+    "cluster": "Cluster Sweeps",
+    "estimate_resolution": "Resolution Cutoff",
+    "space_group": "Space Group",
+    "two_theta_refine": "Refine Cell (2θ)",
 }
 
 # The flow graph's node types, as saved in older graph files -> (step name, program)
@@ -220,7 +245,8 @@ def check_pipeline(
         optional.add("refiner")
     chain = [s for s in chain if s in steps or s not in optional]
     if steps != chain[: len(steps)]:
-        later = " -> ".join(_LABELS[s] for s in chain_steps_for(experiment_type)[1:])
+        main = chain_steps_for(experiment_type)
+        later = " -> ".join(_LABELS[s] for s in main[main.index("spotfinder") + 1 :])
         raise ValueError(
             f"Unsupported pipeline shape {[_LABELS[s] for s in steps]!r} — only Spot "
             f"Finding, optionally followed in order by any prefix of {later}, is "
@@ -228,7 +254,8 @@ def check_pipeline(
             + (
                 "Symmetry, Wavelength Normalisation and Scaling may be left out)."
                 if experiment_type == ExperimentType.TOF
-                else "Symmetry may be left out; XDS integration needs no Refinement)."
+                else "Symmetry and the xia2 steps around the main ones may be left out; "
+                "XDS integration needs no Refinement)."
             )
         )
     ids = [node_id(step) for step in steps]

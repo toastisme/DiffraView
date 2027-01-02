@@ -90,6 +90,21 @@ _FILES: dict[tuple[StepKind, str], _Files] = {
         "dials.merge.log", {"hkl": "merged.mtz", "report": "dials.merge.html"}
     ),
     (StepKind.EXPORT, "dials.export"): _Files("dials.export.log"),
+    # The xia2 steps around the main ones; DiffraView runs them itself
+    (StepKind.ESTIMATE_GAIN, "dials.estimate_gain"): _Files("dials.estimate_gain.log"),
+    (StepKind.DETECT_BLANKS, "dials.detect_blanks"): _Files("dials.detect_blanks.log"),
+    (StepKind.SEARCH_BEAM_POSITION, "dials.search_beam_position"): _Files(
+        "dials.search_beam_position.log"
+    ),
+    (StepKind.CHECK_INDEXING_SYMMETRY, "dials.check_indexing_symmetry"): _Files(
+        "dials.check_indexing_symmetry.log"
+    ),
+    (StepKind.CLUSTER, "dials.correlation_matrix"): _Files("dials.correlation_matrix.log"),
+    (StepKind.ESTIMATE_RESOLUTION, "dials.estimate_resolution"): _Files(
+        "dials.estimate_resolution.log"
+    ),
+    (StepKind.SPACE_GROUP, "dials.symmetry"): _Files("dials.space_group.log"),
+    (StepKind.TWO_THETA_REFINE, "dials.two_theta_refine"): _Files("dials.two_theta_refine.log"),
 }
 
 

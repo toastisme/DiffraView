@@ -236,6 +236,14 @@ V1_STEPS: dict[str, tuple[StepKind, Stage | None, Stage | None]] = {
     "export_scaled": (StepKind.EXPORT, Stage.SCALED, Stage.SCALED),
     "merge": (StepKind.MERGE, Stage.SCALED, Stage.SCALED),
     "export": (StepKind.EXPORT, Stage.INTEGRATED, Stage.INTEGRATED),
+    "estimate_gain": (StepKind.ESTIMATE_GAIN, Stage.IMPORTED, None),
+    "detect_blanks": (StepKind.DETECT_BLANKS, Stage.IMPORTED, Stage.STRONG),
+    "search_beam_position": (StepKind.SEARCH_BEAM_POSITION, Stage.IMPORTED, Stage.STRONG),
+    "check_indexing_symmetry": (StepKind.CHECK_INDEXING_SYMMETRY, Stage.INDEXED, Stage.INDEXED),
+    "cluster": (StepKind.CLUSTER, Stage.SYMMETRISED, Stage.SYMMETRISED),
+    "estimate_resolution": (StepKind.ESTIMATE_RESOLUTION, Stage.SCALED, Stage.SCALED),
+    "space_group": (StepKind.SPACE_GROUP, Stage.SCALED, Stage.SCALED),
+    "two_theta_refine": (StepKind.TWO_THETA_REFINE, Stage.SCALED, Stage.SCALED),
 }
 
 V1_KEYS = {"version", "steps"}
