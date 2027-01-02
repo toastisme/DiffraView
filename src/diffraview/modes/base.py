@@ -115,7 +115,8 @@ class ExperimentMode:
         """
         raise NotImplementedError
 
-    def hidden_params(self, step_id: StepId) -> tuple[str, ...]:
+    @classmethod
+    def hidden_params(cls, step_id: StepId) -> tuple[str, ...]:
         """Path prefixes of step_id's parameters not offered in its option search."""
         raise NotImplementedError
 

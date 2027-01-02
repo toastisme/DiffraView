@@ -254,19 +254,20 @@ _FINAL = [f"output.experiments={SYMMETRIZED[0]}", f"output.reflections={SYMMETRI
 
 
 def symmetry_commands(
-    expt: str, refl: str, params: dict[str, str], space_group: str
+    expt: str, refl: str, params: dict[str, str], space_group: str, cwd: str = ""
 ) -> tuple[list[list[str]], list[str]]:
     """
     The symmetry step's commands (before absences_command, if needs_absences)
     and notes; the first logs to SYMMETRY_LOG, which the step's whole output
     replaces (write_symmetry_log). Several runs: dials.cosym (with the known space group's
     acentric Laue group), then dials.reindex to the known space group. One
-    run: dials.reindex or dials.symmetry. params are dials.cosym's.
+    run: dials.reindex or dials.symmetry. params are dials.cosym's. Relative
+    paths are in cwd.
     """
     from diffralib.params import command_line
 
     log = f"output.log={SYMMETRY_LOG}"
-    if n_experiments(expt) == 1:
+    if n_experiments(os.path.join(cwd, expt)) == 1:
         notes = ["[symmetry] one run: dials.cosym needs several, so dials.symmetry"]
         if space_group:
             return [["dials.reindex", expt, refl, f"space_group={space_group}", log, *_FINAL]], notes

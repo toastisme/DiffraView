@@ -1,5 +1,5 @@
 import React, { ReactNode, createContext, useState, useContext } from 'react';
-import { Status, DefaultAlgorithmContextType } from '@/types'
+import { Status, DefaultAlgorithmContextType, AdvancedOption, ParamDefinition } from '@/types'
 
 export interface ToFLaueRefineContextType extends DefaultAlgorithmContextType {
   optimizePanelsSeparately: boolean;
@@ -14,8 +14,10 @@ export interface ToFLaueRefineContextType extends DefaultAlgorithmContextType {
   setDetectorFix: React.Dispatch<React.SetStateAction<string>>;
   goniometerFix: string;
   setGoniometerFix: React.Dispatch<React.SetStateAction<string>>;
-  advancedOptions: string;
-  setAdvancedOptions: React.Dispatch<React.SetStateAction<string>>;
+  advancedOptions: AdvancedOption[];
+  setAdvancedOptions: React.Dispatch<React.SetStateAction<AdvancedOption[]>>;
+  // Parameters the advanced option search offers; null until requested
+  advancedDefinitions: ParamDefinition[] | null;
 }
 
 const ToFLaueRefineContext = createContext<ToFLaueRefineContextType | undefined>(undefined);
@@ -32,7 +34,8 @@ export const ToFLaueRefineProvider = ({ children }: { children: ReactNode }) => 
   const [crystalFix, setCrystalFix] = useState<string>("none");
   const [detectorFix, setDetectorFix] = useState<string>("none");
   const [goniometerFix, setGoniometerFix] = useState<string>("all");
-  const [advancedOptions, setAdvancedOptions] = useState<string>("");
+  const [advancedOptions, setAdvancedOptions] = useState<AdvancedOption[]>([]);
+  const [advancedDefinitions, setAdvancedDefinitions] = useState<ParamDefinition[] | null>(null);
 
   const updateStatus = (status: string) => {
 	const s = status as Status;
@@ -51,6 +54,7 @@ export const ToFLaueRefineProvider = ({ children }: { children: ReactNode }) => 
   "detectorFix": setDetectorFix,
   "goniometerFix": setGoniometerFix,
   "advancedOptions": setAdvancedOptions,
+  "advancedDefinitions": setAdvancedDefinitions,
   }
 
   const reset = () => {
@@ -64,7 +68,8 @@ export const ToFLaueRefineProvider = ({ children }: { children: ReactNode }) => 
   setDetectorFix("none");
   setGoniometerFix("all");
   setOptimizePanelsSeparately(false);
-  setAdvancedOptions("");
+  setAdvancedOptions([]);
+  setAdvancedDefinitions(null);
   }
 
   const updateParams = (params: Record<string, any>) => {
@@ -111,6 +116,7 @@ export const ToFLaueRefineProvider = ({ children }: { children: ReactNode }) => 
     setGoniometerFix,
     advancedOptions,
     setAdvancedOptions,
+    advancedDefinitions,
       }}
     >
       {children}

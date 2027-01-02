@@ -331,7 +331,7 @@ def test_tab_params_from_recorded_args(processing_dir):
         "find_spots", af.safe_args(StepId.FIND_SPOTS), None, af.experiment_type
     )
     # The mask is the tab's Use Mask switch
-    assert find_spots == {"gain": "1.7", "advancedOptions": ""}
+    assert find_spots == {"gain": "1.7", "advancedOptions": []}
 
 
 def test_cohort_files_kept_and_logs_read(processing_dir, tmp_path):

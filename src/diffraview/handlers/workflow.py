@@ -8,13 +8,14 @@ from dataclasses import dataclass
 from diffralib.dials.backend import INTEGRATE_MASK_ARG
 
 from ..algorithm_status import AlgorithmStatus
-from ..app_types import SoftwareBackend, Status
+from ..app_types import ExperimentType, SoftwareBackend, Status
 from ..backends import get_backend
 from ..backends.dials.phil import (
     PHIL_TABS,
     find_spots_phil_with_scan_range,
     params_from_phil,
 )
+from ..modes import mode_class
 from ..dialogs import PHIL_WILDCARD, select_paths, select_save_path
 from ..protocol import CAPABILITIES
 from ..processing.steps import KEEP_CURRENT_FILES, StepId, StepOutputs
@@ -131,6 +132,8 @@ class WorkflowHandlers:
             self.clean_up_after_task()
             return
         finished = algorithm_status == AlgorithmStatus.finished
+        # A last streamed (shortened) log would replace the final one
+        self.stop_log_stream()
 
         kwargs = {}
         if step_id == StepId.INTEGRATE:
@@ -529,14 +532,27 @@ class WorkflowHandlers:
             "root", {"userMessage": f"Saved Phil file to {filepath}"}
         )
 
-    @command("workflow.param_definitions", run=Run.INLINE, requires="param_search")
+    @command("workflow.param_definitions", run=Run.INLINE)
     async def send_param_definitions(self, msg):
-        """Parameters the step's option search offers (README "Advanced options")."""
+        """Parameters the step's option search offers (README "Advanced options"):
+        for the open dataset, else (before import) the pipeline's data type."""
         step_id = _step(msg)
         active_file = self.file_manager.selected_file
-        backend = active_file.backend_for(msg.get("backend"))
+        if active_file is not None and active_file.mode is not None:
+            experiment_type = active_file.experiment_type
+            mode = type(active_file.mode)
+            backend = active_file.backend_for(msg.get("backend"))
+        else:
+            try:
+                experiment_type = ExperimentType(msg.get("experimentType") or "ROTATION")
+                mode = mode_class(experiment_type)
+                backend = get_backend(SoftwareBackend(msg.get("backend") or "DIALS"))
+            except (ValueError, NotImplementedError):
+                return
+        if "param_search" not in mode.features:
+            return
         definitions = backend.param_definitions(
-            step_id, active_file.experiment_type, active_file.mode.hidden_params(step_id)
+            step_id, experiment_type, mode.hidden_params(step_id)
         )
         await self.update_state(
             self.step_target(step_id), {"advancedDefinitions": definitions}

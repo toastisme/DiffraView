@@ -153,6 +153,7 @@ async def _run_symmetry(
         lib.relative_to(inputs.refl, processing_dir),
         args,
         space_group,
+        processing_dir,
     )
     for i in range(len(commands) + tof_steps.needs_absences(commands)):
         argv = commands[i] if i < len(commands) else tof_steps.absences_command(processing_dir)

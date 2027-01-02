@@ -89,7 +89,7 @@ def test_cancel_find_spots(server, sxd_nacl_nxs, tmp_path):
     )
     updates = [(gui_key(m), m.get("params", {}).get("status")) for m in msgs]
     assert ("find_spots", "Default") in updates
-    assert reply == {"advancedOptions": ""}
+    assert reply == {"advancedOptions": []}
     # Process checks need psutil or Linux /proc
     if running is not None:
         assert running, "find_spots was not running when cancelled"

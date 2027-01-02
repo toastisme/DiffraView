@@ -304,12 +304,13 @@ class TemplateTests(unittest.TestCase):
         steps = pipeline_steps(check_pipeline(graph, check_installed=False))
         self.assertEqual(steps[-3:], ["integrator", "scaler", "exporter"])
         # An older graph file gets the node back, later nodes moved right
+        scale_x = graph.node("scale").ui["x"]
         self.assertTrue(add_symmetry_node(graph))
         self.assertEqual(pipeline_steps(check_pipeline(graph, False)), pipeline_steps(
             check_pipeline(load_template("xia2_dials", False), False)
         ))
-        self.assertEqual(graph.node("symmetry").ui["x"], 1200)
-        self.assertEqual(graph.node("scale").ui["x"], 1440)
+        self.assertEqual(graph.node("symmetry").ui["x"], scale_x)
+        self.assertEqual(graph.node("scale").ui["x"], scale_x + 240)
         self.assertFalse(add_symmetry_node(graph))
         self.assertFalse(add_symmetry_node(load_template("xia2_xds", False)))
         self.assertFalse(add_symmetry_node(load_template("tof_dials", False)))

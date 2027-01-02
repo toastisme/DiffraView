@@ -32,7 +32,8 @@ import { BackendParams, useStepBackend } from "@/components/BackendParams"
 import { useExperimentViewerContext } from "@/contexts/ExperimentViewerContext"
 import { useToFLaueIntegrateContext } from "@/contexts/tof_laue/ToFLaueIntegrateContext"
 import { Status } from "@/types"
-import { isNumber, isInt, advancedOptionsToPhil } from "@/utils"
+import { isNumber, isInt, advancedOptionsPhil } from "@/utils"
+import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { useTheme } from "@/hooks/useTheme";
 import { integrateArgs } from "./tofLaueStepArgs";
@@ -83,6 +84,7 @@ export function ToFLaueIntegrateTab() {
     setBackgroundModel,
     advancedOptions,
     setAdvancedOptions,
+    advancedDefinitions,
     useMask,
     setUseMask,
     minTOF,
@@ -231,7 +233,7 @@ export function ToFLaueIntegrateTab() {
   const getAlgorithmOptions = () => integrateArgs(integrateState);
 
   const buildPhilContent = (): string => {
-    const advPhil = advancedOptionsToPhil(advancedOptions);
+    const advPhil = advancedOptionsPhil(advancedOptions);
 
     return [
       `method = ${integrateMethod}`,
@@ -554,10 +556,13 @@ export function ToFLaueIntegrateTab() {
             <Label htmlFor="tof_laue_integrate_use_mask">Use Mask</Label>
           </div>
         )}
-        <div className="space-y-1">
-          <Label>Advanced Options</Label>
-          <Input value={advancedOptions} onChange={(e) => setAdvancedOptions(e.target.value)} placeholder="See Documentation for full list of options" />
-        </div>
+        <AdvancedOptionsSearch
+          step="integrate"
+          enabled={integrateState.enabled}
+          definitions={advancedDefinitions}
+          options={advancedOptions}
+          onChange={setAdvancedOptions}
+        />
         </>)}
       </CardHeader>
       <CardContent className="flex-1 flex flex-col overflow-hidden">

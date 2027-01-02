@@ -53,17 +53,47 @@ def diffraview_home(tmp_path_factory):
     return home
 
 
+class ServerProcess:
+    """The test session's WebSocket server."""
+
+    def __init__(self):
+        self.proc = None
+        self.start()
+
+    @property
+    def pid(self):
+        return self.proc.pid
+
+    def start(self):
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "diffraview.server", "127.0.0.1", str(SERVER_PORT)],
+            cwd=Path(__file__).parent.parent,
+        )
+        time.sleep(3)
+
+    def stop(self):
+        self.proc.terminate()
+        self.proc.wait()
+
+    def restart(self):
+        self.stop()
+        self.start()
+
+
 @pytest.fixture(scope="session")
 def server(diffraview_home):
     """Start the WebSocket server for the duration of the test session."""
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "diffraview.server", "127.0.0.1", str(SERVER_PORT)],
-        cwd=Path(__file__).parent.parent,
-    )
-    time.sleep(3)
+    proc = ServerProcess()
     yield proc
-    proc.terminate()
-    proc.wait()
+    proc.stop()
+
+
+@pytest.fixture
+def fresh_server(server):
+    """The server restarted, with no datasets open (pipelines are locked to an
+    open dataset's type)."""
+    server.restart()
+    return server
 
 
 @pytest.fixture(scope="session")

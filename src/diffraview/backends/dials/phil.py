@@ -235,6 +235,13 @@ _ROTATION_PROGRAMS = {
     "merge": "dials.merge",
 }
 
+_TOF_PROGRAMS = {
+    **_ROTATION_PROGRAMS,
+    "integrate": "dials.tof_integrate",
+    "cosym": "dials.cosym",
+    "lambda_norm": "dials.lambda_norm",
+}
+
 # Rotation params set by a switch
 _ROTATION_BOOL_PARAMS = (
     "jointIndexing",
@@ -274,11 +281,6 @@ def tab_phil_keys(tab: str, experiment_type=None) -> list[str]:
     if experiment_type == ExperimentType.ROTATION:
         return list(ROTATION_PHIL_KEY_MAPS.get(tab) or PHIL_KEY_MAPS.get(tab, {}))
     return list(PHIL_KEY_MAPS.get(tab, {}))
-
-
-def parse_phil(content: str) -> dict[str, str]:
-    """Flatten nested Phil content to {dotted.key: value}."""
-    return dict(parse_phil_items(content))
 
 
 def parse_phil_items(content: str) -> list[tuple[str, str]]:
@@ -358,9 +360,9 @@ def params_from_phil(
     key_map = PHIL_KEY_MAPS[tab]
     special = _SPECIAL_KEYS.get(tab)
     params = {}
-    advanced_parts = []
+    advanced = []
 
-    for phil_key, value in parse_phil(content).items():
+    for phil_key, value in parse_phil_items(content):
         if phil_key in key_map:
             context_key = key_map[phil_key]
             if context_key in _BOOL_PARAMS:
@@ -373,7 +375,7 @@ def params_from_phil(
                 continue
         except (KeyError, ValueError, ZeroDivisionError, AttributeError):
             pass
-        advanced_parts.append(f"{phil_key}={value}")
+        advanced.append((phil_key, value))
 
     if tab == "integrate":
         if "vanadiumRun" in params or "emptyRun" in params:
@@ -382,7 +384,7 @@ def params_from_phil(
             params["applyIncidentSpectrum"] = True
             params["applySphericalAbsorption"] = True
 
-    params["advancedOptions"] = " ".join(advanced_parts)
+    params["advancedOptions"] = _advanced_options(_TOF_PROGRAMS[tab], advanced)
     return params
 
 
@@ -416,14 +418,15 @@ def _rotation_params_from_phil(tab: str, content: str) -> dict:
             params[context_key] = _ROTATION_NONE_VALUES.get(context_key, "")
         else:
             params[context_key] = value
-    # Keys DIALS does not know are kept, so the tab can show them as invalid
-    command = _ROTATION_PROGRAMS[tab]
-    params["advancedOptions"] = [
-        {"path": full_path(command, k) or k, "value": v} for k, v in advanced
-    ]
+    params["advancedOptions"] = _advanced_options(_ROTATION_PROGRAMS[tab], advanced)
     if tab in _EXPORT_TYPES:
         params["exportType"] = _EXPORT_TYPES[tab]
     return params
+
+
+def _advanced_options(command: str, items: list[tuple[str, str]]) -> list[dict]:
+    # Keys DIALS does not know are kept, so the tab can show them as invalid
+    return [{"path": full_path(command, k) or k, "value": v} for k, v in items]
 
 
 def find_spots_phil_with_scan_range(content: str, tof_range, file_manager) -> str:

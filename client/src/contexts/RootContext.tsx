@@ -419,8 +419,10 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
       console.log('Frontend opened connection to server');
       serverConnected.current = true;
       if (serverWS.current?.readyState === WebSocket.OPEN) {
+        // restore: the server's open dataset, after a reload
         serverWS.current?.send(serverMessage("session.connect", {
-          "id": "gui"
+          "id": "gui",
+          "restore": true,
         }));
         for (const request of PIPELINE_LISTS) {
           const payload = request === "pipeline.node_types" ? { experimentType: dataTypeRef.current } : {};
@@ -467,11 +469,12 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   };
 
   // Algorithm tab targets (find_spots, ...) go to the loaded mode's contexts
+  // (before import, those of the pipeline's data type)
   const stateUpdater = (target: StateTarget) => {
     if (target in stateUpdaters) {
       return stateUpdaters[target];
     }
-    const mode = modeName(experimentTypeRef.current);
+    const mode = modeName(experimentTypeRef.current ?? dataTypeRef.current);
     return mode === null ? undefined : modeStates[mode].updaters[target];
   };
 

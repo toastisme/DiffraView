@@ -55,6 +55,8 @@ async function tabNames(page: Page): Promise<string[]> {
 test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline Report", async ({ page }) => {
   test.setTimeout(600_000);
   await page.goto(`/?port=${SERVER_PORT}`);
+  // No dataset left open by an earlier test (a reload restores it)
+  await sendToServer(page, "file.close_all", {});
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
 
   // The Pipeline view first: Pipeline Setup, the graph and the output
@@ -155,6 +157,8 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
 
 test("Load Pipeline offers xia2 templates, then a file", async ({ page }) => {
   await page.goto(`/?port=${SERVER_PORT}`);
+  // No dataset left open by an earlier test (a reload restores it)
+  await sendToServer(page, "file.close_all", {});
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
   await page.getByTestId("load-pipeline").click();
   const items = page.getByTestId("load-pipeline-menu").getByRole("button");
@@ -185,6 +189,8 @@ test("Load Pipeline offers xia2 templates, then a file", async ({ page }) => {
 test("Import needs a processing folder, then imports on Import", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto(`/?port=${SERVER_PORT}`);
+  // No dataset left open by an earlier test (a reload restores it)
+  await sendToServer(page, "file.close_all", {});
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
   await page.waitForTimeout(2000); // the viewers connect
   await view(page, "details");
@@ -222,6 +228,8 @@ test("A pipeline saved with its inputs asks to use them when loaded", async ({ p
   }));
 
   await page.goto(`/?port=${SERVER_PORT}`);
+  // No dataset left open by an earlier test (a reload restores it)
+  await sendToServer(page, "file.close_all", {});
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
   await page.waitForTimeout(2000);
   await sendToServer(page, "file.set_processing_dir", { path: "" });
@@ -266,6 +274,8 @@ test("Run after a failed run offers to resume from the failed step", async ({ pa
   }));
 
   await page.goto(`/?port=${SERVER_PORT}`);
+  // No dataset left open by an earlier test (a reload restores it)
+  await sendToServer(page, "file.close_all", {});
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
   await page.waitForTimeout(2000);
   await sendToServer(page, "pipeline.load_graph", { paths: [pipelinePath] });
@@ -277,8 +287,9 @@ test("Run after a failed run offers to resume from the failed step", async ({ pa
   const detach = page.getByRole("button", { name: "Detach" });
   if (await detach.isVisible()) await detach.click();
 
-  // Imports make their own folders too
-  const runFolders = () => fs.readdirSync(resumeDir).filter((n) => n.startsWith("dv_")).length;
+  // Made by the first run (imports make their own folders too)
+  const runFolders = () =>
+    fs.existsSync(resumeDir) ? fs.readdirSync(resumeDir).filter((n) => n.startsWith("dv_")).length : 0;
   const before = runFolders();
 
   // A cell the data doesn't have: indexing fails

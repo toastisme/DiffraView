@@ -128,7 +128,8 @@ class Client:
 
 
 @contextlib.asynccontextmanager
-async def connected_client():
+async def connected_client(restore=False):
+    """restore: the GUI asks for the open dataset, as the client does after a reload."""
     async with websockets.connect(SERVER_URI, max_size=None) as gui:
         viewers = {
             vid: await websockets.connect(SERVER_URI, max_size=None)
@@ -142,13 +143,26 @@ async def connected_client():
                         {
                             "channel": "server",
                             "type": "session.connect",
-                            "payload": {"id": conn_id},
+                            "payload": {"id": conn_id, **({"restore": True} if restore and conn_id == "gui" else {})},
                         }
                     )
                 )
             yield client
         finally:
             await client.close()
+
+
+def step_finished(target):
+    """Condition: the step's final state (not a streamed log)."""
+
+    def check(gui_msgs, viewer_msgs):
+        return any(
+            gui_key(m) == target and m["params"].get("status") in ("Default", "Failed")
+            for m in gui_msgs
+            if isinstance(m.get("params"), dict)
+        )
+
+    return check
 
 
 def state_seen(target, has=None, **params):
@@ -645,18 +659,20 @@ async def run_pipeline(nxs_path, work_dir):
         # One run: cosym's step runs dials.symmetry (systematic absences)
         msgs = await c.run_until_quiet(
             "workflow.run",
-            until=state_seen("cosym", has="log"),
+            until=step_finished("cosym"),
             step="cosym",
             args={"normalisation": "ml_iso"},
         )
         results["cosym"] = summarise(*msgs)
         assert "dials.symmetry" in last_params(msgs[0], "cosym")["log"]
-        assert last_params(msgs[0], "export_scaled")["enabled"]
+        # Export was enabled by integrate
+        assert last_params(msgs[0], "lambda_norm")["enabled"]
+        assert last_params(msgs[0], "scale")["enabled"]
 
         # Export reads the latest files there are (cosym's: one run can't be scaled)
         msgs = await c.run_until_quiet(
             "workflow.run",
-            until=state_seen("export_scaled", has="log"),
+            until=step_finished("export_scaled"),
             step="export_scaled",
             args={
                 "format": "shelx",

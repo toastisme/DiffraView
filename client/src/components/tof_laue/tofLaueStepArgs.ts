@@ -1,25 +1,18 @@
 // The DIALS args each TOF/Laue step tab runs with, built from its context.
 // Used to run the step and to set its pipeline node's params.
 
-export type StepArgs = Record<string, string>;
+import { AdvancedOption } from "@/types"
+import { withAdvancedOptions } from "@/utils"
 
-// "key=value key=value", which override the tab's own args
-function withAdvanced(args: StepArgs, advancedOptions: string): StepArgs {
-  advancedOptions.split(" ").forEach((pair) => {
-    const [key, value] = pair.split("=");
-    if (key && value !== undefined) {
-      args[key] = value;
-    }
-  });
-  return args;
-}
+// A parameter given more than once is a list
+export type StepArgs = Record<string, string | string[]>;
 
 export function findSpotsArgs(s: {
   algorithm: string; iQR: string; nBins: string; blur: string; gain: string; sigmaStrong: string;
   sigmaBackground: string; globalThreshold: string; kernelSize: string; minLocal: string;
-  advancedOptions: string;
+  advancedOptions: AdvancedOption[];
 }): StepArgs {
-  const args: StepArgs = {};
+  const args: Record<string, string> = {};
   if (s.algorithm === "radial_profile") {
     args["threshold.algorithm"] = "radial_profile";
     args["radial_profile.n_iqr"] = s.iQR || "6";
@@ -36,14 +29,14 @@ export function findSpotsArgs(s: {
     args["kernel_size"] = s.kernelSize || "3,3";
     args["min_local"] = s.minLocal || "2";
   }
-  return withAdvanced(args, s.advancedOptions);
+  return withAdvancedOptions(args, s.advancedOptions);
 }
 
 export function indexArgs(s: {
   initialUnitCell: string; initialSpacegroup: string; hKLTolerance: string; indexingMethod: string;
-  outlierAlgorithm: string; jointIndexing: boolean; advancedOptions: string;
+  outlierAlgorithm: string; jointIndexing: boolean; advancedOptions: AdvancedOption[];
 }, optimizePanelsSeparately: boolean): StepArgs {
-  return withAdvanced({
+  return withAdvancedOptions({
     "unit_cell": s.initialUnitCell || "None",
     "space_group": s.initialSpacegroup || "None",
     "indexing.index_assignment.simple.hkl_tolerance": s.hKLTolerance,
@@ -56,9 +49,9 @@ export function indexArgs(s: {
 
 export function refineArgs(s: {
   beamFix: string; crystalFix: string; detectorFix: string; goniometerFix: string;
-  outlierAlgorithm: string; optimizePanelsSeparately: boolean; advancedOptions: string;
+  outlierAlgorithm: string; optimizePanelsSeparately: boolean; advancedOptions: AdvancedOption[];
 }): StepArgs {
-  return withAdvanced({
+  return withAdvancedOptions({
     "refinement.parameterisation.beam.fix": s.beamFix,
     "refinement.parameterisation.crystal.fix": s.crystalFix,
     "refinement.parameterisation.detector.fix": s.detectorFix,
@@ -78,9 +71,9 @@ export interface ToFLaueCorrectionsState {
 export function integrateArgs(s: ToFLaueCorrectionsState & {
   integrateMethod: string; integrateType: string; maskModel: string; ellipseMaskScale: string;
   backgroundModel: string; dmin: string; currentMinWavelength: number; currentMaxWavelength: number;
-  advancedOptions: string;
+  advancedOptions: AdvancedOption[];
 }): StepArgs {
-  const args: StepArgs = {
+  const args: Record<string, string> = {
     "corrections.lorentz": s.applyLorentz ? "True" : "False",
     "method": s.integrateMethod,
     "integration_type": s.integrateType,
@@ -108,5 +101,5 @@ export function integrateArgs(s: ToFLaueCorrectionsState & {
       args["corrections.absorption.target_spectrum.absorption_x_section"] = s.sampleAbsorptionXSection;
     }
   }
-  return withAdvanced(args, s.advancedOptions);
+  return withAdvancedOptions(args, s.advancedOptions);
 }

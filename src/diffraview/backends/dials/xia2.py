@@ -380,10 +380,10 @@ def _convert_sweep(run_dir: str, sweep: Xia2Sweep, folder: str, source: dict):
     export = _scaled_export(run_dir, sweep) if scaled is not None else None
     if scaled is not None:
         copies.update(scaled)
-    if export is not None:
-        copies[basename(export[1])] = export[1]
     else:
         sweep.stage_dirs.pop("scale", None)
+    if export is not None:
+        copies[basename(export[1])] = export[1]
     old_root = _old_root(run_dir)
     for name, path in copies.items():
         _copy(path, join(folder, name), old_root, run_dir)

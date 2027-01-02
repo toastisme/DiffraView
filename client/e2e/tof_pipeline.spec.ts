@@ -57,6 +57,8 @@ const view = (page: Page, name: "pipeline" | "details") => page.getByTestId(`alg
 test("a TOF pipeline's nodes have Details tabs, loading while they run", async ({ page }) => {
   test.setTimeout(600_000);
   await page.goto(`/?port=${SERVER_PORT}`);
+  // No dataset left open by an earlier test (a reload restores it)
+  await sendToServer(page, "file.close_all", {});
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
   await page.waitForTimeout(2000);
 

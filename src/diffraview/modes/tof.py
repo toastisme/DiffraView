@@ -38,6 +38,7 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
             "planner",
             "reciprocal_space_mesh",
             "pipeline",
+            "param_search",
         }
     )
     viewers = ("experiment_viewer", "rlv", "experiment_planner", "integration_profiler")
@@ -74,6 +75,29 @@ class TOFMode(TOFProfiler, TOFPlanner, ExperimentMode):
         if self.has_tof_scan:
             self.tof_to_frame_interpolators = self._get_tof_frame_interpolators()
             self.frame_to_tof_interpolators = self._get_frame_tof_interpolators()
+
+    # Spot finding options of the other polychromatic experiment type
+    other_spotfinder_params = "spotfinder.laue."
+
+    @classmethod
+    def hidden_params(cls, step_id: StepId) -> tuple[str, ...]:
+        # Set by the tabs' range sliders, stills only, and cluster job submission
+        return {
+            StepId.FIND_SPOTS: (
+                "spotfinder.scan_range",
+                cls.other_spotfinder_params,
+                "spotfinder.mp.method",
+                "spotfinder.mp.njobs",
+            ),
+            StepId.INDEX: ("indexing.stills.",),
+            StepId.INTEGRATE: (
+                "tof_range",
+                "wavelength_range",
+                "integration.mp.method",
+                "integration.mp.njobs",
+            ),
+            StepId.SCALE: ("cross_validation.",),
+        }.get(step_id, ())
 
     def tof_range_to_image_range(self, tof_range) -> tuple[int, int]:
         tof_to_frame = self.tof_to_frame_interpolators[0]

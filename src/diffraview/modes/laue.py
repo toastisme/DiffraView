@@ -13,6 +13,7 @@ class LaueMode(TOFMode):
     # Pipelines run TOF data only
     features = TOFMode.features - {"pipeline"}
     has_tof_scan = False
+    other_spotfinder_params = "spotfinder.tof."
 
     def _import_output_params(self, **kwargs) -> dict:
 

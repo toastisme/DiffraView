@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import json
 
-import pytest
 import websockets
 
 from conftest import SERVER_URI
@@ -48,13 +47,25 @@ async def connected_server():
                 await ws.close()
 
 
-@pytest.mark.asyncio
-async def test_import_sxd_nacl(server, sxd_nacl_nxs):
+def test_import_sxd_nacl(server, sxd_nacl_nxs, tmp_path):
     """
     Import a real SXD NaCl NeXus file and verify the log output
     shown in the Import tab is non-empty and the import succeeded.
     """
+    asyncio.run(import_sxd_nacl(sxd_nacl_nxs, tmp_path))
+
+
+async def import_sxd_nacl(sxd_nacl_nxs, tmp_path):
     async with connected_server() as gui_ws:
+        await gui_ws.send(
+            json.dumps(
+                {
+                    "channel": "server",
+                    "type": "file.set_processing_root",
+                    "payload": {"paths": [str(tmp_path)]},
+                }
+            )
+        )
         await gui_ws.send(
             json.dumps(
                 {

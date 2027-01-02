@@ -137,6 +137,11 @@ class OpenFileManager:
                 self.remove_active_file(i)
                 return
 
+    def close_all(self) -> None:
+        """Forgets every open dataset (their folders are kept)."""
+        self.active_files = {}
+        self.selected_file = None
+
     def remove_active_file(self, file_key: str) -> None:
 
         file_dir = self.active_files[file_key]

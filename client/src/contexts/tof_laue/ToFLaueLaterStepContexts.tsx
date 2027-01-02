@@ -1,5 +1,5 @@
 import { ReactNode, createContext, useContext, useState } from 'react';
-import { Status, DefaultAlgorithmContextType } from '@/types'
+import { Status, DefaultAlgorithmContextType, AdvancedOption, ParamDefinition } from '@/types'
 import { usePipelineContext } from '@/contexts/pipeline/PipelineContext'
 import { FieldValue, LATER_STEP_FIELDS, LaterStep, defaultParams } from '@/components/tof_laue/tofLaueLaterSteps'
 
@@ -9,8 +9,10 @@ export interface ToFLaueLaterStepContextType extends DefaultAlgorithmContextType
   // The tab's own fields (the shared ones are the Pipeline tab's)
   params: Record<string, FieldValue>;
   setParam: (key: string, value: FieldValue) => void;
-  advancedOptions: string;
-  setAdvancedOptions: (value: string) => void;
+  advancedOptions: AdvancedOption[];
+  setAdvancedOptions: (value: AdvancedOption[]) => void;
+  // Parameters the advanced option search offers; null until requested
+  advancedDefinitions: ParamDefinition[] | null;
 }
 
 const contexts = {
@@ -27,7 +29,8 @@ function ToFLaueLaterStepProvider({ step, children }: { step: LaterStep; childre
   const [status, setStatus] = useState<Status>(Status.Default);
   const [progress, setProgress] = useState<number>(0);
   const [params, setParams] = useState<Record<string, FieldValue>>(() => defaultParams(step));
-  const [advancedOptions, setAdvancedOptions] = useState<string>("");
+  const [advancedOptions, setAdvancedOptions] = useState<AdvancedOption[]>([]);
+  const [advancedDefinitions, setAdvancedDefinitions] = useState<ParamDefinition[] | null>(null);
 
   const setParam = (key: string, value: FieldValue) => setParams((prev) => ({ ...prev, [key]: value }));
   const updateStatus = (value: string) => setStatus(value as Status);
@@ -37,7 +40,8 @@ function ToFLaueLaterStepProvider({ step, children }: { step: LaterStep; childre
     log: (value) => setLog(String(value)),
     status: (value) => updateStatus(String(value)),
     progress: (value) => setProgress(Number(value)),
-    advancedOptions: (value) => setAdvancedOptions(String(value)),
+    advancedOptions: (value) => setAdvancedOptions(value as AdvancedOption[]),
+    advancedDefinitions: (value) => setAdvancedDefinitions(value as ParamDefinition[] | null),
   };
 
   const reset = () => {
@@ -46,7 +50,8 @@ function ToFLaueLaterStepProvider({ step, children }: { step: LaterStep; childre
     setStatus(Status.Default);
     setProgress(0);
     setParams(defaultParams(step));
-    setAdvancedOptions("");
+    setAdvancedOptions([]);
+    setAdvancedDefinitions(null);
   };
 
   const updateParams = (newParams: Record<string, unknown>) => {
@@ -80,6 +85,7 @@ function ToFLaueLaterStepProvider({ step, children }: { step: LaterStep; childre
         setParam,
         advancedOptions,
         setAdvancedOptions,
+        advancedDefinitions,
       }}
     >
       {children}

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react"
 import { Label } from "@/components/ui/label"
 import { ParamSearch } from "@/components/ui/ParamSearch"
 import { useRootContext } from "@/contexts/RootContext"
+import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { serverMessage, StepName } from "@/lib/protocol"
 import { AdvancedOption, ParamDefinition } from "@/types"
 
@@ -17,12 +18,14 @@ interface AdvancedOptionsSearchProps {
 // An algorithm tab's Advanced Options
 export function AdvancedOptionsSearch({ step, enabled, definitions, options, onChange }: AdvancedOptionsSearchProps) {
   const { serverWS, stepPayload } = useRootContext();
+  const { dataType } = usePipelineContext();
   const requested = useRef(false);
 
+  // Before import the server uses the pipeline's data type
   const request = () => {
     if (definitions !== null || requested.current) return;
     requested.current = true;
-    serverWS.current?.send(serverMessage("workflow.param_definitions", stepPayload(step)));
+    serverWS.current?.send(serverMessage("workflow.param_definitions", stepPayload(step, { experimentType: dataType })));
   };
 
   // After import, and again after a reset

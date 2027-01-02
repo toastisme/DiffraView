@@ -28,6 +28,8 @@ async function sendToServer(page: Page, type: string, payload: Record<string, un
 test("a plugin's pages get the pipeline, annotate it and run it", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(`/?port=${SERVER_PORT}`);
+  // No dataset left open by an earlier test (a reload restores it)
+  await sendToServer(page, "file.close_all", {});
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
 
   await page.getByRole("tab", { name: "Pipeline", exact: true }).click();

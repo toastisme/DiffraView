@@ -135,6 +135,14 @@ export function AppMenubar(){
               <MenubarItem disabled={!browseImagesEnabled} onClick={browseProcessingFolderForImport}>
                 Load Data Processing Folder
               </MenubarItem>
+              <MenubarItem
+                disabled={capabilities.experimentType === null}
+                onClick={() => serverWS.current?.send(serverMessage("file.close_all"))}
+                data-testid="close-all"
+              >
+                Close All
+              </MenubarItem>
+              <MenubarSeparator />
               <MenubarItem onClick={() => ipcRenderer?.send('quit-app')}>
                 Quit
               </MenubarItem>

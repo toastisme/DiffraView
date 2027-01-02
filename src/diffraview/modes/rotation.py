@@ -181,7 +181,8 @@ class RotationMode(ExperimentMode):
         scale = DISPLAY_SCALE / percentile if percentile > 0 else DISPLAY_SCALE / 2
         return [scale] * len(panels)
 
-    def hidden_params(self, step_id: StepId) -> tuple[str, ...]:
+    @classmethod
+    def hidden_params(cls, step_id: StepId) -> tuple[str, ...]:
         # ToF/Laue and stills only, cluster job submission, and scaling modes
         # that write no scaled data
         return {

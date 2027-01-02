@@ -82,6 +82,9 @@ class DiffraViewServer(
         self._planner_scan_cancel = False
         self._planner_cancel_flag_ref = None
         self.loaded = False
+        # A (re)connected GUI asked for the open dataset, once the viewers are connected
+        self.restore_pending = False
+        self.restore_task = None
         self.processing_dir = None
         self.initial_processing_dir = initial_processing_dir
         self.initial_plugin_dir = initial_plugin_dir
@@ -237,10 +240,14 @@ class DiffraViewServer(
         print(f"Connection established with {conn_id}")
         if conn_id == "gui":
             self.resend_pipeline_state()
+            self.restore_pending = bool(msg.get("restore"))
         if self.all_connections_established():
             self.loaded = True
             if self.initial_plugin_dir:
                 await self.load_initial_plugin()
+            if self.restore_pending:
+                self.restore_pending = False
+                self.restore_open_dataset()
             if self.initial_processing_dir:
                 self.start_active_task(
                     self.run_dials_import_processing_folder(
@@ -248,6 +255,14 @@ class DiffraViewServer(
                     ),
                     "import",
                 )
+
+    def restore_open_dataset(self):
+        """A reloaded client gets the open dataset back, unless a task is running."""
+        running = self.active_task is not None and not self.active_task.done()
+        if self.file_manager.selected_file is None or running:
+            return
+        self.start_active_task(self.load_active_state(), "experiment_viewer")
+        self.restore_task = self.active_task
 
     async def load_initial_plugin(self):
         # Loaded once; resent on every (re)connect, as a refreshed client has
@@ -357,9 +372,15 @@ class DiffraViewServer(
                 await self.lost_connection_error()
         return websocket
 
-    def clean_up_after_task(self):
+    def stop_log_stream(self):
+        """Stops streaming the step's log (its final state has the whole log)."""
         self.cancel_log_stream = True
-        self.active_log_stream = None
+        if self.active_log_stream is not None:
+            self.active_log_stream.cancel()
+            self.active_log_stream = None
+
+    def clean_up_after_task(self):
+        self.stop_log_stream()
         self.active_task_algorithm = None
         self.active_task_name = None
 

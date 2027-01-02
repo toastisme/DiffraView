@@ -1,6 +1,6 @@
 
 import React, { ReactNode, createContext, useState, useContext, useEffect } from 'react';
-import { Status, DefaultAlgorithmContextType } from '@/types'
+import { Status, DefaultAlgorithmContextType, AdvancedOption, ParamDefinition } from '@/types'
 
 export interface ToFLaueIntegrateContextType extends DefaultAlgorithmContextType {
   // Times the Apply Corrections popover (where corrections are edited) opened
@@ -84,8 +84,10 @@ export interface ToFLaueIntegrateContextType extends DefaultAlgorithmContextType
   setMaskModel: React.Dispatch<React.SetStateAction<string>>,
   ellipseMaskScale: string,
   setEllipseMaskScale: React.Dispatch<React.SetStateAction<string>>,
-  advancedOptions: string,
-  setAdvancedOptions: React.Dispatch<React.SetStateAction<string>>,
+  advancedOptions: AdvancedOption[],
+  setAdvancedOptions: React.Dispatch<React.SetStateAction<AdvancedOption[]>>,
+  // Parameters the advanced option search offers; null until requested
+  advancedDefinitions: ParamDefinition[] | null,
   // Whether a mask stored in the experiment viewer is used
   useMask: boolean,
   setUseMask: React.Dispatch<React.SetStateAction<boolean>>,
@@ -159,7 +161,8 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   const [backgroundModel, setBackgroundModel] = useState<string>("linear3d");
   const [maskModel, setMaskModel] = useState<string>("ellipse");
   const [ellipseMaskScale, setEllipseMaskScale] = useState<string>("1.0");
-  const [advancedOptions, setAdvancedOptions] = useState<string>("");
+  const [advancedOptions, setAdvancedOptions] = useState<AdvancedOption[]>([]);
+  const [advancedDefinitions, setAdvancedDefinitions] = useState<ParamDefinition[] | null>(null);
   const [useMask, setUseMask] = useState<boolean>(true);
   const [minTOF, setMinTOF] = useState<number>(0);
   const [maxTOF, setMaxTOF] = useState<number>(0);
@@ -206,6 +209,7 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   "maskModel" : setMaskModel,
   "ellipseMaskScale" : setEllipseMaskScale,
   "advancedOptions" : setAdvancedOptions,
+  "advancedDefinitions" : setAdvancedDefinitions,
   "applyLorentz" : setApplyLorentz,
   "applyIncidentSpectrum" : setApplyIncidentSpectrum,
   "applySphericalAbsorption" : setApplySphericalAbsorption,
@@ -284,7 +288,8 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
   setBackgroundModel("linear3d");
   setMaskModel("ellipse");
   setEllipseMaskScale("1.0");
-  setAdvancedOptions("");
+  setAdvancedOptions([]);
+  setAdvancedDefinitions(null);
   setUseMask(true);
   setProgress(0);
   setMinTOF(0);
@@ -411,6 +416,7 @@ export const ToFLaueIntegrateProvider = ({ children }: { children: ReactNode }) 
     setEllipseMaskScale,
     advancedOptions,
     setAdvancedOptions,
+    advancedDefinitions,
     useMask,
     setUseMask,
     minTOF,

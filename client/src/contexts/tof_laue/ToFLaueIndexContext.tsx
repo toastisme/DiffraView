@@ -1,5 +1,5 @@
 import React, { ReactNode, createContext, useState, useContext } from 'react';
-import { BravaisLattice, Status, DefaultAlgorithmContextType } from '@/types'
+import { BravaisLattice, Status, DefaultAlgorithmContextType, AdvancedOption, ParamDefinition } from '@/types'
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import { faCheck, faTimes} from '@fortawesome/free-solid-svg-icons';
 
@@ -21,8 +21,10 @@ export interface ToFLaueIndexContextType extends DefaultAlgorithmContextType {
   setIndexingMethod: React.Dispatch<React.SetStateAction<string>>;
   outlierAlgorithm: string;
   setOutlierAlgorithm: React.Dispatch<React.SetStateAction<string>>;
-  advancedOptions: string;
-  setAdvancedOptions: React.Dispatch<React.SetStateAction<string>>;
+  advancedOptions: AdvancedOption[];
+  setAdvancedOptions: React.Dispatch<React.SetStateAction<AdvancedOption[]>>;
+  // Parameters the advanced option search offers; null until requested
+  advancedDefinitions: ParamDefinition[] | null;
   jointIndexing: boolean;
   setJointIndexing: React.Dispatch<React.SetStateAction<boolean>>;
 }
@@ -46,7 +48,8 @@ export const ToFLaueIndexProvider = ({ children }: { children: ReactNode }) => {
   const [hKLTolerance, setHKLTolerance] = useState<string>("0.3");
   const [indexingMethod, setIndexingMethod] = useState<string>("fft3d");
   const [outlierAlgorithm, setOutlierAlgorithm] = useState<string>("auto");
-  const [advancedOptions, setAdvancedOptions] = useState<string>("");
+  const [advancedOptions, setAdvancedOptions] = useState<AdvancedOption[]>([]);
+  const [advancedDefinitions, setAdvancedDefinitions] = useState<ParamDefinition[] | null>(null);
   const [jointIndexing, setJointIndexing] = useState<boolean>(true);
 
   const updateStatus = (status: string) => {
@@ -99,6 +102,7 @@ export const ToFLaueIndexProvider = ({ children }: { children: ReactNode }) => {
 	"indexingMethod": setIndexingMethod,
 	"outlierAlgorithm": setOutlierAlgorithm,
 	"advancedOptions": setAdvancedOptions,
+	"advancedDefinitions": setAdvancedDefinitions,
 	"progress": setProgress,
 	"jointIndexing": setJointIndexing,
   }
@@ -117,7 +121,8 @@ export const ToFLaueIndexProvider = ({ children }: { children: ReactNode }) => {
 	setHKLTolerance("0.3");
 	setIndexingMethod("fft3d");
 	setOutlierAlgorithm("auto");
-	setAdvancedOptions("");
+	setAdvancedOptions([]);
+	setAdvancedDefinitions(null);
 	setProgress(0);
 	setJointIndexing(true);
   }
@@ -171,6 +176,7 @@ export const ToFLaueIndexProvider = ({ children }: { children: ReactNode }) => {
 		setOutlierAlgorithm,
 		advancedOptions,
 		setAdvancedOptions,
+		advancedDefinitions,
 		jointIndexing,
 		setJointIndexing,
       }}

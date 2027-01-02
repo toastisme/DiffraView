@@ -92,6 +92,27 @@ class FileHandlers:
         else:
             await self.stop_viewer_loading()
 
+    @command("file.close_all", run=Run.INLINE)
+    async def close_all_files(self, msg=None):
+        """File > Close All: no dataset open, as before any import."""
+        task = self.active_task
+        if task is not None and not task.done():
+            if task is not self.restore_task:
+                await self.update_state("root", {"userMessage": "Stop the running step before closing."})
+                return
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        self.file_manager.close_all()
+        # Viewers still connecting (a reloaded page) are empty
+        if self.all_connections_established():
+            await self.clear_experiment()
+        else:
+            await self.notify(CLEAR_EXPERIMENT)
+        await self.update_state("root", {"openFileKeys": []})
+
     @command("file.set_processing_dir", run=Run.INLINE)
     async def set_processing_dir(self, msg):
         """The processing folder typed in Pipeline Setup (blank: beside the images)."""

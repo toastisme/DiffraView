@@ -5,9 +5,9 @@ import { GraphCanvas } from "./GraphCanvas"
 
 // Also a viewer tab while a plugin's actions page fills the algorithm panel
 export function PipelineGraphTrigger({ testId = "pipeline-graph-tab" }: { testId?: string }) {
-  const { pipeline, pipelineLoads } = usePipelineContext()
+  const { tabFlash } = usePipelineContext()
   return (
-    <ProgressTabTrigger value="pipeline_graph" progress={0} flash={pipeline ? pipelineLoads : 0} className="flex-1" data-testid={testId}>
+    <ProgressTabTrigger value="pipeline_graph" progress={0} flash={tabFlash} className="flex-1" data-testid={testId}>
       <Network className="size-4 mr-1.5" />
       Pipeline Graph
     </ProgressTabTrigger>

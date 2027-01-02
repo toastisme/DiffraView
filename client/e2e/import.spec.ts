@@ -21,6 +21,14 @@ test("import SXD NaCl: Browse button shows filename and log is populated", async
   page,
 }) => {
   await page.goto(`/?port=${SERVER_PORT}`);
+  // No dataset left open by an earlier test (a reload restores it)
+  await page.evaluate((port) => new Promise<void>((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ channel: "server", type: "file.close_all", payload: {} }));
+      resolve();
+    };
+  }), SERVER_PORT);
 
   // Import is in the Details view (Browse button starts enabled)
   await page.getByTestId("algorithm-view-details").click();

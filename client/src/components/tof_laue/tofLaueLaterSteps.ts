@@ -4,6 +4,8 @@
 
 import type { ProcessingInputs, TOFExport } from "@/contexts/pipeline/PipelineContext"
 import type { StepArgs } from "./tofLaueStepArgs"
+import type { AdvancedOption } from "@/types"
+import { withAdvancedOptions } from "@/utils"
 
 export type LaterStep = "cosym" | "lambda_norm" | "scale" | "export_scaled"
 
@@ -135,8 +137,8 @@ export function isValid(field: LaterField, value: FieldValue): boolean {
   return true
 }
 
-function fieldArgs(fields: LaterField[], values: Record<string, FieldValue>): StepArgs {
-  const args: StepArgs = {}
+function fieldArgs(fields: LaterField[], values: Record<string, FieldValue>): Record<string, string> {
+  const args: Record<string, string> = {}
   for (const field of fields) {
     const value = values[field.key]
     if (field.phil === null || value === undefined) continue
@@ -149,23 +151,14 @@ function fieldArgs(fields: LaterField[], values: Record<string, FieldValue>): St
   return args
 }
 
-// "key=value key=value", which override the tab's own args
-function withAdvanced(args: StepArgs, advancedOptions: string): StepArgs {
-  for (const pair of advancedOptions.trim().split(/\s+/)) {
-    const eq = pair.indexOf("=")
-    if (eq > 0) args[pair.slice(0, eq)] = pair.slice(eq + 1)
-  }
-  return args
-}
-
 // The node's params: the tab's own fields, not the Pipeline tab's
-export function laterStepArgs(step: LaterStep, params: Record<string, FieldValue>, advancedOptions: string): StepArgs {
-  return withAdvanced(fieldArgs(LATER_STEP_FIELDS[step].filter((f) => !f.shared), params), advancedOptions)
+export function laterStepArgs(step: LaterStep, params: Record<string, FieldValue>, advancedOptions: AdvancedOption[]): StepArgs {
+  return withAdvancedOptions(fieldArgs(LATER_STEP_FIELDS[step].filter((f) => !f.shared), params), advancedOptions)
 }
 
 // What the tab runs with: the Pipeline tab's fields too, as a pipeline run
 export function laterRunArgs(
-  step: LaterStep, params: Record<string, FieldValue>, shared: Record<string, FieldValue>, advancedOptions: string,
+  step: LaterStep, params: Record<string, FieldValue>, shared: Record<string, FieldValue>, advancedOptions: AdvancedOption[],
 ): StepArgs {
   const sharedFields = LATER_STEP_FIELDS[step].filter((f) => f.shared)
   return { ...fieldArgs(sharedFields, shared), ...laterStepArgs(step, params, advancedOptions) }
@@ -186,12 +179,12 @@ export function philText(args: StepArgs): string {
   const lines: string[] = []
   const write = (node: Record<string, unknown>, indent: string) => {
     for (const [key, value] of Object.entries(node)) {
-      if (typeof value === "object" && value !== null) {
+      if (typeof value === "object" && value !== null && !Array.isArray(value)) {
         lines.push(`${indent}${key} {`)
         write(value as Record<string, unknown>, indent + "  ")
         lines.push(`${indent}}`)
       } else {
-        lines.push(`${indent}${key} = ${String(value)}`)
+        for (const item of Array.isArray(value) ? value : [value]) lines.push(`${indent}${key} = ${String(item)}`)
       }
     }
   }

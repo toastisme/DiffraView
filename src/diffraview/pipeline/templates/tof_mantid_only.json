@@ -126,5 +126,7 @@
   }
  ],
  "inputs": {},
- "ui": {}
+ "ui": {
+  "experimentType": "TOF"
+ }
 }

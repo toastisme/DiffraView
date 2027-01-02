@@ -701,6 +701,12 @@ The client and server exchange JSON over a WebSocket
     `recordPipeline` (sent when a folder is opened) and
     `paramsApplied`.
 - Each connection sends `session.connect {id}` (`gui` or the viewer's name).
+  The GUI also sends `restore: true`: once the viewers are connected too, the
+  server sends the open dataset again (`load_active_state`), so a reloaded
+  page shows it and the pipeline's data type stays locked to it. File > Close
+  All (`file.close_all`) closes every open dataset (their folders are kept),
+  e.g. to build a pipeline for another data type; it cancels a restore in
+  progress but not a running step.
   If another window connects with the same id, for example a second browser
   tab, the server sends to the new one and closes the old one with code 4001.
   The old window then shows a message saying it was opened elsewhere.
@@ -735,7 +741,14 @@ files anywhere. So nothing from the client reaches a DIALS program unchecked:
   vanadium/empty run files).
 
 ### Advanced options
-Parameters a tab has no control for are added through a search box.
+Parameters a tab has no control for are added through a search box, in
+every rotation and TOF/Laue algorithm tab (mode feature `param_search`). It
+offers the parameters of the program the tab runs (e.g. `dials.tof_integrate`),
+except those the tab sets itself and the mode's `hidden_params()` (e.g. the TOF
+range sliders' `spotfinder.scan_range` and `wavelength_range`, stills and
+cluster options, and the other polychromatic type's spot finding options).
+Before import, the pipeline's data type (`experimentType` in
+`workflow.param_definitions`) picks the program and mode.
 Typing part of a name suggests matching parameters, Tab or Enter picks one, or type `name=value`. Its value is then checked as the server would (`paramValueError`), with True/False and choices
 suggested, and the option is kept editable.
 Options are a list of `{path, value}`, so repeatable parameters can be added

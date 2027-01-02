@@ -270,6 +270,8 @@ interface PipelineContextType {
 
   // Counts pipelines set (loaded, made, recorded), not edits
   pipelineLoads: number
+  // The Pipeline tabs' flash: held back while the saved inputs are asked about
+  tabFlash: number
   annotations: Record<string, NodeAnnotation>
   setAnnotations: (annotations: Record<string, NodeAnnotation>) => void
   // pipeline.run's payload for the current setup
@@ -480,7 +482,8 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,
         dataType, setDataType, tofCorrections, setTOFCorrections, tofExport, setTOFExport,
         tofMantid, setTOFMantid, tofRange, setTOFRange, applyRequest, applySent, paramsApplied, requestApply,
-        pipelineLoads, annotations, setAnnotations, runPayload,
+        pipelineLoads, tabFlash: pipeline && !savedInputs ? pipelineLoads : 0,
+        annotations, setAnnotations, runPayload,
         updateParams,
       }}
     >

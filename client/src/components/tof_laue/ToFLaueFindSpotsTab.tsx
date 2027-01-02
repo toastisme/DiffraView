@@ -16,7 +16,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
-import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { MouseEvent, useRef, useEffect, useState } from "react"
@@ -32,7 +31,8 @@ import { useRootContext } from "@/contexts/RootContext"
 import { BackendParams, useStepBackend } from "@/components/BackendParams"
 import { useExperimentViewerContext } from "@/contexts/ExperimentViewerContext"
 import { Status } from "@/types"
-import { advancedOptionsToPhil } from "@/utils"
+import { advancedOptionsPhil } from "@/utils"
+import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
 import { ALGORITHM_SUCCESSORS } from "@/constants/algorithmSuccessors"
@@ -75,6 +75,7 @@ export function ToFLaueFindSpotsTab(){
     setUpdateTOFRangeEnabled,
     advancedOptions,
     setAdvancedOptions,
+    advancedDefinitions,
     useMask,
     setUseMask,
     gain,
@@ -161,7 +162,7 @@ export function ToFLaueFindSpotsTab(){
   };
 
   const buildPhilContent = (): string => {
-    const advPhil = advancedOptionsToPhil(advancedOptions);
+    const advPhil = advancedOptionsPhil(advancedOptions);
     if (algorithm === "radial_profile") {
       return [
         "spotfinder {",
@@ -385,14 +386,13 @@ export function ToFLaueFindSpotsTab(){
                 <Label htmlFor="tof_laue_use_mask">Use Mask</Label>
               </div>
             )}
-            <div >
-              <Label>Advanced Options</Label>
-              <Input
-                value={advancedOptions}
-                onChange={(e) => setAdvancedOptions(e.target.value)}
-                placeholder="See Documentation for full list of options"
-              />
-            </div>
+            <AdvancedOptionsSearch
+              step="find_spots"
+              enabled={findSpotsState.enabled}
+              definitions={advancedDefinitions}
+              options={advancedOptions}
+              onChange={setAdvancedOptions}
+            />
         </>)}
           </CardHeader>
           <CardContent className="flex-1 flex flex-col overflow-y-hidden">

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { Status, DefaultAlgorithmContextType } from '@/types';
+import { Status, DefaultAlgorithmContextType, AdvancedOption, ParamDefinition } from '@/types';
 
 export interface ToFLaueFindSpotsContextType extends DefaultAlgorithmContextType {
   minTOF: number;
@@ -52,8 +52,10 @@ export interface ToFLaueFindSpotsContextType extends DefaultAlgorithmContextType
   setAlgorithm: React.Dispatch<React.SetStateAction<string>>;
   updateTOFRangeEnabled: boolean;
   setUpdateTOFRangeEnabled: React.Dispatch<React.SetStateAction<boolean>>;
-  advancedOptions: string;
-  setAdvancedOptions: React.Dispatch<React.SetStateAction<string>>;
+  advancedOptions: AdvancedOption[];
+  setAdvancedOptions: React.Dispatch<React.SetStateAction<AdvancedOption[]>>;
+  // Parameters the advanced option search offers; null until requested
+  advancedDefinitions: ParamDefinition[] | null;
   // Whether a mask stored in the experiment viewer is used
   useMask: boolean;
   setUseMask: React.Dispatch<React.SetStateAction<boolean>>;
@@ -92,7 +94,8 @@ export const ToFLaueFindSpotsProvider = ({ children }: { children: ReactNode }) 
   const [debugView, setDebugView] = useState<string>("image");
   const [numTOFBins, setNumTOFBins] = useState<number>(0);
   const [algorithm, setAlgorithm] = useState<string>("dispersion_extended");
-  const [advancedOptions, setAdvancedOptions] = useState<string>("");
+  const [advancedOptions, setAdvancedOptions] = useState<AdvancedOption[]>([]);
+  const [advancedDefinitions, setAdvancedDefinitions] = useState<ParamDefinition[] | null>(null);
   const [useMask, setUseMask] = useState<boolean>(true);
 
   const updateStatus = (status: string) => {
@@ -130,6 +133,7 @@ export const ToFLaueFindSpotsProvider = ({ children }: { children: ReactNode }) 
   "updateTOFRangeEnabled" : setUpdateTOFRangeEnabled,
   "progress" : setProgress,
   "advancedOptions" : setAdvancedOptions,
+  "advancedDefinitions" : setAdvancedDefinitions,
   }
 
   useEffect(() => {
@@ -172,7 +176,8 @@ export const ToFLaueFindSpotsProvider = ({ children }: { children: ReactNode }) 
 	setAlgorithm("dispersion_extended");
   setUpdateTOFRangeEnabled(true);
   setProgress(0);
-  setAdvancedOptions("");
+  setAdvancedOptions([]);
+  setAdvancedDefinitions(null);
   setUseMask(true);
   }
 
@@ -259,6 +264,7 @@ export const ToFLaueFindSpotsProvider = ({ children }: { children: ReactNode }) 
     setUpdateTOFRangeEnabled,
     advancedOptions,
     setAdvancedOptions,
+    advancedDefinitions,
     useMask,
     setUseMask,
       }}

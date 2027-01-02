@@ -439,7 +439,7 @@ function Toggle({ id, label, title, checked, onChange, disabled }: {
 }
 
 export function PipelineSetupTrigger() {
-  const { run, running, stepResults, datasets, pipeline, summaryLoading } = usePipelineContext()
+  const { run, running, stepResults, datasets, pipeline, summaryLoading, tabFlash } = usePipelineContext()
   const total = (pipeline?.nodes.length ?? 1) * Math.max(1, datasets.count)
   const progress = running ? Math.min(100, (stepResults.length / total) * 100) : 0
   const failed = run?.state === "failed"
@@ -448,6 +448,7 @@ export function PipelineSetupTrigger() {
     <ProgressTabTrigger
       value="pipeline-setup"
       progress={progress}
+      flash={tabFlash}
       loading={running || summaryLoading}
       className={running || summaryLoading ? "border border-foreground flex-1" : failed ? "border border-red-500 flex-1" : "flex-1"}
       data-testid="pipeline-setup-tab"

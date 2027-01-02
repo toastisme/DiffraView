@@ -173,7 +173,12 @@
       "currentMaxTOF": 18957.551,
       "currentMinWavelength": 0.2386,
       "currentMaxWavelength": 9.0357,
-      "advancedOptions": "foo.bar=3"
+      "advancedOptions": [
+        {
+          "path": "foo.bar",
+          "value": "3"
+        }
+      ]
     }
   ],
   "phil_index": [
@@ -181,14 +186,14 @@
     {
       "indexingMethod": "fft1d",
       "initialSpacegroup": "P1",
-      "advancedOptions": ""
+      "advancedOptions": []
     }
   ],
   "phil_refine": [
     "refinement.parameterisation.beam.fix = all",
     {
       "beamFix": "all",
-      "advancedOptions": ""
+      "advancedOptions": []
     }
   ],
   "phil_integrate": [
@@ -196,7 +201,7 @@
     {
       "integrateMethod": "summation",
       "maskModel": "ellipse",
-      "advancedOptions": ""
+      "advancedOptions": []
     }
   ],
   "find_spots": {
@@ -328,8 +333,14 @@
   },
   "integrate": {
     "gui": {
+      "cosym": [
+        "enabled"
+      ],
       "experiment_viewer": [
         "hasIntegratedReflections"
+      ],
+      "export_scaled": [
+        "enabled"
       ],
       "import": [
         "crystalSummary",
@@ -339,15 +350,18 @@
         "crystalIDs"
       ],
       "integrate": [
-        "exportEnabled",
-        "exportSpaceGroups",
         "log",
-        "status",
-        "symmetryCandidates"
+        "status"
+      ],
+      "lambda_norm": [
+        "enabled"
       ],
       "root": [
         "reflectionTable",
         "reflectionTableMsgpack"
+      ],
+      "scale": [
+        "enabled"
       ]
     },
     "statuses": {
@@ -597,18 +611,24 @@
     "viewers": {},
     "values": {}
   },
-  "symmetry": {
+  "cosym": {
     "gui": {
-      "integrate": [
-        "exportSpaceGroups",
+      "cosym": [
         "log",
-        "status",
-        "symmetryCandidates",
-        "symmetryResultsOpen"
+        "status"
+      ],
+      "import": [
+        "crystalSummary"
+      ],
+      "lambda_norm": [
+        "enabled"
+      ],
+      "scale": [
+        "enabled"
       ]
     },
     "statuses": {
-      "integrate": "Default"
+      "cosym": "Default"
     },
     "viewers": {
       "experiment_viewer": [
@@ -621,58 +641,16 @@
       ]
     }
   },
-  "apply_symmetry": {
+  "export_scaled": {
     "gui": {
-      "experiment_viewer": [
-        "hasIntegratedReflections"
-      ],
-      "import": [
-        "crystalSummary",
-        "reflectionsSummary"
-      ],
-      "index": [
-        "crystalIDs"
-      ],
-      "integrate": [
-        "exportEnabled",
-        "exportSpaceGroups",
+      "export_scaled": [
         "log",
-        "status",
-        "symmetryCandidates"
-      ],
-      "root": [
-        "reflectionTable",
-        "reflectionTableMsgpack"
+        "status"
       ]
     },
     "statuses": {
-      "integrate": "Default"
+      "export_scaled": "Default"
     },
-    "viewers": {
-      "experiment_viewer": [
-        "reflections.update"
-      ],
-      "rlv": [
-        "experiment.update",
-        "reflections.update"
-      ]
-    }
-  },
-  "export": {
-    "gui": {
-      "import": [
-        "crystalSummary",
-        "reflectionsSummary"
-      ],
-      "integrate": [
-        "log"
-      ],
-      "root": [
-        "reflectionTable",
-        "reflectionTableMsgpack"
-      ]
-    },
-    "statuses": {},
     "viewers": {
       "experiment_viewer": [
         "experiment.set_crystals",
@@ -735,6 +713,9 @@
   },
   "reopen_folder": {
     "gui": {
+      "cosym": [
+        "enabled"
+      ],
       "experiment_planner": [
         "enabled"
       ],
@@ -746,6 +727,9 @@
         "maskStored",
         "progress",
         "status"
+      ],
+      "export_scaled": [
+        "enabled"
       ],
       "find_spots": [
         "advancedOptions",
@@ -799,8 +783,12 @@
         "stepTOF"
       ],
       "integration_profiler": [],
+      "lambda_norm": [
+        "enabled"
+      ],
       "pipeline": [
-        "recordPipeline"
+        "recordPipeline",
+        "summaryLoading"
       ],
       "refine": [
         "enabled",
@@ -817,6 +805,9 @@
         "openFileKeys",
         "reflectionTable",
         "reflectionTableMsgpack"
+      ],
+      "scale": [
+        "enabled"
       ],
       "session.capabilities": [],
       "session.clear_experiment": []

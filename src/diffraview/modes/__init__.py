@@ -6,18 +6,23 @@ from ..app_types import ExperimentType
 from .base import ExperimentMode
 
 
-def create_mode(experiment_type: ExperimentType, af) -> ExperimentMode:
+def mode_class(experiment_type: ExperimentType) -> type[ExperimentMode]:
+    """The mode of experiment_type's datasets."""
     match experiment_type:
         case ExperimentType.TOF:
             from .tof import TOFMode
 
-            return TOFMode(af)
+            return TOFMode
         case ExperimentType.ROTATION:
             from .rotation import RotationMode
 
-            return RotationMode(af)
+            return RotationMode
         case ExperimentType.LAUE:
             from .laue import LaueMode
 
-            return LaueMode(af)
+            return LaueMode
     raise NotImplementedError(f"{experiment_type.value} experiments")
+
+
+def create_mode(experiment_type: ExperimentType, af) -> ExperimentMode:
+    return mode_class(experiment_type)(af)

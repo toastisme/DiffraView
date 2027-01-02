@@ -8,7 +8,6 @@ import {
   CardHeader,
 } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
-import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { MouseEvent, useRef, useEffect, useState } from "react"
 import { ToFLaueRefineFixedParams } from "@/components/tof_laue/ToFLaueRefineFixedParams"
@@ -33,7 +32,8 @@ import { useToFLaueRefineContext } from "@/contexts/tof_laue/ToFLaueRefineContex
 import { useToFLaueIntegrateContext } from "@/contexts/tof_laue/ToFLaueIntegrateContext"
 import { useRootContext } from "@/contexts/RootContext"
 import { Status } from "@/types"
-import { advancedOptionsToPhil } from "@/utils"
+import { advancedOptionsPhil } from "@/utils"
+import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import { AlgorithmResetWarning } from "@/components/AlgorithmResetWarning"
 import { ALGORITHM_SUCCESSORS } from "@/constants/algorithmSuccessors"
@@ -66,6 +66,7 @@ export function ToFLaueRefineTab(){
     setGoniometerFix,
     advancedOptions,
     setAdvancedOptions,
+    advancedDefinitions,
   } = refineState;
 
   const { log: integrateLog, reset: resetIntegrate } = useToFLaueIntegrateContext();
@@ -76,7 +77,7 @@ export function ToFLaueRefineTab(){
   const getAlgorithmOptions = () => refineArgs(refineState);
 
   const buildPhilContent = (): string => {
-    const advPhil = advancedOptionsToPhil(advancedOptions);
+    const advPhil = advancedOptionsPhil(advancedOptions);
     return [
       "refinement {",
       "  parameterisation {",
@@ -223,8 +224,13 @@ export function ToFLaueRefineTab(){
                 onGoniometerFixChange={setGoniometerFix}
               />
               <div style={{marginTop:5}}></div>
-              <Label>Advanced Options</Label>
-              <Input value={advancedOptions} onChange={(e) => setAdvancedOptions(e.target.value)} placeholder="See Documentation for full list of options" />
+              <AdvancedOptionsSearch
+                step="refine"
+                enabled={refineState.enabled}
+                definitions={advancedDefinitions}
+                options={advancedOptions}
+                onChange={setAdvancedOptions}
+              />
             </div>
           </CardHeader>
           <CardContent className="flex-1 flex flex-col overflow-hidden">

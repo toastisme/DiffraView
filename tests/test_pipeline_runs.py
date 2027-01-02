@@ -102,7 +102,7 @@ async def graph_saves_inputs(tmp_path):
         await c.run_until_quiet("file.set_processing_dir", quiet=0.5, path="")
 
 
-def test_graph_saves_inputs(server, tmp_path):
+def test_graph_saves_inputs(fresh_server, tmp_path):
     asyncio.run(graph_saves_inputs(tmp_path))
 
 
@@ -162,6 +162,23 @@ async def run_local_pipeline(image_folder, work_dir):
         assert dials["export"]["nodeId"] == "export_scaled"
         await c.run_until_quiet("pipeline.detach", quiet=1)
 
+    # A reloaded client gets the run's dataset back
+    async with connected_client(restore=True) as c:
+        msgs, _ = await c.run_until_quiet(
+            "pipeline.list_scripts", until=state_seen("experiment_viewer", status="Default")
+        )
+        (caps,) = [m for m in msgs if m.get("type") == "session.capabilities"]
+        assert caps["experimentType"] == "ROTATION"
+        # File > Close All: nothing to restore
+        msgs, viewer_msgs = await c.run_until_quiet(
+            "file.close_all",
+            until=lambda gui, _v: any(m.get("type") == "session.clear_experiment" for m in gui),
+        )
+        assert ("experiment_viewer", "experiment.clear") in viewer_msgs
+    async with connected_client(restore=True) as c:
+        msgs, _ = await c.run_until_quiet("pipeline.list_scripts", quiet=2)
+        assert not [m for m in msgs if m.get("type") == "session.capabilities"]
+
     # One folder is processed in the output folder itself
     steps = manifest.load(str(run_folder))
     assert {StepId.IMPORT, StepId.FIND_SPOTS, StepId.SCALE} <= set(steps)
@@ -206,7 +223,7 @@ async def reopen_run_folder(work_dir):
         assert root["backendArgs"]["index"] == {"MINIMUM_FRACTION_OF_INDEXED_SPOTS": "0.3"}
 
 
-def test_local_pipeline_run(server, image_folder, tmp_path):
+def test_local_pipeline_run(fresh_server, image_folder, tmp_path):
     asyncio.run(run_local_pipeline(image_folder, tmp_path / "work"))
 
 
@@ -569,5 +586,5 @@ async def tof_pipeline_run(nacl, work_dir):
         assert [n["id"] for n in reopened["nodes"]][-3:] == ["integrate", "cosym", "export_scaled"]
 
 
-def test_tof_pipeline_run(server, sxd_nacl_nxs, tmp_path):
+def test_tof_pipeline_run(fresh_server, sxd_nacl_nxs, tmp_path):
     asyncio.run(tof_pipeline_run(sxd_nacl_nxs, tmp_path / "work"))

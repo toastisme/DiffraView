@@ -20,6 +20,9 @@ const SHARED_ARGS: Partial<Record<TabStep, (key: string) => boolean>> = {
   integrate: (key) => key.startsWith("corrections."),
 }
 
+// A repeated parameter is one value per line
+const text = (value: string | string[] | undefined) => (Array.isArray(value) ? value.join("\n") : value ?? "")
+
 function sameParams(a: Record<string, string>, b: Record<string, string>) {
   const keys = Object.keys(a)
   return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k])
@@ -135,8 +138,8 @@ export function ToFLauePipelineSync() {
         } else {
           params = { ...(base.params[node.id] ?? {}) }
           for (const key of new Set([...Object.keys(args[step]), ...Object.keys(base.args[step])])) {
-            if (args[step][key] === base.args[step][key]) continue
-            if (key in args[step]) params[key] = args[step][key]
+            if (text(args[step][key]) === text(base.args[step][key])) continue
+            if (key in args[step]) params[key] = text(args[step][key])
             else delete params[key]
           }
         }

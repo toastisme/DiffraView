@@ -24,6 +24,7 @@ import { faPlay, faStop, faFileText, faFloppyDisk, faFolderOpen } from '@fortawe
 import { useRootContext } from "@/contexts/RootContext"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { useToFLaueLaterStepContext } from "@/contexts/tof_laue/ToFLaueLaterStepContexts"
+import { AdvancedOptionsSearch } from "@/components/AdvancedOptionsSearch"
 import { Status } from "@/types"
 import { PHIL_FILTERS, withSelectedPaths, withSelectedSavePath } from "@/lib/electron"
 import {
@@ -173,10 +174,13 @@ export function ToFLaueLaterStepTab({ step }: { step: LaterStep }) {
             <Field key={field.key} field={field} value={valueOf(field)} setValue={setValue(field)} />
           ))}
         </div>
-        <div className="space-y-1">
-          <Label>Advanced Options</Label>
-          <Input value={advancedOptions} onChange={(e) => setAdvancedOptions(e.target.value)} placeholder="See Documentation for full list of options" />
-        </div>
+        <AdvancedOptionsSearch
+          step={step}
+          enabled={state.enabled}
+          definitions={state.advancedDefinitions}
+          options={advancedOptions}
+          onChange={setAdvancedOptions}
+        />
       </CardHeader>
       <CardContent className="flex-1 flex flex-col overflow-hidden">
         <Card className={status === Status.Loading ? "flex-1 flex flex-col overflow-y-scroll border border-foreground" : status === Status.Default ? "flex-1 flex flex-col overflow-y-scroll" : "flex-1 flex flex-col overflow-y-scroll border border-red-500"} ref={logRef}>
