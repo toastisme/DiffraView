@@ -22,17 +22,27 @@ function reveal(el: HTMLElement, tab: Element) {
   else if (rect.right > right) el.scrollTo({ left: el.scrollLeft + (rect.right - right), behavior: "smooth" })
 }
 
-// A TabsList that scrolls sideways, with arrows, when its tabs don't fit
+// Tabs may sit in display: contents wrappers (StepTabMenu)
+const tabsIn = (el: HTMLElement) => Array.from(el.querySelectorAll<HTMLElement>('[role="tab"]'))
+
+// A TabsList that scrolls sideways, with arrows, when its tabs don't fit.
+// fillCount: the first tabs and the gaps between them are filled with fillColor.
 export function ScrollableTabsList({
   className,
   children,
+  fillCount = 0,
+  fillColor,
+  style,
   ...props
-}: React.ComponentPropsWithoutRef<typeof TabsList>) {
+}: React.ComponentPropsWithoutRef<typeof TabsList> & { fillCount?: number; fillColor?: string }) {
   const outerRef = React.useRef<HTMLDivElement>(null)
   const listRef = React.useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = React.useState(false)
   const [canLeft, setCanLeft] = React.useState(false)
   const [canRight, setCanRight] = React.useState(false)
+  const [fill, setFill] = React.useState<{ left: number; top: number; width: number; height: number } | null>(null)
+  const fillCountRef = React.useRef(fillCount)
+  fillCountRef.current = fillCount
 
   const update = React.useCallback(() => {
     const el = listRef.current
@@ -43,10 +53,23 @@ export function ScrollableTabsList({
     setOverflow(el.scrollWidth > outer.clientWidth + 1)
     setCanLeft(el.scrollLeft > 1)
     setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+    const tabs = tabsIn(el)
+    const count = Math.min(fillCountRef.current, tabs.length)
+    if (count === 0) {
+      setFill(null)
+      return
+    }
+    const list = el.getBoundingClientRect()
+    const first = tabs[0].getBoundingClientRect()
+    const last = tabs[count - 1].getBoundingClientRect()
+    const next = {
+      left: first.left - list.left + el.scrollLeft,
+      top: first.top - list.top,
+      width: last.right - first.left,
+      height: first.height,
+    }
+    setFill((prev) => prev && Object.entries(next).every(([k, v]) => prev[k as keyof typeof next] === v) ? prev : next)
   }, [])
-
-  // Tabs may sit in display: contents wrappers (StepTabMenu)
-  const tabsIn = (el: HTMLElement) => Array.from(el.querySelectorAll<HTMLElement>('[role="tab"]'))
 
   const showActive = React.useCallback(() => {
     const el = listRef.current
@@ -89,6 +112,8 @@ export function ScrollableTabsList({
     }
   }, [update, showActive])
 
+  React.useEffect(update, [fillCount, update])
+
   // The next tab not wholly shown, in that direction, is brought in whole
   const step = (direction: number) => {
     const el = listRef.current
@@ -122,6 +147,15 @@ export function ScrollableTabsList({
       <TabsList
         ref={listRef}
         onScroll={update}
+        style={fill && fillColor ? {
+          ...style,
+          // Scrolls with the tabs
+          backgroundImage: `linear-gradient(${fillColor}, ${fillColor})`,
+          backgroundRepeat: "no-repeat",
+          backgroundAttachment: "local",
+          backgroundPosition: `${fill.left}px ${fill.top}px`,
+          backgroundSize: `${fill.width}px ${fill.height}px`,
+        } : style}
         className={cn(
           className,
           "flex-1 min-w-0 justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",

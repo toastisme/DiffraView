@@ -181,6 +181,9 @@ class WorkflowHandlers:
 
         for update_params_command, params in output_params.items():
             await self.update_state(update_params_command, params)
+        if self.file_manager.selected_file is not None:
+            completed = self.file_manager.selected_file.completed_steps()
+            await self.update_state("root", {"completedSteps": completed})
 
         after = getattr(self, f"_after_{step_id.value}", None)
         if finished and after is not None:

@@ -285,6 +285,14 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
                 self._update_workflow_state(step_id)
                 break
 
+    def completed_steps(self) -> list[str]:
+        """Steps with results, for the tabs and graph nodes shown as done."""
+        return [
+            step_id.value
+            for step_id, step in self.steps.items()
+            if step.outputs is not None and step.status != Status.Failed
+        ]
+
     def _on_experiment_type_known(self):
         self.experiment_type = self._get_experiment_type()
         self.mode = create_mode(self.experiment_type, self)

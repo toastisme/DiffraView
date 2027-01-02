@@ -10,6 +10,7 @@ import { ImportTab } from "@/components/ImportTab"
 import { ScriptTab } from "@/components/pipeline/ScriptTab"
 import { RotationPipelineSync } from "./RotationPipelineSync"
 import { nodeLabel, nodeTabValue } from "@/components/pipeline/nodeStyle"
+import { DONE_FILL, DONE_TAB_CLASS, useCompletedNodes } from "@/components/pipeline/useCompletedNodes";
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { StepTabMenu } from "@/components/pipeline/StepTabMenu"
 import { isScript, order } from "@/lib/pipelineGraph"
@@ -69,9 +70,13 @@ type PipelineTab =
 
 const FIXED_TABS = ["import"];
 
-function triggerClassName(status: Status) {
+// Steps whose results mark a tab done, besides its own
+const ALSO_DONE: Record<string, string[]> = { symmetry: ["apply_symmetry"], export: ["merge"] };
+
+function triggerClassName(status: Status, inFill = false) {
   return status === Status.Loading ? "border border-foreground flex-1"
-    : status === Status.Failed ? "border border-red-500 flex-1" : "flex-1";
+    : status === Status.Failed ? "border border-red-500 flex-1"
+    : inFill ? `${DONE_TAB_CLASS} flex-1` : "flex-1";
 }
 
 export function RotationAlgorithmTabs() {
@@ -81,6 +86,7 @@ export function RotationAlgorithmTabs() {
     setActiveAlgorithmTab: setActiveTab,
     serverWS,
     capabilities,
+    completedSteps,
   } = useRootContext()
 
   const {
@@ -138,6 +144,19 @@ export function RotationAlgorithmTabs() {
     const value = node && nodeTabValue(node);
     if (value) failedTabs.set(value, id);
   }
+  const completedNodes = useCompletedNodes();
+  const tabDone = (value: string, step: string) => {
+    const node = tabNode.get(value);
+    return (node !== undefined && completedNodes.has(node))
+      || [step, ...(ALSO_DONE[value] ?? [])].some((s) => completedSteps.includes(s));
+  };
+  // Filled up to the last done tab
+  const doneValues = [
+    ["import", tabDone("import", "import")] as const,
+    ...tabs.map((t) => [tabValue(t), t.kind === "step" ? tabDone(t.tab.value, t.tab.step) : tabDone(t.value, t.nodeId)] as const),
+  ];
+  const fillCount = doneValues.reduce((n, [, done], i) => (done ? i + 1 : n), 0);
+  const inFill = new Set(doneValues.slice(0, fillCount).map(([v]) => v));
   const tabStatus = (value: string, own: Status) =>
     runningTab === value ? Status.Loading
       : own === Status.Default && failedTabs.has(value) ? Status.Failed : own;
@@ -202,23 +221,23 @@ export function RotationAlgorithmTabs() {
   return (
     <Tabs className="h-full flex flex-col" defaultValue="import" value={activeTab} onValueChange={(value) => setActiveTab(value)}>
       <RotationPipelineSync />
-      <ScrollableTabsList className="flex gap-2 xl:gap-10 w-full">
+      <ScrollableTabsList className="flex gap-2 xl:gap-10 w-full" fillCount={fillCount} fillColor={DONE_FILL}>
         <StepTabMenu nodeId={tabNode.get("import")}>
-          <ProgressTabTrigger value="import" progress={importProgress} loading={importStatus === Status.Loading || runningTab === "import"} className={triggerClassName(tabStatus("import", importStatus))}>
+          <ProgressTabTrigger value="import" progress={importProgress} loading={importStatus === Status.Loading || runningTab === "import"} className={triggerClassName(tabStatus("import", importStatus), inFill.has("import"))}>
             <TabLoadingIndicator loading={importStatus === Status.Loading || runningTab === "import"} />
             <FontAwesomeIcon icon={faImages} style={{ marginRight: '5px', marginTop: "0px" }} />Import
           </ProgressTabTrigger>
         </StepTabMenu>
         {tabs.map((t) => t.kind === "script" ? (
           <StepTabMenu key={t.value} nodeId={t.nodeId}>
-          <ProgressTabTrigger value={t.value} progress={0} loading={runningTab === t.value} className={triggerClassName(tabStatus(t.value, Status.Default))}>
+          <ProgressTabTrigger value={t.value} progress={0} loading={runningTab === t.value} className={triggerClassName(tabStatus(t.value, Status.Default), inFill.has(t.value))}>
             <TabLoadingIndicator loading={runningTab === t.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={faCode} style={{ marginRight: '5px', marginTop: "0px" }} />{t.label}
           </ProgressTabTrigger>
           </StepTabMenu>
         ) : (
           <StepTabMenu key={t.tab.value} nodeId={tabNode.get(t.tab.value)}>
-          <ProgressTabTrigger value={t.tab.value} progress={states[t.tab.step].progress} loading={states[t.tab.step].status === Status.Loading || runningTab === t.tab.value} className={triggerClassName(tabStatus(t.tab.value, states[t.tab.step].status))} data-testid={`tab-${t.tab.value}`}>
+          <ProgressTabTrigger value={t.tab.value} progress={states[t.tab.step].progress} loading={states[t.tab.step].status === Status.Loading || runningTab === t.tab.value} className={triggerClassName(tabStatus(t.tab.value, states[t.tab.step].status), inFill.has(t.tab.value))} data-testid={`tab-${t.tab.value}`}>
             <TabLoadingIndicator loading={states[t.tab.step].status === Status.Loading || runningTab === t.tab.value} onCancel={cancelActiveTask} />
             <FontAwesomeIcon icon={t.tab.icon} style={{ marginRight: '5px', marginTop: "0px" }} />{t.tab.label}
           </ProgressTabTrigger>

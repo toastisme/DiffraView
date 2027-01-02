@@ -8,6 +8,7 @@ import { AnnotationOverlay } from "./AnnotationOverlay"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { usePluginContext } from "@/contexts/PluginContext"
 import { useShowNode } from "./useShowNode"
+import { useCompletedNodes } from "./useCompletedNodes"
 import { Button } from "@/components/ui/button"
 import { GraphNode } from "./GraphNode"
 import { GraphEdges, PendingConnection } from "./GraphEdges"
@@ -78,6 +79,7 @@ export function GraphCanvas() {
   const specOf = specLookup(scripts)
   const nodes = pipeline?.nodes ?? []
   const runningNodeIds = new Set(running && activeStep ? [activeStep.node] : [])
+  const completedNodeIds = useCompletedNodes()
 
   const closeMenus = () => {
     setPicker(null)
@@ -348,6 +350,7 @@ export function GraphCanvas() {
               isSelected={selected.has(node.id)}
               isActive={selectedNodeId === node.id}
               isRunning={runningNodeIds.has(node.id)}
+              isCompleted={completedNodeIds.has(node.id)}
               zoom={zoom}
               onDragMove={onNodeDragMove}
               onStartConnection={(source, x, y) =>

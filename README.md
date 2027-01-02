@@ -462,7 +462,13 @@ and writes
     Pipeline, which picks its node in Pipeline Graph and centres on it
     (`pipeline/useShowNode.ts`, `StepTabMenu`); it flashes when a pipeline
     is loaded (`ProgressTabTrigger`'s `flash`, for updates too quick for a
-    spinner; any tab with a spinner flashes when it stops, its `loading`). Pipeline Report
+    spinner; any tab with a spinner flashes when it stops, its `loading`).
+    Done steps show in the logo's green: the Details tab headings are
+    filled up to the last done tab, gaps included (`ScrollableTabsList`'s
+    `fillCount`), and done graph nodes are outlined (`pipeline/useCompletedNodes.ts`): the open
+    dataset's steps with results (root `completedSteps`, sent on loading a
+    dataset and after each step), or with no dataset open the nodes the
+    followed run finished. Pipeline Report
     (shown in every mode, disabled until a run has results; its heading
     flashes whenever the table or report changes) is the summary
     table and processing report;

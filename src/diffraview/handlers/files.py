@@ -297,6 +297,7 @@ class FileHandlers:
         root_params["backendArgs"] = self.file_manager.selected_file.backend_args()
         root_params["openFileKeys"] = self.file_manager.get_open_file_keys()
         root_params["currentFileKey"] = self.file_manager.get_current_file_key()
+        root_params["completedSteps"] = self.file_manager.selected_file.completed_steps()
         root_params["numExperiments"] = self.file_manager.get_num_experiments()
         root_params["experimentNames"] = self.file_manager.get_experiment_names()
 

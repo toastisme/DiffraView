@@ -30,6 +30,8 @@ interface RootContextType {
 	currentFileKey: string;
 	setCurrentFileKey : React.Dispatch<React.SetStateAction<string>>;
 	openFileKeys: string[];
+	// The open dataset's steps with results (shown green in the tabs and graph)
+	completedSteps: string[];
 	numExperiments: number;
 	experimentNames: Record<string, string>;
 	selectedReflectionID : string;
@@ -118,6 +120,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   const serverWS = useRef<WebSocket | null>(null);
   const [currentFileKey, setCurrentFileKey] = useState<string>("");
   const [openFileKeys, setOpenFileKeys] = useState<string[]>([]);
+  const [completedSteps, setCompletedSteps] = useState<string[]>([]);
   const [numExperiments, setNumExperiments] = useState<number>(0);
   const [experimentNames, setExperimentNames] = useState<Record<string, string>>({});
   const [reflections, setReflections] = useState<Reflection[]>(emptyReflectionTable)
@@ -224,6 +227,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
 
 	setNumExperiments(0);
 	setCurrentFileKey("");
+	setCompletedSteps([]);
 	setExperimentNames({});
 	setReflectionTableEnabled(false);
   setReflections([]);
@@ -361,6 +365,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   const actionMap: Record<string, any> = {
 	"openFileKeys" : setOpenFileKeys,
 	"currentFileKey" : setCurrentFileKey,
+	"completedSteps" : setCompletedSteps,
 	"numExperiments" : updateNumExperiments,
 	"experimentNames" : setExperimentNames,
 	"reflectionTable" : updateReflectionTable,
@@ -527,6 +532,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
 	currentFileKey,
 	setCurrentFileKey,
 	openFileKeys,
+	completedSteps,
 	numExperiments,
 	experimentNames,
 	selectedReflectionID,

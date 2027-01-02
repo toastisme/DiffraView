@@ -4,6 +4,7 @@ import { position } from "@/lib/pipelineGraph"
 import {
   NODE_HEADER_HEIGHT, NODE_HEIGHT, NODE_PORT_ROW_HEIGHT, NODE_WIDTH, PORT_OFFSET_X, PORT_RADIUS,
 } from "./nodeStyle"
+import { DONE_GREEN } from "./useCompletedNodes"
 
 const RUNNING_PULSE_SECONDS = 2.8
 
@@ -26,6 +27,7 @@ interface Props {
   isSelected: boolean
   isActive: boolean
   isRunning: boolean
+  isCompleted: boolean
   zoom: number
   onDragMove: (id: string, dx: number, dy: number) => void
   onStartConnection: (id: string, x: number, y: number) => void
@@ -37,7 +39,7 @@ interface Props {
 }
 
 export function GraphNode({
-  node, label, subtitle, color, connecting, canAccept, locked, isSelected, isActive, isRunning, zoom,
+  node, label, subtitle, color, connecting, canAccept, locked, isSelected, isActive, isRunning, isCompleted, zoom,
   onDragMove, onStartConnection, onCompleteConnection, onDelete, onContextMenu, onRename, onSelect,
 }: Props) {
   const [isEditing, setIsEditing] = useState(false)
@@ -120,6 +122,12 @@ export function GraphNode({
         }}
       />
       <rect y={NODE_HEADER_HEIGHT - 6} width={NODE_WIDTH} height={6} fill={color} onMouseDown={handleMouseDown} />
+      {isCompleted && (
+        <rect
+          width={NODE_WIDTH} height={NODE_HEIGHT} rx={6} ry={6} fill="none" stroke={DONE_GREEN} strokeWidth={2}
+          style={{ pointerEvents: "none" }} data-testid={`graph-node-done-${node.id}`}
+        />
+      )}
 
       {!isEditing && (
         <text
