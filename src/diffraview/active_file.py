@@ -286,11 +286,17 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
                 break
 
     def completed_steps(self) -> list[str]:
-        """Steps with results, for the tabs and graph nodes shown as done."""
+        """Steps that succeeded, for the tabs and graph nodes shown as done
+        (export and merge write no .expt/.refl)."""
         return [
             step_id.value
             for step_id, step in self.steps.items()
-            if step.outputs is not None and step.status != Status.Failed
+            if step.status != Status.Failed
+            and (
+                step.outputs is not None
+                or step.backend is not None
+                or (step.run is not None and step.run.succeeded)
+            )
         ]
 
     def _on_experiment_type_known(self):

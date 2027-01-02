@@ -44,6 +44,8 @@ export const ProgressTabTrigger = React.forwardRef<
     wasLoading.current = loading;
   }, [loading]);
   const flashes = flash + loaded;
+  // Removed once played: a hidden tab shown again would replay it
+  const [flashed, setFlashed] = useState(0);
   // overflow: hidden lets a flex item shrink below its label; min-w-fit stops that
   return (
     <TabsTrigger ref={ref} style={{ position: "relative", overflow: "hidden", ...style }} className={cn("min-w-fit group", className)} {...props}>
@@ -63,9 +65,10 @@ export const ProgressTabTrigger = React.forwardRef<
           }}
         />
       )}
-      {flashes > 0 && (
+      {flashes > flashed && (
         <span
           key={flashes}
+          onAnimationEnd={() => setFlashed(flashes)}
           style={{
             position: "absolute",
             inset: 0,
