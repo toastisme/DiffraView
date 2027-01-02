@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
-import { faFileText, faFolder, faFolderOpen } from '@fortawesome/free-solid-svg-icons';
+import { faDownload, faFileText, faFolder, faFolderOpen } from '@fortawesome/free-solid-svg-icons';
 import { faFileImage } from '@fortawesome/free-solid-svg-icons';
 import { importArgs, useImportContext } from "@/contexts/ImportContext";
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext";
@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/tooltip"
 import { withSelectedPaths } from "@/lib/electron"
 import { ProcessedByPanel } from "@/components/ProcessedBy"
+import { useImportInputs } from "@/hooks/useImportInputs"
 
 export function ImportTab() {
 
@@ -46,6 +47,7 @@ export function ImportTab() {
    } = useImportContext();
 
   const { imageDirs } = usePipelineContext();
+  const { importInputs, blocked } = useImportInputs();
   const getAlgorithmOptions = () => importArgs(advancedOptions);
   const waitingForFolder = processingDir === "" && imageDirs.length > 0;
 
@@ -54,8 +56,8 @@ export function ImportTab() {
     return parts.pop();
   }
 
-  // Picks the images (Pipeline Setup's too); useImportOnInputs imports them once
-  // a processing folder is set. Each folder is imported as its own file.
+  // Picks the images (Pipeline Setup's too), imported by Import (each folder as
+  // its own file) or by a pipeline run
   async function browseForImport(directory: boolean) {
       const title = directory ? "Select image folders" : "Select files";
       serverWS.current?.send(await withSelectedPaths("pipeline.browse", {
@@ -120,12 +122,20 @@ export function ImportTab() {
               <p>
                 Set the folder where processing files are stored (also the Pipeline tab's Output). <br/>
                 Each import and pipeline run makes its own dv_&lt;time&gt; folder in it.<br/>
-                Images are imported once it is set.<br/>
                 Current directory: {processingDir === "" ? "None"  : processingDir}
               </p>
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
+        <Button
+          disabled={!browseImagesEnabled || blocked !== null}
+          onClick={importInputs}
+          title={blocked ?? "Import the images here, to run steps in this view (a pipeline run imports them itself)"}
+          data-testid="import-run"
+        >
+          <FontAwesomeIcon icon={faDownload} style={{ marginRight: "5px", marginTop: "0px" }} />
+          Import
+        </Button>
       <div className="ml-auto">
         <a
           href="src/assets/documentation/_build/html/docs/importing_data.html"
@@ -151,7 +161,7 @@ export function ImportTab() {
     </div>
     {waitingForFolder && (
       <p className="text-xs text-amber-500" data-testid="import-needs-folder">
-        Choose a processing folder to import {imageDirs.length === 1 ? "the image" : "the images"}.
+        Choose a processing folder to import {imageDirs.length === 1 ? "the image" : "the images"}, or run the pipeline.
       </p>
     )}
     {processedBy && <ProcessedByPanel processedBy={processedBy} />}

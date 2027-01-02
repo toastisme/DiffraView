@@ -2,7 +2,7 @@
 // and the followed run (state target `pipeline`; README "Pipelines").
 import React, { createContext, useContext, useRef, useState } from "react"
 import type { Pipeline } from "@/lib/diffralib"
-import type { PipelineNodeType, PipelineRun, PipelineStepResult, PipelineTemplate } from "@/lib/protocol"
+import type { Capabilities, PipelineNodeType, PipelineRun, PipelineStepResult, PipelineTemplate } from "@/lib/protocol"
 import { layout, ScriptDeclaration } from "@/lib/pipelineGraph"
 
 export interface SweepPrep {
@@ -192,6 +192,10 @@ interface PipelineContextType {
   selectedNodeId: string | null
   setSelectedNodeId: (id: string | null) => void
   nodeTypes: PipelineNodeType[]
+  // Backends' parameter forms for the pipeline's data (the step tabs' before import)
+  backendParams: Capabilities["backendParams"]
+  // "kind:program" of the nodes each data type runs
+  nodeKinds: Partial<Record<DataType, string[]>>
   templates: PipelineTemplate[]
   scripts: ScriptDeclaration[]
 
@@ -231,8 +235,6 @@ interface PipelineContextType {
   // The processing folder, shared with Import; blank: beside the images
   workDir: string
   setWorkDir: (dir: string) => void
-  // The images last imported (imageInputs); others are imported once workDir is set
-  importedInputs: string[]
   host: string
   setHost: (host: string) => void
   resolutionCutoff: boolean
@@ -244,14 +246,18 @@ interface PipelineContextType {
   // Also the Index tab's unit cell and space group
   processingInputs: ProcessingInputs
   // The imported data's type, which decides the steps and Pipeline Setup's options
-  dataType: "ROTATION" | "TOF"
-  setDataType: (value: "ROTATION" | "TOF") => void
+  // The data the pipeline is for (Pipeline Graph's dropdown; an open dataset's)
+  dataType: DataType
+  setDataType: (value: DataType) => void
   tofCorrections: TOFCorrections
   setTOFCorrections: (patch: Partial<TOFCorrections>) => void
   tofExport: TOFExport
   setTOFExport: (patch: Partial<TOFExport>) => void
   tofMantid: TOFMantid
   setTOFMantid: (patch: Partial<TOFMantid>) => void
+  // TOF data: the times of flight used (µs), null for all
+  tofRange: [number, number] | null
+  setTOFRange: (value: [number, number] | null) => void
   setProcessingInputs: (patch: Partial<ProcessingInputs>) => void
 
   // Node params -> step tabs: pipeline.apply_params is sent once per
@@ -272,6 +278,14 @@ interface PipelineContextType {
   updateParams: (params: Record<string, any>) => void
 }
 
+export type DataType = "ROTATION" | "TOF"
+
+// A graph's data type, as templates and saved files record it
+export function graphDataType(pipeline: Pipeline | null): DataType | null {
+  const value = pipeline?.ui?.experimentType
+  return value === "TOF" || value === "ROTATION" ? value : null
+}
+
 const PipelineContext = createContext<PipelineContextType | undefined>(undefined)
 
 export const PipelineProvider = ({ children }: { children: React.ReactNode }) => {
@@ -283,6 +297,8 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [focusNode, setFocusNode] = useState<{ id: string; seq: number } | null>(null)
   const requestFocus = (id: string) => setFocusNode((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))
   const [nodeTypes, setNodeTypes] = useState<PipelineNodeType[]>([])
+  const [backendParams, setBackendParams] = useState<Capabilities["backendParams"]>({})
+  const [nodeKinds, setNodeKinds] = useState<Partial<Record<DataType, string[]>>>({})
   const [templates, setTemplates] = useState<PipelineTemplate[]>([])
   const [scripts, setScripts] = useState<ScriptDeclaration[]>([])
   const [run, setRun] = useState<PipelineRun | null>(null)
@@ -304,19 +320,19 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
   const [hostAdded, setHostAdded] = useState<string | null>(null)
   const [imageDirs, setImageDirs] = useState<string[]>([])
   const [workDir, setWorkDir] = useState("")
-  const [importedInputs, setImportedInputs] = useState<string[]>([])
   const [host, setHost] = useState("local")
   const [resolutionCutoff, setResolutionCutoff] = useState(true)
   const [smallMolecule, setSmallMolecule] = useState(false)
   const [sweepPrep, setSweepPrepState] = useState<SweepPrep>(DEFAULT_SWEEP_PREP)
   const [processingInputs, setProcessingInputsState] = useState<ProcessingInputs>(DEFAULT_PROCESSING_INPUTS)
-  const [dataType, setDataType] = useState<"ROTATION" | "TOF">("ROTATION")
+  const [dataType, setDataType] = useState<DataType>("ROTATION")
   const [tofCorrections, setTOFCorrectionsState] = useState<TOFCorrections>(DEFAULT_TOF_CORRECTIONS)
   const setTOFCorrections = (patch: Partial<TOFCorrections>) =>
     setTOFCorrectionsState((prev) => ({ ...prev, ...patch }))
   const [tofExport, setTOFExportState] = useState<TOFExport>(DEFAULT_TOF_EXPORT)
   const setTOFExport = (patch: Partial<TOFExport>) => setTOFExportState((prev) => ({ ...prev, ...patch }))
   const [tofMantid, setTOFMantidState] = useState<TOFMantid>(DEFAULT_TOF_MANTID)
+  const [tofRange, setTOFRange] = useState<[number, number] | null>(null)
   const setTOFMantid = (patch: Partial<TOFMantid>) => setTOFMantidState((prev) => ({ ...prev, ...patch }))
   const [applyRequest, setApplyRequest] = useState(0)
   const applySent = useRef(0)
@@ -346,7 +362,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     setPipelineState((prev) => (prev === null ? prev : edit(prev) ?? prev))
   }
 
-  // Accepted: the saved inputs replace Pipeline Setup's (and so are imported)
+  // Accepted: the saved inputs replace Pipeline Setup's
   const applySavedInputs = (accept: boolean) => {
     const inputs = savedInputs
     setSavedInputs(null)
@@ -378,6 +394,7 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
         tofCorrections: tofCorrectionParams(tofCorrections),
         tofExport: tofExportParams(tofExport),
         tofMantid: tofMantidParams(tofMantid),
+        tofRange,
       }
       : processingInputs,
     ...sweepPrep,
@@ -415,9 +432,15 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     hostAdded: setHostAdded,
     scripts: setScripts,
     nodeTypes: setNodeTypes,
+    backendParams: setBackendParams,
+    nodeKinds: setNodeKinds,
     templates: setTemplates,
     nodeTypesFor: () => {},
-    graph: setPipeline,
+    graph: (value: Pipeline) => {
+      setPipeline(value)
+      const type = graphDataType(value)
+      if (type) setDataType(type)
+    },
     recordPipeline: setPipeline,
     graphPath: setGraphPath,
     // Saved with the pipeline loaded; used once the user accepts (applySavedInputs)
@@ -426,7 +449,6 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     // What Import last imported: the images a run processes
     imageInputs: (paths: string[]) => {
       setImageDirs(paths)
-      setImportedInputs(paths)
     },
     paramsApplied: (seq: number) => {
       if (seq === applySent.current) setParamsApplied(true)
@@ -447,17 +469,17 @@ export const PipelineProvider = ({ children }: { children: React.ReactNode }) =>
     <PipelineContext.Provider
       value={{
         pipeline, setPipeline, editPipeline, graphPath, savedInputs, applySavedInputs, selectedNodeId, setSelectedNodeId,
-        nodeTypes, templates, scripts,
+        nodeTypes, backendParams, nodeKinds, templates, scripts,
         run, datasets, activeStep, stepResults, log, nodeLogs,
         runningNode: run?.state === "running" ? activeStep?.node ?? null : null,
         failedNodes, clearFailedNode, pipelineTab, setPipelineTab, focusNode, requestFocus,
         summary, summaryLoading, error, setError, runs, hosts, hostAdded,
         running: run?.state === "running",
-        imageDirs, setImageDirs, workDir, setWorkDir, importedInputs, host, setHost,
+        imageDirs, setImageDirs, workDir, setWorkDir, host, setHost,
         resolutionCutoff, setResolutionCutoff,
         smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, processingInputs, setProcessingInputs,
         dataType, setDataType, tofCorrections, setTOFCorrections, tofExport, setTOFExport,
-        tofMantid, setTOFMantid, applyRequest, applySent, paramsApplied, requestApply,
+        tofMantid, setTOFMantid, tofRange, setTOFRange, applyRequest, applySent, paramsApplied, requestApply,
         pipelineLoads, annotations, setAnnotations, runPayload,
         updateParams,
       }}

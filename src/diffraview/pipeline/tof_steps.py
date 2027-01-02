@@ -131,11 +131,35 @@ def reflection_condition(space_group: str) -> str:
     return _CENTRING.get(symbol[0], "Primitive")
 
 
+# Pipeline Setup's TOF range ("min,max" µs), made dials.find_spots' scan_range
+# from each dataset's experiments (tof_scan_range)
+TOF_RANGE_PARAM = "_tof_range"
+
+
+def tof_scan_range(expt_path: str, tof_range: str) -> str:
+    """dials.find_spots' scan_range ("first,last" image) for a TOF range."""
+    low, high = (float(v) for v in tof_range.split(","))
+    with open(expt_path) as f:
+        scan = json.load(f)["scan"][0]
+    tofs = scan["properties"]["time_of_flight"]
+    inside = [i for i, tof in enumerate(tofs) if low <= tof <= high]
+    if not inside:
+        raise ValueError(
+            f"The TOF range {low:g}-{high:g} µs is outside the data's "
+            f"({min(tofs):g}-{max(tofs):g} µs)"
+        )
+    first = scan["image_range"][0]
+    return f"{first + inside[0]},{first + inside[-1]}"
+
+
 def mantid_params_from_inputs(step_name: str, inputs: Any) -> tuple[dict[str, str], list[str]]:
     """A Mantid TOF step's params from Pipeline Setup's inputs, and log notes."""
     mantid = dict(getattr(inputs, "tof_mantid", ()) or ())
     params: dict[str, str] = {}
     notes: list[str] = []
+    tof_range = getattr(inputs, "tof_range", None)
+    if tof_range:
+        params["TofMin"], params["TofMax"] = (f"{v:g}" for v in tof_range)
     if mantid.get("detector_calibration"):
         params["DetectorCalibration"] = mantid["detector_calibration"]
     if step_name == "indexer":
@@ -178,6 +202,9 @@ def params_from_inputs(
     if implementation == "mantid":
         return mantid_params_from_inputs(step_name, inputs)
     params: dict[str, str] = {}
+    tof_range = getattr(inputs, "tof_range", None)
+    if step_name == "spotfinder" and tof_range:
+        params[TOF_RANGE_PARAM] = ",".join(f"{v:g}" for v in tof_range)
     if step_name == "indexer":
         # Several runs are indexed one by one (dials.index can't decide for TOF)
         params["indexing.joint_indexing"] = "False"

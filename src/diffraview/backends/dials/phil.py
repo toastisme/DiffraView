@@ -371,7 +371,7 @@ def params_from_phil(
         try:
             if special is not None and special(phil_key, value, params, file_manager):
                 continue
-        except (KeyError, ValueError, ZeroDivisionError):
+        except (KeyError, ValueError, ZeroDivisionError, AttributeError):
             pass
         advanced_parts.append(f"{phil_key}={value}")
 

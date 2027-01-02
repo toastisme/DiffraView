@@ -89,11 +89,12 @@ export function ToFLaueAlgorithmTabs() {
   const { pipeline, scripts, selectedNodeId, setSelectedNodeId, runningNode, failedNodes, clearFailedNode } = usePipelineContext();
   // Tabs for the steps some backend can run
   const steps: string[] = Object.values(capabilities.backends).flat();
-  const shown = (step: string) => steps.includes(step);
+  const preImport = capabilities.experimentType === null;
+  const shown = (step: string) => preImport || steps.includes(step);
 
   // With a pipeline, a tab per node in its order; else the four step tabs
   const nodes = new Map((pipeline?.nodes ?? []).map((n) => [n.id, n]));
-  const usePipeline = pipeline !== null && capabilities.features.includes("pipeline");
+  const usePipeline = pipeline !== null && (preImport || capabilities.features.includes("pipeline"));
   const tabs: PipelineTab[] = [];
   const tabValues = new Set<string>(["import"]);
   if (usePipeline) {

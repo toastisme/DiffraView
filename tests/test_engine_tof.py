@@ -9,6 +9,7 @@ templates run on it."""
 from __future__ import annotations
 
 import glob
+import json
 import os
 
 import pytest
@@ -16,7 +17,7 @@ from diffralib.kinds import ExperimentType
 from diffraview.handlers.pipeline import without_files
 from diffraview.pipeline.graph_chain import check_pipeline, load_template, pipeline_steps
 from diffraview.pipeline.processing_inputs import ProcessingInputs
-from diffraview.pipeline.tof_steps import params_from_inputs
+from diffraview.pipeline.tof_steps import TOF_RANGE_PARAM, params_from_inputs, tof_scan_range
 
 TOF = ExperimentType.TOF
 
@@ -171,6 +172,23 @@ def test_mantid_params():
 def test_mantid_options_checked(mantid, problem):
     _, problems = _inputs(tofMantid=mantid)
     assert any(problem in p for p in problems), problems
+
+
+def test_tof_range(tmp_path):
+    """Pipeline Setup's TOF range: spot finding's images, or every Mantid step's crop."""
+    inputs, problems = ProcessingInputs.from_wire({"tofRange": [1000, 3000]}).validate()
+    assert not problems
+    assert params_from_inputs("spotfinder", inputs)[0] == {TOF_RANGE_PARAM: "1000,3000"}
+    assert TOF_RANGE_PARAM not in params_from_inputs("integrator", inputs)[0]
+    mantid = params_from_inputs("integrator", inputs, "mantid")[0]
+    assert (mantid["TofMin"], mantid["TofMax"]) == ("1000", "3000")
+    expt = tmp_path / "imported.expt"
+    tofs = [500.0 + 500 * i for i in range(10)]
+    expt.write_text(json.dumps({"scan": [{"image_range": [1, 10], "properties": {"time_of_flight": tofs}}]}))
+    assert tof_scan_range(str(expt), "1000,3000") == "2,6"
+    with pytest.raises(ValueError, match="outside"):
+        tof_scan_range(str(expt), "1,2")
+    assert ProcessingInputs.from_wire({"tofRange": [3000, 1000]}).validate()[1]
 
 
 def test_mantid_templates():

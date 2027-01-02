@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { ClipLoader } from "react-spinners"
-import { ChevronDown, Folder, FolderOpen, Images, Play, Plug, Plus, Save, Server, Square, Unplug, Workflow, X } from "lucide-react"
+import { ChevronDown, Download, Folder, FolderOpen, Images, Play, Plug, Plus, Save, Server, Square, Unplug, Workflow, X } from "lucide-react"
 import { ProgressTabTrigger } from "@/components/ui/ProgressTabTrigger"
 import { TabLoadingIndicator } from "@/components/ui/TabLoadingIndicator"
 import { Button } from "@/components/ui/button"
@@ -18,6 +18,8 @@ import { ProcessingInputsPanel } from "./ProcessingInputsPanel"
 import { TOFCorrectionsPanel } from "./TOFCorrectionsPanel"
 import { TOFExportPanel } from "./TOFExportPanel"
 import { TOFMantidPanel } from "./TOFMantidPanel"
+import { TOFRangePanel } from "./TOFRangePanel"
+import { useImportInputs } from "@/hooks/useImportInputs"
 import { resumableNode } from "@/lib/resumeRun"
 import { ResumeRunDialog } from "./ResumeRunDialog"
 import { nodeLabel } from "./nodeStyle"
@@ -184,9 +186,10 @@ const isFilePath = (path: string) => /\.[^\\/.]+$/.test(path)
 const parentDir = (path: string) => path.replace(/[\\/][^\\/]*$/, "")
 
 // Image files and folders; a folder's files are listed as one row
-function ImageList({ label, paths, onChange, remote, onBrowseFiles, onBrowseFolders, disabled, hint, trailing }: {
+function ImageList({ label, paths, onChange, remote, onBrowseFiles, onBrowseFolders, disabled, hint, trailing, after }: {
   label: string
   trailing?: React.ReactNode
+  after?: React.ReactNode
   paths: string[]
   onChange: (paths: string[]) => void
   remote: boolean
@@ -244,6 +247,7 @@ function ImageList({ label, paths, onChange, remote, onBrowseFiles, onBrowseFold
           </>
         )}
         {trailing}
+        {after}
       </div>
       {rows.length > 0 && (
         <ul className="flex flex-col gap-0.5" data-testid="image-inputs">
@@ -469,6 +473,7 @@ export function PipelineSetupTab() {
     smallMolecule, setSmallMolecule, sweepPrep, setSweepPrep, runPayload, dataType,
   } = usePipelineContext()
   const { status: importStatus } = useImportContext()
+  const { importInputs, blocked: importBlocked } = useImportInputs()
   const [addingHost, setAddingHost] = useState(false)
   const [resumeNode, setResumeNode] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -522,7 +527,8 @@ export function PipelineSetupTab() {
   const savePipeline = (includeInputs: boolean) => {
     setSaving(false)
     const inputs = includeInputs ? { images: imageDirs, processingFolder: workDir.trim(), host } : undefined
-    send("pipeline.save_graph", { pipeline, inputs })
+    const saved = pipeline && { ...pipeline, ui: { ...pipeline.ui, experimentType: dataType } }
+    send("pipeline.save_graph", { pipeline: saved, inputs })
   }
 
   const canRun = !!pipeline && !running && kinds.size > 1 && imageDirs.length > 0 && !!workDir.trim() && !importing
@@ -651,6 +657,18 @@ export function PipelineSetupTab() {
                 title="The processing folder, shared with Import. Each import and run makes its own dv_<time> folder here; several image folders each get a subfolder of that"
               />
             }
+            after={
+              <Button
+                variant="secondary" size="sm"
+                disabled={importBlocked !== null}
+                onClick={importInputs}
+                title={importBlocked ?? "Import the images now, to see them and set what needs the data; a run then starts from this import"}
+                data-testid="pipeline-import"
+              >
+                <Download className="mr-1.5" size={16} />
+                Import Data
+              </Button>
+            }
           />
         </div>
         <ProcessingSettings>
@@ -751,6 +769,9 @@ export function PipelineSetupTab() {
               />
             )}
           </div>}
+          {tof && (kinds.has("find_spots") || mantidKinds.size > 0) && (
+            <TOFRangePanel mantid={mantidKinds.size > 0} />
+          )}
           {tof && kinds.has("integrate") && <TOFCorrectionsPanel remote={remote} mantid={mantidKinds.has("integrate")} />}
           {tof && mantidKinds.size > 0 && (
             <TOFMantidPanel remote={remote} index={mantidKinds.has("index")} integrate={mantidKinds.has("integrate")} />

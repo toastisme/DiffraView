@@ -127,6 +127,37 @@ def list_scripts() -> list[dict]:
     ]
 
 
+def node_kinds(experiment_type: ExperimentType) -> set[tuple[str, str]]:
+    """(kind, program) of each node the engine runs for experiment_type's data,
+    installed or not."""
+    steps = {step_kind(step): step for step in chain_steps_for(experiment_type)}
+    return {
+        (spec.kind.value, spec.implementation)
+        for spec in catalogue.node_types(default_registry(), experiment_type, steps)
+    }
+
+
+# A graph's data type, in its ui (templates and saved graph files)
+GRAPH_TYPE_KEY = "experimentType"
+GRAPH_TYPES = (ExperimentType.ROTATION, ExperimentType.TOF)
+
+
+def graph_type(pipeline: Pipeline) -> ExperimentType:
+    """The data a graph is for: its ui's, else TOF if it has nodes only TOF
+    runs (older files), else rotation."""
+    value = pipeline.ui.get(GRAPH_TYPE_KEY)
+    for experiment_type in GRAPH_TYPES:
+        if value == experiment_type.value:
+            return experiment_type
+    rotation = node_kinds(ROTATION)
+    tof = node_kinds(ExperimentType.TOF)
+    for node in pipeline.nodes:
+        key = (node.kind.value, node.implementation)
+        if node.kind != StepKind.IMPORT and not _is_script(node) and key not in rotation and key in tof:
+            return ExperimentType.TOF
+    return ROTATION
+
+
 def node_types(
     check_installed: bool = True, experiment_type: ExperimentType = ROTATION
 ) -> list[dict]:

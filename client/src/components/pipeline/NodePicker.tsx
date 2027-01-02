@@ -15,11 +15,12 @@ interface Props {
   y: number
   label: string
   entries: PickerEntry[]
+  emptyText?: string
   onSelect: (key: string) => void
   onClose: () => void
 }
 
-export function NodePicker({ x, y, label, entries, onSelect, onClose }: Props) {
+export function NodePicker({ x, y, label, entries, emptyText = "No nodes can follow this one", onSelect, onClose }: Props) {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -51,7 +52,7 @@ export function NodePicker({ x, y, label, entries, onSelect, onClose }: Props) {
         <p className="text-xs font-semibold text-muted-foreground">{label}</p>
       </div>
       {entries.length === 0 ? (
-        <p className="px-3 py-3 text-xs text-muted-foreground">No nodes can follow this one</p>
+        <p className="px-3 py-3 text-xs text-muted-foreground">{emptyText}</p>
       ) : (
         <div className="p-1">
           {kinds.map((kind, i) => (

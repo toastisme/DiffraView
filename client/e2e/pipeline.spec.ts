@@ -126,7 +126,7 @@ test("a pipeline built in the graph sets the tabs, runs and opens from Pipeline 
   await sendToServer(page, "pipeline.browse", { field: "imageDirs", paths: [imageDir] });
   await sendToServer(page, "pipeline.browse", { field: "workDir", paths: [workDir] });
   await expect(page.getByText(workDir)).toBeVisible();
-  // With both set the images are imported, so the tabs know the experiment type
+  // The images imported above: the tabs know the experiment type
   await view(page, "details");
   await expect(algorithmTab(page, "Find Spots")).toBeEnabled({ timeout: 120_000 });
   await view(page, "pipeline");
@@ -182,7 +182,7 @@ test("Load Pipeline offers xia2 templates, then a file", async ({ page }) => {
   await expect(page.getByTestId("graph-node-export_scaled")).toContainText(/CCP4|DIALS/);
 });
 
-test("Import waits for a processing folder, then imports", async ({ page }) => {
+test("Import needs a processing folder, then imports on Import", async ({ page }) => {
   test.setTimeout(300_000);
   await page.goto(`/?port=${SERVER_PORT}`);
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
@@ -194,8 +194,13 @@ test("Import waits for a processing folder, then imports", async ({ page }) => {
   await expect(page.getByTestId("import-needs-folder")).toBeVisible();
   const folder = path.join(workDir, "import");
   fs.mkdirSync(folder, { recursive: true });
+  await expect(page.getByTestId("import-run")).toBeDisabled();
   await sendToServer(page, "file.set_processing_root", { paths: [folder] });
   await expect(page.getByTestId("import-needs-folder")).toHaveCount(0);
+  // Not imported until Import
+  await page.waitForTimeout(2000);
+  expect(fs.readdirSync(folder).filter((n) => n.startsWith("dv_"))).toHaveLength(0);
+  await page.getByTestId("import-run").click();
   await expect.poll(() => fs.readdirSync(folder).filter((n) => n.startsWith("dv_")).length, { timeout: 60_000 }).toBe(1);
   await expect(page.getByTestId("import-images")).toContainText(path.basename(image), { timeout: 120_000 });
   // Pipeline Setup shows what was imported
@@ -230,19 +235,11 @@ test("A pipeline saved with its inputs asks to use them when loaded", async ({ p
   await expect(setup).not.toContainText(folder);
   expect(fs.existsSync(folder)).toBe(false);
 
-  // Used: Pipeline Setup's images and folder are set, and imported
+  // Used: Pipeline Setup's images and folder are set (imported by a run or Import)
   await sendToServer(page, "pipeline.load_graph", { paths: [pipelinePath] });
   await page.getByTestId("load-inputs-use").click();
   await expect(page.getByTestId("image-inputs")).toContainText("images");
   await expect(setup).toContainText(folder);
-  await expect.poll(
-    () => (fs.existsSync(folder) ? fs.readdirSync(folder).filter((n) => n.startsWith("dv_")).length : 0),
-    { timeout: 120_000 },
-  ).toBe(1);
-  // The import finishes before the page closes
-  await view(page, "details");
-  await expect(page.getByTestId("import-images")).toContainText("centroid", { timeout: 120_000 });
-  await view(page, "pipeline");
 
   // Saving offers to include them
   await page.getByTestId("save-pipeline").click();

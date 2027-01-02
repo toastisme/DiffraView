@@ -4,7 +4,6 @@ import { PluginViewer } from "./PluginViewer"
 import { PluginActionsPanel } from "./PluginActionsPanel"
 import { usePluginContext } from "@/contexts/PluginContext"
 import { usePluginHostRequests } from "@/hooks/usePluginHostRequests"
-import { useImportOnInputs } from "@/hooks/useImportOnInputs"
 import { usePipelineDataType } from "@/hooks/usePipelineDataType"
 
 // Fills the space below the file tree/experiment summary header with either
@@ -15,7 +14,6 @@ export function MainPanels() {
 
   const { pluginName, pluginViewerUrl, activePlugin } = usePluginContext();
   usePluginHostRequests();
-  useImportOnInputs();
   usePipelineDataType();
   const pluginActive = activePlugin !== null;
   const viewerSwapped = pluginActive && pluginViewerUrl !== null;

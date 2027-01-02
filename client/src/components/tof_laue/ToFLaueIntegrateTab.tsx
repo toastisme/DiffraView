@@ -1,4 +1,5 @@
 import { serverMessage } from "@/lib/protocol";
+import { NeedsData } from "@/components/ui/NeedsData";
 
 
 import {
@@ -427,27 +428,29 @@ export function ToFLaueIntegrateTab() {
                   {rangeTooltip.percentage.toFixed(1)}% of observed reflections
                 </div>
               )}
-              <Slider
-                value={unit.current}
-                max={unit.max}
-                min={unit.min}
-                step={unit.step}
-                minStepsBetweenThumbs={displayUnit === "wavelength" ? 0 : stepTOF}
-                onValueChange={(value) => {
-                  unit.setCurrentMin(value[0]);
-                  unit.setCurrentMax(value[1]);
-                  if (displayUnit === "wavelength") {
-                    setCurrentMinTOF(wavelengthToTof(value[0]));
-                    setCurrentMaxTOF(wavelengthToTof(value[1]));
-                  } else {
-                    setCurrentMinWavelength(tofToWavelength(value[0]));
-                    setCurrentMaxWavelength(tofToWavelength(value[1]));
-                  }
-                  showRangeTooltip(value[0], value[1]);
-                }}
-                onValueCommit={() => setRangeTooltip(null)}
-                style={{marginTop:"2vh"}}
-              />
+              <NeedsData className="flex-1">
+                <Slider
+                  value={unit.current}
+                  max={unit.max}
+                  min={unit.min}
+                  step={unit.step}
+                  minStepsBetweenThumbs={displayUnit === "wavelength" ? 0 : stepTOF}
+                  onValueChange={(value) => {
+                    unit.setCurrentMin(value[0]);
+                    unit.setCurrentMax(value[1]);
+                    if (displayUnit === "wavelength") {
+                      setCurrentMinTOF(wavelengthToTof(value[0]));
+                      setCurrentMaxTOF(wavelengthToTof(value[1]));
+                    } else {
+                      setCurrentMinWavelength(tofToWavelength(value[0]));
+                      setCurrentMaxWavelength(tofToWavelength(value[1]));
+                    }
+                    showRangeTooltip(value[0], value[1]);
+                  }}
+                  onValueCommit={() => setRangeTooltip(null)}
+                  style={{marginTop:"2vh"}}
+                />
+              </NeedsData>
               {rangeTooltip && histogramData.length > 0 && (
                 <div style={{ marginTop: "8px" }}>
                   <ResponsiveContainer width="100%" height={50}>

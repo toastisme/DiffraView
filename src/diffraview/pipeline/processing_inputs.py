@@ -175,6 +175,8 @@ class ProcessingInputs:
     tof_export: tuple[tuple[str, str], ...] = ()
     # TOF data: Mantid steps' options ((TOF_MANTID key, value), ...)
     tof_mantid: tuple[tuple[str, str], ...] = ()
+    # TOF data: the times of flight used (µs; spot finding, or every Mantid step)
+    tof_range: tuple[float, float] | None = None
     # Filled by validate(): the space group's Laue group, for cosym.
     laue_group: str = field(default="", compare=False)
     # Filled by from_wire(): values that did not parse, reported by validate().
@@ -203,6 +205,13 @@ class ProcessingInputs:
             if value not in (None, "") and _float_or_none(value) is None:
                 problems.append(f'{label}: "{value}" is not a number.')
         cc_half = _float_or_none(msg.get("ccHalf"))
+        tof_range = None
+        if msg.get("tofRange"):
+            values = [_float_or_none(v) for v in msg["tofRange"]]
+            if len(values) == 2 and None not in values:
+                tof_range = (values[0], values[1])
+            else:
+                problems.append(f"TOF range: {msg['tofRange']} is not two numbers.")
         return cls(
             space_group=str(msg.get("spaceGroup") or "").strip(),
             unit_cell=cell,
@@ -224,6 +233,7 @@ class ProcessingInputs:
             tof_mantid=tuple(
                 (str(k), str(v)) for k, v in (msg.get("tofMantid") or {}).items() if v != ""
             ),
+            tof_range=tof_range,
             wire_problems=tuple(problems),
         )
 
@@ -243,6 +253,7 @@ class ProcessingInputs:
             "tofCorrections": dict(self.tof_corrections),
             "tofExport": dict(self.tof_export),
             "tofMantid": dict(self.tof_mantid),
+            "tofRange": list(self.tof_range) if self.tof_range else None,
         }
 
     @property
@@ -307,6 +318,8 @@ class ProcessingInputs:
         problems += _tof_correction_problems(dict(self.tof_corrections), check_files)
         problems += _tof_export_problems(dict(self.tof_export))
         problems += _tof_mantid_problems(dict(self.tof_mantid), check_files)
+        if self.tof_range and not 0 <= self.tof_range[0] < self.tof_range[1]:
+            problems.append("The TOF range's start must be below its end.")
         normalised = ProcessingInputs(
             **{
                 **asdict(self),

@@ -60,12 +60,14 @@ test("a TOF pipeline's nodes have Details tabs, loading while they run", async (
   await expect(page.getByTestId("pipeline-setup-tab")).toBeVisible();
   await page.waitForTimeout(2000);
 
-  // Images and processing folder: the run is imported, so the pipeline is for TOF
+  // Images and processing folder (imported by the run); the graph is for TOF
+  // data, so the graph's data type and the Details tabs are TOF's before import
   await sendToServer(page, "pipeline.browse", { field: "imageDirs", paths: [NXS_PATH] });
   await sendToServer(page, "pipeline.browse", { field: "workDir", paths: [workDir] });
-  await view(page, "details");
-  await expect(page.getByRole("button", { name: "sxd_nacl_run.nxs" })).toBeVisible({ timeout: 120_000 });
   await sendToServer(page, "pipeline.load_graph", { paths: [graphPath] });
+  await page.getByTestId("pipeline-graph-tab").click();
+  await expect(page.getByTestId("pipeline-data-type")).toHaveText("Time of flight");
+  await view(page, "details");
 
   // A tab per node, in the pipeline's order
   const tabs = ["tab-find-spots", "tab-index", "tab-refine", "tab-integrate", "tab-cosym", "tab-export"];

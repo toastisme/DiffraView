@@ -20,11 +20,16 @@ from ..dialogs import select_paths, select_save_path
 from ..execution import runs
 from ..execution.hosts import LOCAL, LocalHost, get_host
 from ..pipeline.graph_chain import (
+    GRAPH_TYPE_KEY,
+    GRAPH_TYPES,
+    TEMPLATE_TYPES,
     add_symmetry_node,
     check_pipeline,
     graph_pipeline,
+    graph_type,
     list_scripts,
     load_template,
+    node_kinds,
     node_types,
     pipeline_from_record,
     pipeline_templates,
@@ -56,6 +61,27 @@ SWEEP_PREP_FIELDS = {
 def data_type(value: str | None) -> ExperimentType:
     """The pipeline's experiment type: TOF, or rotation (anything else, or nothing)."""
     return ExperimentType.TOF if value == ExperimentType.TOF.value else ExperimentType.ROTATION
+
+
+def backend_params(experiment_type: ExperimentType) -> dict:
+    """Parameters of each backend with forms of its own (as capabilities'
+    `backendParams`), for the step tabs before import."""
+    from ..app_types import ExperimentType as AppExperimentType
+    from ..app_types import SoftwareBackend
+    from ..backends import available_backends, get_backend
+
+    app_type = AppExperimentType(experiment_type.value)
+    result = {}
+    for name in available_backends():
+        if name == SoftwareBackend.DIALS:
+            continue
+        backend = get_backend(name)
+        result[name.value] = {
+            step.value: backend.param_definitions(step, app_type, ())
+            for step in StepId
+            if backend.supports(step, app_type)
+        }
+    return result
 
 
 def without_files(image_dirs: list[str], excluded: set[str]) -> list[str]:
@@ -475,31 +501,61 @@ class PipelineHandlers:
     async def list_pipeline_scripts(self, msg):
         await self._pipeline_state({"scripts": list_scripts()})
 
+    def _dataset_type(self) -> ExperimentType | None:
+        """The open dataset's pipeline data type, if one is open."""
+        current = self.file_manager.selected_file
+        if current is None or current.experiment_type is None:
+            return None
+        return data_type(current.experiment_type.value)
+
+    def _check_graph_type(self, pipeline) -> None:
+        """Records the graph's data type in its ui; ValueError if the open
+        dataset is of another type."""
+        experiment_type = graph_type(pipeline)
+        dataset = self._dataset_type()
+        if dataset is not None and dataset != experiment_type:
+            raise ValueError(
+                f"This pipeline is for {experiment_type.value.lower()} data, "
+                f"but the open dataset is {dataset.value.lower()} data."
+            )
+        pipeline.ui[GRAPH_TYPE_KEY] = experiment_type.value
+
     @command("pipeline.node_types")
     async def list_pipeline_node_types(self, msg):
-        """The nodes and templates for msg's experimentType (none before import)."""
+        """The nodes for msg's experimentType (the graph's; else the open
+        dataset's) and the templates (those for the open dataset's type, if any)."""
         loop = asyncio.get_running_loop()
-        current = self.file_manager.selected_file
-        imported = msg.get("experimentType") if "experimentType" in msg else None
-        if imported is None and "experimentType" not in msg and current is not None:
-            imported = current.experiment_type.value if current.experiment_type else None
-        experiment_type = data_type(imported)
+        dataset = self._dataset_type()
+        if "experimentType" in msg:
+            experiment_type = data_type(msg.get("experimentType"))
+        else:
+            experiment_type = dataset or ExperimentType.ROTATION
         types = await loop.run_in_executor(None, node_types, True, experiment_type)
-        templates = await loop.run_in_executor(
-            None, pipeline_templates, True, experiment_type if imported else None
-        )
+        templates = await loop.run_in_executor(None, pipeline_templates, True, dataset)
+        params = await loop.run_in_executor(None, backend_params, experiment_type)
         await self._pipeline_state(
             {
                 "nodeTypes": types,
+                "backendParams": params,
                 "templates": templates,
                 "nodeTypesFor": experiment_type.value,
+                # What each data type runs, for changing the graph's type
+                "nodeKinds": {
+                    t.value: sorted(f"{kind}:{program}" for kind, program in node_kinds(t))
+                    for t in GRAPH_TYPES
+                },
             }
         )
 
     @command("pipeline.load_template", status=PIPELINE)
     async def load_pipeline_template(self, msg):
         try:
-            pipeline = load_template(str(msg.get("id")))
+            template_id = str(msg.get("id"))
+            pipeline = load_template(template_id)
+            pipeline.ui[GRAPH_TYPE_KEY] = TEMPLATE_TYPES.get(
+                template_id, ExperimentType.ROTATION
+            ).value
+            self._check_graph_type(pipeline)
         except (OSError, ValueError) as e:
             await self._pipeline_error(str(e))
             return
@@ -517,9 +573,12 @@ class PipelineHandlers:
         except (OSError, ValueError) as e:
             await self._pipeline_error(f"Could not open {paths[0]}: {e}")
             return
-        current = self.file_manager.selected_file
-        loaded = current.experiment_type if current is not None else None
-        if loaded is None or loaded.value == ExperimentType.ROTATION.value:
+        try:
+            self._check_graph_type(pipeline)
+        except ValueError as e:
+            await self._pipeline_error(str(e))
+            return
+        if graph_type(pipeline) == ExperimentType.ROTATION:
             add_symmetry_node(pipeline)
         inputs = _saved_inputs(pipeline.ui.pop(SAVED_INPUTS, None))
         await self._pipeline_state(
@@ -550,18 +609,29 @@ class PipelineHandlers:
             return
         await self._pipeline_state({"graphPath": path})
 
-    @command("pipeline.apply_params", requires="pipeline", optional=True)
+    @command("pipeline.apply_params")
     async def apply_pipeline_params(self, msg):
         """Fills the step tabs from a pipeline's node params; then
-        `paramsApplied` (msg's seq), after which the tabs edit the nodes."""
+        `paramsApplied` (msg's seq), after which the tabs edit the nodes.
+        Before import, the tabs are those of msg's experimentType."""
+        from ..app_types import ExperimentType as AppExperimentType
+
+        selected = self.file_manager.selected_file
+        if selected is not None and (
+            selected.mode is None or "pipeline" not in selected.mode.features
+        ):
+            return
         try:
             pipeline = read_graph(msg.get("pipeline") or {})
         except ValueError as e:
             await self._pipeline_error(str(e))
             return
-        selected = self.file_manager.selected_file
-        backend_args = dict(selected.backend_args() or {})
-        experiment_type = self.file_manager.get_experiment_type()
+        if selected is not None:
+            backend_args = dict(selected.backend_args() or {})
+            experiment_type = self.file_manager.get_experiment_type()
+        else:
+            backend_args = {}
+            experiment_type = AppExperimentType(data_type(msg.get("experimentType")).value)
         for node in pipeline.nodes:
             if node.id not in PHIL_TABS or not node.params:
                 continue

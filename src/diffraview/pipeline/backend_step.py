@@ -23,7 +23,14 @@ from ..processing.manifest import EXPERIMENT_TYPE, XDS_ASCII_HKL, XSCALE_HKL
 from .dataset_discovery import dataset_output_dir
 from .graph_chain import get_backend
 from .step import DataProcessingStep, StepResult
-from .tof_steps import TOF_STEPS, dials_metrics, run_export, run_symmetry
+from .tof_steps import (
+    TOF_RANGE_PARAM,
+    TOF_STEPS,
+    dials_metrics,
+    run_export,
+    run_symmetry,
+    tof_scan_range,
+)
 from .tof_steps import params_from_inputs as tof_params
 
 # step name -> (kind, {input slot: label(s), first found used}, {output slot: label})
@@ -96,6 +103,11 @@ def _run_backend_step(
     kind, _inputs, outputs = _steps(experiment_type)[step_name]
     backend = get_backend(implementation)
     try:
+        params = dict(params)
+        tof_range = params.pop(TOF_RANGE_PARAM, None)
+        if tof_range and "scan_range" not in params:
+            params["scan_range"] = tof_scan_range(files["experiments"], tof_range)
+            notes = [*notes, f"[inputs] TOF range {tof_range} µs: images {params['scan_range']}"]
         backend.check_params(kind, params, experiment_type)
         if kind == StepKind.COSYM:
             return run_symmetry(files, params, out_dir, space_group, notes)

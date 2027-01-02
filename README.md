@@ -142,7 +142,8 @@ produced them, so each processing step can be run by a different program.
   `client/src/components/rotation/` and `client/src/contexts/rotation/`
   (`Rotation*`). Only generic UI (`components/ui/`,
   the Import tab, the viewers) is shared. Before import, the
-  `components/pre_import/` tabs show only Import.
+  `components/pre_import/` tabs show only Import, or with a pipeline the
+  tabs of the mode for its data type (Pipeline Graph's dropdown).
   `session.capabilities` (which gives the experiment type) is sent before the
   import step's tab updates, and `RootContext` passes each `state.update` for
   `find_spots`, `index`, `refine`, `integrate` or (rotation only) `scale` to
@@ -414,17 +415,31 @@ and writes
     (xia2's, TOF corrections, Mantid, export). Pipeline Graph is the graph
     (`GraphCanvas`): drag from a node's output to link it or to add a node,
     right-click for menus (add node, group, remove a link; a node's Show
-    Tab in Details). Right-clicking a Details tab offers Show Step in
+    Tab in Details and Change node, which lists the other programs for its
+    step, those that don't fit its links disabled (`replaceNode`): the node
+    keeps its id and links, drops its params, and its Details tab switches
+    to the new program). Right-clicking a Details tab offers Show Step in
     Pipeline, which picks its node in Pipeline Graph and centres on it
     (`pipeline/useShowNode.ts`, `StepTabMenu`); it flashes when a pipeline
     is loaded (`ProgressTabTrigger`'s `flash`, for updates too quick for a
-    spinner). Pipeline Report
+    spinner; any tab with a spinner flashes when it stops, its `loading`). Pipeline Report
     (shown in every mode, disabled until a run has results; its heading
     flashes whenever the table or report changes) is the summary
     table and processing report;
     right-click a row to open its dataset here (switching to Details). The
     Pipeline and Pipeline Graph tabs are shown before import and in modes
     with pipelines.
+  - **Data type**: Pipeline Graph's dropdown (`DataTypeSelect`; Rotation or
+    Time of flight, `dataType` in `PipelineContext`) says what data the
+    pipeline is for. It picks the nodes offered (`pipeline.node_types`), the
+    backends' parameter forms, the Pipeline tab's TOF panels, the run's
+    `experimentType` and, before import, the Details view's tabs. Templates
+    and saved graph files record it (`ui.experimentType`; older files: TOF if
+    they have nodes only TOF runs, `graph_type`), and loading one sets it.
+    Changing it removes, after asking, the nodes the other type doesn't run
+    (`nodeKinds`). An open dataset sets it and locks the dropdown
+    (`usePipelineDataType`); a template or file for the other type is then
+    refused.
   - **Details**: Import and a tab for each pipeline node, in pipeline order,
     as soon as a pipeline is loaded or a node added (before import too). Every
     node's tab can be opened at any time; its Run button waits until the step
@@ -446,13 +461,21 @@ and writes
     the client asks for it before anything is imported or run. Import's
     Browse and Folders only pick the images (`pipeline.browse` field
     `importImages`, which replaces the Pipeline tab's; its Add Images/Add
-    Folder add to them). Once images and the folder are both set, in either
-    view, `useImportOnInputs` imports them (`file.import_inputs {paths,
-    processingDir}`: one file per folder, picked images grouped by theirs;
-    `imageInputs` sent once, after all of them), so the experiment type, and
-    the Details view's tabs, are known before a run. Changing the images
-    imports again; changing only the folder doesn't. Not for remote runs,
-    whose folder is on the host. The server still accepts a blank folder
+    Folder add to them). Nothing is imported until a run, which imports
+    them itself, or the Import button (Import's Import, the Pipeline tab's
+    Import Data; `useImportInputs`,
+    `file.import_inputs {paths, processingDir}`: one file per folder, picked
+    images grouped by theirs; `imageInputs` sent once, after all of them),
+    to run steps in the Details view and set what needs the data. A local
+    run starts from that import when its images are the same
+    (`reuse_imports`), and the viewers keep their images
+    (`_show_run_step`); otherwise the run imports first. Controls that need
+    the data (the TOF range, the range and debug image sliders) are greyed
+    out with "Import data to enable" until a dataset is open (`NeedsData`).
+    Before import the pipeline's data type
+    gives the Details tabs, and `pipeline.apply_params {experimentType}`
+    fills them for that type. Not for remote hosts, whose folder is on the
+    host. The server still accepts a blank folder
     (processing beside the first images) from older clients and scripts.
     Each import and each run makes its own `dv_<date>_<time>` folder in it
     (`processing/folders.py`, made with its parents), so a run never writes
@@ -508,9 +531,15 @@ can follow integrate directly). Every step after
 import is DiffraLib's DIALS backend for TOF (`backend_step.BackendStep`,
 `pipeline/tof_steps.py`), with none of xia2's extras. The run's type is the
 RunSpec's `experiment_type`; import fails if the images are another type.
-The client sends the current dataset's type (`usePipelineDataType`), which
-also picks the node types and templates.
+The client sends the pipeline's data type (Pipeline Graph's dropdown, an
+open dataset's; `usePipelineDataType`), which also picks the node types.
 
+- The Pipeline tab's **TOF Range** (in Input Parameters; `TOFRangePanel`,
+  `processingInputs.tofRange`, µs, within the open dataset's range, so only
+  once data is imported): spot finding's `scan_range`, the images of each
+  dataset in that range (`tof_steps.tof_scan_range`, from its imported.expt,
+  when the step runs), or every Mantid step's `TofMin`/`TofMax`. The Details
+  Find Spots tab's range is separate.
 - The Pipeline tab's **Integration Corrections** (in Input Parameters; `TOFCorrectionsPanel`,
   `processingInputs.tofCorrections`) are `dials.tof_integrate`'s
   `corrections.*`: Lorentz, the incident spectrum (a vanadium run, less an
@@ -625,9 +654,11 @@ The client and server exchange JSON over a WebSocket
     `pipeline.cancel {runId}` stops it (default: the followed run).
   - `pipeline.node_types {experimentType}` (`nodeTypes`: StepSpec JSON with
     `nodeId` and `available`, for that type, default the open dataset's;
+    `backendParams`, as `session.capabilities`', for that type;
     `templates`: `[{id, name, description, available, reason,
-    experimentType}]`, a template for another type unavailable;
-    `nodeTypesFor`),
+    experimentType}]`, a template for another type than the open
+    dataset's unavailable; `nodeTypesFor`; `nodeKinds`: `{type:
+    ["kind:program"]}` of each type),
     `pipeline.load_template {id}` (`graph`, `graphPath` null),
     `pipeline.load_graph {paths}` (`graph`, `graphPath`, `graphInputs`) and
     `pipeline.save_graph {pipeline, inputs, paths}` (`graphPath`).

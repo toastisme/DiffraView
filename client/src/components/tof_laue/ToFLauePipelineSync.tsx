@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 import { useRootContext } from "@/contexts/RootContext"
+import { useBackendParams } from "@/components/BackendParams"
 import { DEFAULT_TOF_CORRECTIONS, TOFCorrections, usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { useToFLaueFindSpotsContext } from "@/contexts/tof_laue/ToFLaueFindSpotsContext"
 import { useToFLaueIndexContext } from "@/contexts/tof_laue/ToFLaueIndexContext"
@@ -67,7 +68,7 @@ function tabParams(c: TOFCorrections): ToFLaueCorrectionsState {
 export function ToFLauePipelineSync() {
   const { serverWS, currentFileKey, backendFor, stepBackends, setStepBackend, backendArgs, capabilities } = useRootContext()
   const {
-    pipeline, editPipeline, applyRequest, applySent, paramsApplied, requestApply, tofCorrections, setTOFCorrections, run,
+    pipeline, editPipeline, applyRequest, applySent, paramsApplied, requestApply, dataType, tofCorrections, setTOFCorrections, run,
   } = usePipelineContext()
   const findSpots = useToFLaueFindSpotsContext()
   const index = useToFLaueIndexContext()
@@ -79,7 +80,7 @@ export function ToFLauePipelineSync() {
     useToFLaueLaterStepContext("scale"),
     useToFLaueLaterStepContext("export_scaled"),
   ]
-  const enabled = capabilities.features.includes("pipeline")
+  const enabled = capabilities.experimentType === null || capabilities.features.includes("pipeline")
 
   const args: Record<TabStep, StepArgs> = {
     find_spots: findSpotsArgs(findSpots),
@@ -105,8 +106,11 @@ export function ToFLauePipelineSync() {
   useEffect(() => {
     if (!enabled || !pipeline || applyRequest <= applySent.current) return
     applySent.current = applyRequest
-    serverWS.current?.send(serverMessage("pipeline.apply_params", { pipeline, seq: applyRequest }))
+    serverWS.current?.send(serverMessage("pipeline.apply_params", { pipeline, seq: applyRequest, experimentType: dataType }))
   }, [applyRequest, pipeline, enabled])
+
+  // A node given another program gets its tab's params for it
+  const programs = pipeline ? steps(pipeline).map((n) => `${n.id}:${n.implementation}`).join() : ""
 
   const baseline = useRef<{ args: Record<TabStep, StepArgs>; params: Record<string, Record<string, string>> } | null>(null)
 
@@ -142,7 +146,7 @@ export function ToFLauePipelineSync() {
       })
       return changed ? { ...p, nodes } : null
     })
-  }, [paramsApplied, argsKey, backendArgs, enabled])
+  }, [paramsApplied, argsKey, backendArgs, enabled, programs])
 
   // The Integrate tab's corrections are Pipeline Setup's: the tab follows
   // them, except once they are edited in it (from opening its corrections
@@ -177,7 +181,12 @@ export function ToFLauePipelineSync() {
     else integrate.updateParams(tabParams(tofCorrections))
   }, [tabKey, setupKey, enabled, pipeline === null])
 
-  const supports = (backend: string, step: string) => (capabilities.backends[backend] ?? []).includes(step as StepName)
+  const backendParams = useBackendParams()
+  // Before import, a backend runs a step if it has a form for it
+  const supports = (backend: string, step: string) =>
+    capabilities.experimentType === null
+      ? backend === "DIALS" || backendParams[backend]?.[step as StepName] !== undefined
+      : (capabilities.backends[backend] ?? []).includes(step as StepName)
 
   useEffect(() => {
     if (!enabled) return
@@ -187,7 +196,7 @@ export function ToFLauePipelineSync() {
         setStepBackend(node.id as StepName, backend)
       }
     }
-  }, [pipeline, capabilities, stepBackends, enabled])
+  }, [pipeline, capabilities, stepBackends, backendParams, enabled])
 
   return null
 }

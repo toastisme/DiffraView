@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { Pipeline, PipelineNode } from "@/lib/diffralib"
 import {
   addNode, connect, groups as pipelineGroups, IMPORT, isScript, links, moveNodes, newPipeline, position,
-  removeLink, removeNode, SCRIPT_PREFIX, setGroups, specLookup, updateNode, uniqueId,
+  removeLink, removeNode, replaceNode, SCRIPT_PREFIX, setGroups, specLookup, updateNode, uniqueId,
 } from "@/lib/pipelineGraph"
 import { AnnotationOverlay } from "./AnnotationOverlay"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
@@ -13,6 +13,7 @@ import { GraphNode } from "./GraphNode"
 import { GraphEdges, PendingConnection } from "./GraphEdges"
 import { GraphGroupsLayer } from "./GraphGroupsLayer"
 import { NodePicker, PickerEntry } from "./NodePicker"
+import { DataTypeSelect } from "./DataTypeSelect"
 import {
   implementationLabel, kindColor, NODE_HEADER_HEIGHT, NODE_HEIGHT, NODE_PORT_ROW_HEIGHT, NODE_WIDTH,
   nodeLabel, PORT_OFFSET_X,
@@ -67,6 +68,7 @@ export function GraphCanvas() {
   const [nodeMenu, setNodeMenu] = useState<(Menu & { nodeId: string }) | null>(null)
   const [linkMenu, setLinkMenu] = useState<(Menu & { source: string; target: string }) | null>(null)
   const [groupMenu, setGroupMenu] = useState<(Menu & { groupId: string }) | null>(null)
+  const [replacing, setReplacing] = useState<(Menu & { nodeId: string }) | null>(null)
   const [canvasMenu, setCanvasMenu] = useState<(Menu & { canvasX: number; canvasY: number }) | null>(null)
   const [dragRect, setDragRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const panStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null)
@@ -79,6 +81,7 @@ export function GraphCanvas() {
 
   const closeMenus = () => {
     setPicker(null)
+    setReplacing(null)
     setNodeMenu(null)
     setLinkMenu(null)
     setGroupMenu(null)
@@ -162,6 +165,32 @@ export function GraphCanvas() {
     ]
     if (source === null) return entries
     return entries.filter((e) => !e.disabled && withNode(pipeline, e.key, 0, 0, source) !== null)
+  }
+
+  // Other programs for a node's step, and why each can't replace it
+  const replacementEntries = (nodeId: string): PickerEntry[] => {
+    const node = nodes.find((n) => n.id === nodeId)
+    if (!pipeline || !node) return []
+    return nodeTypes
+      .filter((t) => t.kind === node.kind && t.implementation !== node.implementation)
+      .map((t) => ({
+        key: t.implementation,
+        kind: t.kind,
+        label: `${t.label} (${implementationLabel(t.implementation)})`,
+        disabled: !t.available
+          ? `${implementationLabel(t.implementation)} is not installed`
+          : t.kind === "scale" && t.implementation !== "dials" && nodes.some((n) => n.kind === "symmetry")
+            ? `${implementationLabel(t.implementation)} Scaling finds the symmetry itself: remove the Symmetry node first`
+            : replaceNode(pipeline, nodeId, t.implementation, specOf) === null
+              ? "Doesn't fit the nodes it reads from or that read from it"
+              : undefined,
+      }))
+  }
+
+  const canReplace = (nodeId: string) => {
+    const node = nodes.find((n) => n.id === nodeId)
+    return !!node && node.kind !== "import" && !isScript(node)
+      && nodeTypes.some((t) => t.kind === node.kind && t.implementation !== node.implementation)
   }
 
   const onPickerSelect = (key: string) => {
@@ -257,6 +286,7 @@ export function GraphCanvas() {
   if (!pipeline) {
     return (
       <div className="dark relative w-full h-full flex items-center justify-center rounded-lg border border-border bg-card text-card-foreground">
+        <DataTypeSelect />
         <div className="flex flex-col items-center gap-3 text-muted-foreground">
           <p className="text-sm">No pipeline. Load one in the Pipeline tab, or start a new one.</p>
           <Button variant="outline" size="sm" onClick={() => setPipeline(newPipeline())} data-testid="graph-new-pipeline">
@@ -346,6 +376,8 @@ export function GraphCanvas() {
         </g>
       </svg>
 
+      <DataTypeSelect />
+
       {nodeMenu && (
         <div className={menuClass} style={{ left: nodeMenu.screenX, top: nodeMenu.screenY }} onMouseDown={(e) => e.stopPropagation()}>
           {activePlugin === null && (
@@ -374,6 +406,18 @@ export function GraphCanvas() {
               }}
             >
               Group {selected.size} selected nodes
+            </button>
+          )}
+          {!running && canReplace(nodeMenu.nodeId) && (
+            <button
+              className={itemClass}
+              data-testid="change-node"
+              onClick={() => {
+                setReplacing(nodeMenu)
+                setNodeMenu(null)
+              }}
+            >
+              Change node…
             </button>
           )}
           {!running && nodeMenu.nodeId !== IMPORT && (
@@ -467,6 +511,21 @@ export function GraphCanvas() {
             setPicker(null)
             setPending(null)
           }}
+        />
+      )}
+
+      {replacing && (
+        <NodePicker
+          x={replacing.screenX}
+          y={replacing.screenY}
+          label={`Change ${nodeLabel(nodes.find((n) => n.id === replacing.nodeId)!, scripts)} to`}
+          entries={replacementEntries(replacing.nodeId)}
+          emptyText="No other program runs this step"
+          onSelect={(implementation) => {
+            if (!running) editPipeline((p) => replaceNode(p, replacing.nodeId, implementation, specOf))
+            setReplacing(null)
+          }}
+          onClose={() => setReplacing(null)}
         />
       )}
 

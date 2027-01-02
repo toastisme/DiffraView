@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 import { useRootContext } from "@/contexts/RootContext"
+import { useBackendParams } from "@/components/BackendParams"
 import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { useRotationFindSpotsContext } from "@/contexts/rotation/RotationFindSpotsContext"
 import { useRotationIndexContext } from "@/contexts/rotation/RotationIndexContext"
@@ -29,7 +30,7 @@ function sameParams(a: Record<string, string>, b: Record<string, string>) {
 // nodes; each step runs with its node's program.
 export function RotationPipelineSync() {
   const { serverWS, currentFileKey, backendFor, stepBackends, setStepBackend, backendArgs, capabilities } = useRootContext()
-  const { pipeline, editPipeline, applyRequest, applySent, paramsApplied, requestApply } = usePipelineContext()
+  const { pipeline, editPipeline, applyRequest, applySent, paramsApplied, requestApply, dataType } = usePipelineContext()
   const findSpots = useRotationFindSpotsContext()
   const index = useRotationIndexContext()
   const refine = useRotationRefineContext()
@@ -60,8 +61,11 @@ export function RotationPipelineSync() {
   useEffect(() => {
     if (!pipeline || applyRequest <= applySent.current) return
     applySent.current = applyRequest
-    serverWS.current?.send(serverMessage("pipeline.apply_params", { pipeline, seq: applyRequest }))
+    serverWS.current?.send(serverMessage("pipeline.apply_params", { pipeline, seq: applyRequest, experimentType: dataType }))
   }, [applyRequest, pipeline])
+
+  // A node given another program gets its tab's params for it
+  const programs = pipeline ? steps(pipeline).map((n) => `${n.id}:${n.implementation}`).join() : ""
 
   // Tab args and node params once filled; a node gets the args that differ
   // from them
@@ -97,9 +101,14 @@ export function RotationPipelineSync() {
       })
       return changed ? { ...p, nodes } : null
     })
-  }, [paramsApplied, argsKey, backendArgs])
+  }, [paramsApplied, argsKey, backendArgs, programs])
 
-  const supports = (backend: string, step: string) => (capabilities.backends[backend] ?? []).includes(step as StepName)
+  const backendParams = useBackendParams()
+  // Before import, a backend runs a step if it has a form for it
+  const supports = (backend: string, step: string) =>
+    capabilities.experimentType === null
+      ? backend === "DIALS" || backendParams[backend]?.[step as StepName] !== undefined
+      : (capabilities.backends[backend] ?? []).includes(step as StepName)
 
   useEffect(() => {
     for (const node of pipeline ? steps(pipeline) : []) {
@@ -108,7 +117,7 @@ export function RotationPipelineSync() {
         setStepBackend(node.id as StepName, backend)
       }
     }
-  }, [pipeline, capabilities, stepBackends])
+  }, [pipeline, capabilities, stepBackends, backendParams])
 
   return null
 }

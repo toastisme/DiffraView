@@ -11,8 +11,10 @@ from diffraview.pipeline.graph_chain import (
     add_symmetry_node,
     check_pipeline,
     from_legacy_graph,
+    TEMPLATE_TYPES,
     TEMPLATES,
     graph_pipeline,
+    graph_type,
     load_template,
     node_phil,
     node_types,
@@ -357,3 +359,13 @@ class TemplateTests(unittest.TestCase):
     def test_unknown_template(self):
         with self.assertRaises(ValueError):
             load_template("../secrets")
+
+
+def test_graph_type():
+    """A graph's data type: its ui's, else TOF if only TOF runs its nodes."""
+    for template_id in TEMPLATES:
+        pipeline = load_template(template_id, check_installed=False)
+        assert graph_type(pipeline) == TEMPLATE_TYPES.get(template_id, ExperimentType.ROTATION)
+    pipeline = load_template("xia2_dials", check_installed=False)
+    pipeline.ui["experimentType"] = "TOF"
+    assert graph_type(pipeline) == ExperimentType.TOF

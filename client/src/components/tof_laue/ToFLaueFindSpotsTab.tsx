@@ -1,4 +1,5 @@
 import { serverMessage } from "@/lib/protocol";
+import { NeedsData } from "@/components/ui/NeedsData";
 import {
   Card,
   CardContent,
@@ -346,23 +347,25 @@ export function ToFLaueFindSpotsTab(){
               </Select>
               }
               </div>
-                <Slider
-                value={unit.current}
-                max={unit.max}
-                min={unit.min}
-                step={unit.step}
-                minStepsBetweenThumbs={displayUnit === "wavelength" ? 0 : stepTOF}
-                onValueChange={(value) => {
-                  unit.setCurrentMin(value[0]);
-                  unit.setCurrentMax(value[1]);
-                  if (displayUnit === "wavelength") {
-                    throttledSyncTOFRange(value[0], value[1]);
-                  }
-                }}
-                onValueCommit={updateTOFRange}
-                disabled={!updateTOFRangeEnabled}
-                style={{marginTop:"2vh"}}
-                ></Slider>
+                <NeedsData className="flex-1">
+                  <Slider
+                  value={unit.current}
+                  max={unit.max}
+                  min={unit.min}
+                  step={unit.step}
+                  minStepsBetweenThumbs={displayUnit === "wavelength" ? 0 : stepTOF}
+                  onValueChange={(value) => {
+                    unit.setCurrentMin(value[0]);
+                    unit.setCurrentMax(value[1]);
+                    if (displayUnit === "wavelength") {
+                      throttledSyncTOFRange(value[0], value[1]);
+                    }
+                  }}
+                  onValueCommit={updateTOFRange}
+                  disabled={!updateTOFRangeEnabled}
+                  style={{marginTop:"2vh"}}
+                  ></Slider>
+                </NeedsData>
               </div>
               <div className="col-start-6 col-end-7">
                 <Label>&nbsp;</Label>

@@ -1,14 +1,23 @@
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useRootContext } from "@/contexts/RootContext"
+import { usePipelineContext } from "@/contexts/pipeline/PipelineContext"
 import { StepName } from "@/lib/protocol"
+
+// Backends' parameter forms: the dataset's, else (before import) the pipeline's
+export function useBackendParams() {
+  const { capabilities } = useRootContext();
+  const { backendParams } = usePipelineContext();
+  return capabilities.experimentType === null ? backendParams : capabilities.backendParams;
+}
 
 // The backend chosen for step, and the args to run it with if it has its own
 // form (BackendParams) rather than the tab's DIALS controls
 export function useStepBackend(step: StepName) {
-  const { backendFor, backendArgs, capabilities } = useRootContext();
+  const { backendFor, backendArgs } = useRootContext();
+  const backendParams = useBackendParams();
   const backend = backendFor(step);
-  const ownForm = backend !== "DIALS" && capabilities.backendParams[backend]?.[step] !== undefined;
+  const ownForm = backend !== "DIALS" && backendParams[backend]?.[step] !== undefined;
   const args = Object.fromEntries(
     Object.entries(backendArgs[step] ?? {}).filter(([, value]) => value.trim() !== "")
   );
@@ -17,9 +26,10 @@ export function useStepBackend(step: StepName) {
 
 // A non-DIALS backend's parameters for step, as keyword fields (empty: its default)
 export function BackendParams({ step }: { step: StepName }) {
-  const { backendFor, backendArgs, setBackendArg, capabilities } = useRootContext();
+  const { backendFor, backendArgs, setBackendArg } = useRootContext();
+  const backendParams = useBackendParams();
   const backend = backendFor(step);
-  const definitions = capabilities.backendParams[backend]?.[step] ?? [];
+  const definitions = backendParams[backend]?.[step] ?? [];
   const values = backendArgs[step] ?? {};
   return (
     <div className="space-y-2">

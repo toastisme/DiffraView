@@ -193,7 +193,9 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
 	updateParams: updateIntegrationProfilerParams} = useIntegrationProfilerContext();
 
   const { updateParams: updatePluginParams } = usePluginContext();
-  const { updateParams: updatePipelineParams } = usePipelineContext();
+  const { updateParams: updatePipelineParams, dataType } = usePipelineContext();
+  const dataTypeRef = useRef(dataType);
+  dataTypeRef.current = dataType;
 
   const { updateParams: updateUtilsParams, reset: utilsReset } = useUtilsContext();
 
@@ -419,7 +421,8 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
           "id": "gui"
         }));
         for (const request of PIPELINE_LISTS) {
-          serverWS.current?.send(serverMessage(request));
+          const payload = request === "pipeline.node_types" ? { experimentType: dataTypeRef.current } : {};
+          serverWS.current?.send(serverMessage(request, payload));
         }
       }
       setAppLoading(false);

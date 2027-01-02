@@ -1,4 +1,5 @@
 import { serverMessage } from "@/lib/protocol";
+import { NeedsData } from "@/components/ui/NeedsData";
 import { Input } from "@/components/ui/input"
 import React from "react"
 import { useRef, useState, useEffect } from "react"
@@ -295,15 +296,17 @@ export function ToFLaueFindSpotsRadialProfileInputParams(props: ToFLaueSpotFindi
       <div className="flex flex-col space-y-2">
         <Label className="text-left">Image Index</Label>
         <div className="flex items-center space-x-4">
-          <Slider
-            defaultValue={[0]}
-            max={props.maxImageIdx}
-            value={[debugImageIdx]}
-            min={0}
-            id="debug-image-slider"
-            onValueChange={(value) => {setDebugImageIdx(value[0])}}
-            className="flex-1 w-1/2"
-          ></Slider>
+          <NeedsData className="flex-1">
+            <Slider
+              defaultValue={[0]}
+              max={props.maxImageIdx}
+              value={[debugImageIdx]}
+              min={0}
+              id="debug-image-slider"
+              onValueChange={(value) => {setDebugImageIdx(value[0])}}
+              className="flex-1 w-1/2"
+            ></Slider>
+          </NeedsData>
           <RadioGroup
             defaultValue="image"
             value={debugView}
@@ -665,15 +668,17 @@ export function ToFLaueFindSpotsDispersionInputParams(props: ToFLaueSpotFindingI
     <div className="flex flex-col space-y-2">
       <Label className="text-left">Image Index</Label>
       <div className="flex items-center space-x-4">
-        <Slider
-          defaultValue={[0]}
-          max={props.maxImageIdx}
-          value={[debugImageIdx]}
-          min={0}
-          id="debug-image-slider"
-          onValueChange={(value) => {setDebugImageIdx(value[0])}}
-          className="flex-1 w-1/2"
-        ></Slider>
+        <NeedsData className="flex-1">
+          <Slider
+            defaultValue={[0]}
+            max={props.maxImageIdx}
+            value={[debugImageIdx]}
+            min={0}
+            id="debug-image-slider"
+            onValueChange={(value) => {setDebugImageIdx(value[0])}}
+            className="flex-1 w-1/2"
+          ></Slider>
+        </NeedsData>
         <RadioGroup
           defaultValue="image"
           value={debugView}

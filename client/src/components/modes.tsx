@@ -46,11 +46,12 @@ const MODE_COMPONENTS: Record<ModeName, ModeComponents> = {
 
 function useModeComponents(): ModeComponents {
   const { capabilities } = useRootContext();
-  const { pipeline } = usePipelineContext();
+  const { pipeline, dataType } = usePipelineContext();
   const mode = modeName(capabilities.experimentType);
   if (mode !== null) return MODE_COMPONENTS[mode];
-  // A pipeline's step tabs before import (pipelines are rotation's)
-  return pipeline ? { ...PRE_IMPORT, AlgorithmTabs: RotationAlgorithmTabs } : PRE_IMPORT;
+  // A pipeline's step tabs before import, for the data it is for
+  if (!pipeline) return PRE_IMPORT;
+  return { ...PRE_IMPORT, AlgorithmTabs: MODE_COMPONENTS[modeName(dataType)!].AlgorithmTabs };
 }
 
 // Both views stay mounted (the step tabs keep the pipeline in sync)

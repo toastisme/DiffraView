@@ -222,6 +222,51 @@ export function connect(pipeline: Pipeline, source: string, target: string, spec
   return { ...pipeline, edges }
 }
 
+// The node run by another program, keeping its id, label and position (its
+// params are the old program's, so dropped). Its inputs are fed as before,
+// else from what it read from, and what read from it still gets an output
+// it accepts; null if either fails.
+export function replaceNode(
+  pipeline: Pipeline, id: string, implementation: string, specOf: SpecOf
+): Pipeline | null {
+  const old = pipeline.nodes.find((n) => n.id === id)
+  if (!old || old.kind === "import" || isScript(old)) return null
+  const ui = { ...old.ui }
+  delete ui.fallback
+  const node: PipelineNode = { ...old, implementation, params: {}, ui }
+  const spec = specOf(node)
+  if (!spec) return null
+  const nodes = pipeline.nodes.map((n) => (n.id === id ? node : n))
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const outputType = (e: PipelineEdge) => {
+    const source = byId.get(e.source)
+    return source && specOf(source)?.outputs[e.source_slot]?.type
+  }
+
+  const edges: PipelineEdge[] = []
+  for (const e of pipeline.edges) {
+    if (!isData(e) || (e.source !== id && e.target !== id)) {
+      edges.push(e)
+    } else if (e.target === id) {
+      const type = outputType(e)
+      if (type && spec.inputs[e.target_slot]?.accepts.some((t) => sameType(t, type))) edges.push(e)
+    } else {
+      const target = byId.get(e.target)
+      const accepts = (target && specOf(target)?.inputs[e.target_slot]?.accepts) ?? []
+      const output = Object.entries(spec.outputs).find(
+        ([slot, out]) => slot === e.source_slot && accepts.some((t) => sameType(t, out.type))
+      ) ?? Object.entries(spec.outputs).find(([, out]) => accepts.some((t) => sameType(t, out.type)))
+      if (!output) return null
+      edges.push({ ...e, source_slot: output[0] })
+    }
+  }
+  let result: Pipeline = { ...pipeline, nodes, edges }
+  result = { ...result, edges: [...edges, ...autoConnect(result, id, upstream(pipeline, id), specOf)] }
+  const fed = (slot: string) => result.edges.some((e) => e.target === id && e.target_slot === slot)
+  if (Object.entries(spec.inputs).some(([slot, input]) => !input.optional && !fed(slot))) return null
+  return result
+}
+
 // Processing nodes (not import or scripts) in pipeline order
 export function steps(pipeline: Pipeline): PipelineNode[] {
   const byId = new Map(pipeline.nodes.map((n) => [n.id, n]))
@@ -257,4 +302,15 @@ export function layout(pipeline: Pipeline): Pipeline {
     ...pipeline,
     nodes: pipeline.nodes.map((n) => (placed.has(n.id) ? { ...n, ui: { ...n.ui, ...placed.get(n.id) } } : n)),
   }
+}
+
+// Processing nodes not among kinds ("kind:program", what a data type runs)
+export function nodesNotIn(pipeline: Pipeline, kinds: string[]): PipelineNode[] {
+  return pipeline.nodes.filter(
+    (n) => n.kind !== "import" && !isScript(n) && !kinds.includes(`${n.kind}:${n.implementation}`)
+  )
+}
+
+export function removeNodes(pipeline: Pipeline, ids: string[]): Pipeline {
+  return ids.reduce(removeNode, pipeline)
 }
