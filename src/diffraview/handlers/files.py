@@ -393,6 +393,19 @@ class FileHandlers:
                 integration_profiler_params["enabled"] = True
                 integrate_params["enabled"] = True
 
+        step_params = {
+            StepId.FIND_SPOTS: find_spots_params,
+            StepId.INDEX: index_params,
+            StepId.REFINE: refine_params,
+            StepId.INTEGRATE: integrate_params,
+        }
+        for step_id in self.file_manager.selected_file.failed_steps():
+            params = step_params.get(step_id)
+            if params is None:
+                params = mode_params.setdefault(self.step_target(step_id), {})
+            params["log"] = self.file_manager.get_algorithm_log(step_id)
+            params["status"] = Status.Failed.value
+
         if not reload_images:
             # In place: tables this step doesn't have are emptied
             for table in ("reflectionTable", "calculatedReflectionTable"):

@@ -123,7 +123,9 @@ class ReflectionModel:
         self, reload=True, refl_file=None, compressed=True
     ):
         refl_table = self._get_reflection_table_raw(reload=reload, refl_file=refl_file)
-
+        # None: no reflections yet (e.g. find spots found none)
+        if refl_table is None:
+            return None
         refl_table = self.add_crystal_ids_to_reflection_table(refl_table)
         return self._reflection_table_to_msgpack(refl_table, compressed=compressed)
 

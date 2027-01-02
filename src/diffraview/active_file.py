@@ -526,10 +526,20 @@ class ActiveFile(ExperimentModel, ReflectionModel, ImageModel):
             return join(self.processing_dir, cohort.folder)
         return self.processing_dir
 
+    def failed_steps(self) -> list[StepId]:
+        """Steps whose recorded run failed."""
+        return [
+            step_id
+            for step_id, step in self.steps.items()
+            if step.run is not None and not step.run.succeeded
+        ]
+
     def get_algorithm_log(self, step_id: StepId):
         step = self.steps[step_id]
         log = ""
-        for log_file in self.backend_for(step.backend).log_files(
+        # A failed run has no backend; its node names the program
+        backend = step.backend or self.step_backends().get(step_id)
+        for log_file in self.backend_for(backend).log_files(
             step_id, self.experiment_type
         ):
             log_file_path = join(self._step_folder(step), log_file)

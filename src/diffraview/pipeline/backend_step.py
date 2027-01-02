@@ -126,6 +126,9 @@ def _run_backend_step(
         for slot, artefact in result.artefacts.items()
         if slot in outputs
     }
+    if kind == StepKind.FIND_SPOTS and outputs["reflections"] not in output_files:
+        missing = "No reflections found"
+        return StepResult(step=step_name, log_text=log if missing in log else f"{log}\n{missing}")
     from diffralib.driver_backend import output_metrics
 
     metrics = output_metrics(kind, result.output)

@@ -248,6 +248,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   }
 
   function updateCalculatedReflectionTable(msg: any): void {
+    msg = msg ?? {};
     const panelKeys = Object.keys(msg);
     const reflections: Reflection[] = [];
 
@@ -314,6 +315,7 @@ export const RootProvider: React.FC<RootProviderProps> = ({ children, setAppLoad
   }, [experimentPlannerOrientations])
 
   function updateReflectionTable(msg: any): void {
+    msg = msg ?? {};
 	setReflectionTableEnabled(Object.keys(msg).length > 0);
     const panelKeys = Object.keys(msg);
     const reflections: Reflection[] = [];
