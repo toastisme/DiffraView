@@ -48,9 +48,14 @@ export function nodeLabel(node: PipelineNode, scripts: ScriptDeclaration[] = [])
   if (isScript(node)) {
     return scripts.find((s) => s.name === scriptName(node))?.label ?? "Script"
   }
-  const spec = processingSpec(node.kind, node.implementation)
-  const label = spec?.label ?? node.kind
-  return node.implementation === "dials" ? `${label} (DIALS)` : label
+  return programLabel(processingSpec(node.kind, node.implementation)?.label ?? node.kind, node.implementation)
+}
+
+// A step and the program running it, e.g. "Index (XDS)"; spec labels of
+// programs other than DIALS already name them
+export function programLabel(label: string, implementation: string): string {
+  const program = ` (${implementationLabel(implementation)})`
+  return label.endsWith(program) ? label : `${label}${program}`
 }
 
 export function implementationLabel(implementation: string): string {

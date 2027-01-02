@@ -16,7 +16,7 @@ import { NodePicker, PickerEntry } from "./NodePicker"
 import { DataTypeSelect } from "./DataTypeSelect"
 import {
   implementationLabel, kindColor, NODE_HEADER_HEIGHT, NODE_HEIGHT, NODE_PORT_ROW_HEIGHT, NODE_WIDTH,
-  nodeLabel, PORT_OFFSET_X,
+  nodeLabel, PORT_OFFSET_X, programLabel,
 } from "./nodeStyle"
 
 const GRID_SIZE = 24
@@ -154,7 +154,7 @@ export function GraphCanvas() {
       ...nodeTypes.map((t) => ({
         key: `${t.implementation}:${t.kind}`,
         kind: t.kind,
-        label: `${t.label} (${implementationLabel(t.implementation)})`,
+        label: programLabel(t.label, t.implementation),
         disabled: !t.available
           ? `${implementationLabel(t.implementation)} is not installed`
           : nodes.some((n) => n.id === t.nodeId)
@@ -176,7 +176,7 @@ export function GraphCanvas() {
       .map((t) => ({
         key: t.implementation,
         kind: t.kind,
-        label: `${t.label} (${implementationLabel(t.implementation)})`,
+        label: programLabel(t.label, t.implementation),
         disabled: !t.available
           ? `${implementationLabel(t.implementation)} is not installed`
           : t.kind === "scale" && t.implementation !== "dials" && nodes.some((n) => n.kind === "symmetry")
